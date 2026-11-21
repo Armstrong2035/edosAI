@@ -98,7 +98,8 @@ A pixel line height breaks auto-fit. The text gets smaller and the gaps do not.
 ## Rule 6 — the file must be self-contained
 
 No web fonts, no CDN links, no remote images, no scripts. The renderer loads the file with no
-network. Use a system font stack, or embed a font as a base64 `@font-face`. Put all CSS in one
+network. Use a system font stack, or declare the font files in `schema.json` (see "Fonts").
+The renderer then embeds them as base64 `@font-face` rules. Put all CSS in one
 `<style>` block in the head.
 
 ---
@@ -158,6 +159,7 @@ This tells the model what to write. It never describes design.
 - `soft_char_limit` guides the model. Auto-fit is the real check.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
 - `slide_number_pad` is optional. A value of 2 prints the counter as `01 / 08`.
+- `fonts` is optional. See "Fonts" below.
 
 ### Typed slides
 
@@ -198,6 +200,21 @@ The model returns an ordered list of slides. Each slide has a `type` and its slo
 
 Validation rejects the whole reply when a slide has an unknown type, a slot that does not
 belong to its type, or a missing slot of its type.
+
+### Fonts
+
+An html template or an image template can embed brand fonts. List each face in `schema.json`:
+
+```json
+"fonts": [
+  { "family": "Cinzel", "file": "../_fonts/cinzel-latin-600-normal.woff2", "weight": 600 },
+  { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-400-italic.woff2", "weight": 400, "style": "italic" }
+]
+```
+
+The path is relative to the template directory. The renderer embeds each file as a data URI,
+so no font loads from the network. Use the family name in your CSS as usual. Shared fonts are
+in `templates/_fonts/`.
 
 ---
 

@@ -6,6 +6,10 @@
   "min_slides": 3,
   "max_slides": 6,
   "slide_number_pad": 2,
+  "fonts": [
+    { "family": "Cinzel", "file": "../../../templates/_fonts/cinzel-latin-600-normal.woff2", "weight": 600 },
+    { "family": "EB Garamond", "file": "../../../templates/_fonts/eb-garamond-latin-400-normal.woff2", "weight": 400 }
+  ],
   "slide_types": {
     "cover": {
       "slots": ["kicker", "headline"],

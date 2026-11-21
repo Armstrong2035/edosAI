@@ -3,6 +3,7 @@ import path from "node:path";
 import { config } from "../config.js";
 import { deactivateMissingTemplates, listTemplates, upsertTemplate } from "../db/repo.js";
 import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.js";
+import { embedFonts, fontListProblem } from "./fonts.js";
 import type { SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
@@ -58,6 +59,9 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
     fail("require 1 <= min_slides <= max_slides");
   }
   if (!s.slots || typeof s.slots !== "object") fail("slots must be an object");
+
+  const fontProblem = fontListProblem(s.fonts);
+  if (fontProblem) fail(fontProblem);
 
   const typed = s.slide_types !== undefined;
   if (typed) validateSlideTypes(s, fail);
@@ -329,5 +333,7 @@ export function readTemplateHtml(
   if (template.slot_schema.kind === "image") {
     return compileImageTemplate(template.slot_schema, path.dirname(source), options);
   }
-  return fs.readFileSync(source, "utf8");
+  // An html template declares its fonts in schema.json, the same way an image
+  // template does. They are embedded here, so template.html stays readable.
+  return embedFonts(fs.readFileSync(source, "utf8"), template.slot_schema, path.dirname(source));
 }

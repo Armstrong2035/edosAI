@@ -12,7 +12,7 @@ import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
 import { getTemplateBySlug } from "../src/db/repo.js";
 import { SchemaViolation, validateResponse } from "../src/llm/validate.js";
-import { shutdownBrowser } from "../src/render/browser.js";
+import { shutdownBrowser, withPage } from "../src/render/browser.js";
 import { renderSlide } from "../src/render/renderer.js";
 import {
   readTemplateHtml,
@@ -157,6 +157,7 @@ async function main(): Promise<void> {
   check("leaves data-type empty on an untyped template", !/data-type="[^"]+"/.test(middle));
 
   await verifyTypedSlides(schema);
+  await verifyEmbeddedFonts();
 
   console.log(
     failures === 0
@@ -317,6 +318,63 @@ async function verifyTypedSlides(roleSchema: SlotSchema): Promise<void> {
     mockValid = false;
   }
   check("mock content passes typed validation", mockValid);
+}
+
+/**
+ * Embedded fonts: the typed fixture declares Cinzel in schema.json. With every
+ * network request blocked, the page must still render in Cinzel.
+ */
+async function verifyEmbeddedFonts(): Promise<void> {
+  console.log("\nEmbedded fonts");
+
+  const template = templateRecordFromDir(TYPED_FIXTURE);
+  const html = readTemplateHtml(template);
+  check("embeds the declared fonts as data URIs", /@font-face\{font-family:"Cinzel";src:url\(data:font\/woff2;base64,/.test(html));
+
+  const filled = injectSlide(
+    html,
+    template.slot_schema,
+    { slide_index: 1, type: "cover", kicker: "Label", headline: "Adam lost more" },
+    3,
+  );
+
+  const probe = `(async () => {
+    await document.fonts.ready;
+    var face = Array.from(document.fonts).find(function (f) {
+      return f.family.replace(/["']/g, '') === 'Cinzel' && String(f.weight) === '600';
+    });
+    var box = document.querySelector('[data-slot="headline"]');
+    return {
+      status: face ? face.status : 'missing',
+      check: document.fonts.check('600 112px "Cinzel"'),
+      family: box ? getComputedStyle(box).fontFamily : ''
+    };
+  })()`;
+
+  const blocked: string[] = [];
+  const result = await withPage(async (page) => {
+    // Switch the network off: abort every request that is not inline data.
+    await page.route("**/*", (route) => {
+      blocked.push(route.request().url());
+      return route.abort();
+    });
+    try {
+      await page.setViewportSize({ width: template.width, height: template.height });
+      await page.setContent(filled, { waitUntil: "load" });
+      const out = (await page.evaluate(probe)) as { status: string; check: boolean; family: string };
+      await page.screenshot({ path: path.join(OUT, "fonts-offline.png") });
+      return out;
+    } finally {
+      await page.unroute("**/*");
+    }
+  });
+
+  check(
+    "renders in Cinzel with the network off",
+    result.status === "loaded" && result.check && result.family.replace(/["']/g, "").startsWith("Cinzel"),
+    `face ${result.status}, check ${result.check}, ${result.family}`,
+  );
+  check("makes no network request", blocked.length === 0, blocked[0]?.slice(0, 50) ?? "");
 }
 
 main()
