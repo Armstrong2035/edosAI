@@ -1,4 +1,5 @@
 import express from "express";
+import { allowedCount, describeArchetype } from "../templates/archetype.js";
 import fs from "node:fs";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import {
@@ -49,6 +50,15 @@ api.get("/templates", (_req, res) => {
             slots: def.slots,
           }))
         : null,
+      // The run form offers these. "count" is the slide range the archetype
+      // allows inside this template's own range.
+      archetypes: Object.entries(t.slot_schema.archetypes ?? {}).map(([key, def]) => ({
+        key,
+        name: def.name ?? key,
+        description: def.description ?? "",
+        sequence: describeArchetype(def),
+        count: allowedCount(t.slot_schema, def),
+      })),
       thumbnail_url: t.thumbnail_path ? `/storage/${t.thumbnail_path}` : null,
     })),
   );
@@ -79,6 +89,7 @@ api.post("/runs", (req, res) => {
     input_text?: unknown;
     template_ids?: unknown;
     variants_per_template?: unknown;
+    archetypes?: unknown;
   };
 
   const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -107,8 +118,26 @@ api.post("/runs", (req, res) => {
     return;
   }
 
+  // { "<template id>": "<archetype key>" }. A template that is not listed
+  // lets the model choose the slide types.
+  const archetypes: Record<number, string> = {};
+  if (body.archetypes !== undefined && body.archetypes !== null) {
+    if (typeof body.archetypes !== "object" || Array.isArray(body.archetypes)) {
+      res.status(400).json({ error: "archetypes must be an object of { template_id: archetype }" });
+      return;
+    }
+    for (const [id, key] of Object.entries(body.archetypes as Record<string, unknown>)) {
+      if (key === "" || key === null) continue;
+      if (typeof key !== "string") {
+        res.status(400).json({ error: `the archetype for template ${id} must be a string` });
+        return;
+      }
+      archetypes[Number(id)] = key;
+    }
+  }
+
   try {
-    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants });
+    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetypes });
     res.status(201).json({ id: run.id });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });

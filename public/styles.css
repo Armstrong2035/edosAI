@@ -124,6 +124,27 @@ textarea:focus, input:focus { outline: 2px solid var(--accent); outline-offset: 
 .template-option__name { font-size: 13.5px; font-weight: 600; }
 .template-option__meta { font-size: 11.5px; color: var(--muted); }
 
+/* The archetype picker sits inside a typed template's card. */
+.archetype { display: grid; gap: 4px; margin-top: 8px; }
+.archetype__label {
+  font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted);
+}
+.archetype__select {
+  width: 100%;
+  max-width: 100%;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.archetype__select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.archetype__sequence { font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+.archetype__sequence:empty { display: none; }
+
 .job-estimate { font-size: 12.5px; color: var(--muted); margin: 12px 0; }
 
 .btn {

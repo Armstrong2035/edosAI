@@ -57,8 +57,9 @@ export async function generateContent(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
+  archetype?: string | null,
 ): Promise<{ validated: LLMSlideResponse; raw: unknown }> {
-  const userPrompt = buildUserPrompt(inputText, schema, variantIndex);
+  const userPrompt = buildUserPrompt(inputText, schema, variantIndex, archetype);
   let lastError: unknown;
 
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -72,7 +73,7 @@ export async function generateContent(
         true,
       );
       raw = parseJsonLoose(text);
-      return { validated: validateResponse(raw, schema), raw };
+      return { validated: validateResponse(raw, schema, archetype), raw };
     } catch (err) {
       lastError = err;
       const retryable = err instanceof SchemaViolation;
@@ -96,11 +97,12 @@ export async function rewriteSlot(
   slotName: string,
   currentText: string,
   targetCharCount: number,
+  archetype?: string | null,
 ): Promise<string> {
   const text = await chat(
     [
       { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: buildUserPrompt(inputText, schema, 0) },
+      { role: "user", content: buildUserPrompt(inputText, schema, 0, archetype) },
       {
         role: "assistant",
         content: JSON.stringify({ slide_index: slideIndex, [slotName]: currentText }),

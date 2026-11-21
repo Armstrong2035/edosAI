@@ -1,3 +1,4 @@
+import { allowedCount, planTypes } from "../templates/archetype.js";
 import { isTyped, slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
@@ -58,13 +59,23 @@ export function generateMockContent(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
+  archetype?: string | null,
 ): { validated: LLMSlideResponse; raw: unknown } {
   const pool = sentences(inputText);
+  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
 
   // Slide count scales with how much the input actually supports, then is
   // clamped into the template's range — same contract the real model gets.
+  // An archetype narrows the range further.
   const suggested = Math.round(pool.length / 1.6) + 2 + (variantIndex % 2);
-  const slideCount = Math.min(schema.max_slides, Math.max(schema.min_slides, suggested));
+  const range = archetypeDef
+    ? allowedCount(schema, archetypeDef)
+    : { min: schema.min_slides, max: schema.max_slides };
+  let slideCount = Math.min(range.max, Math.max(range.min, suggested));
+
+  // With an archetype, the type of every slide is planned up front.
+  const planned = archetypeDef ? planTypes(archetypeDef, slideCount) : null;
+  if (planned) slideCount = planned.length;
 
   const slides: SlideContent[] = [];
 
@@ -75,7 +86,11 @@ export function generateMockContent(
     // Offset by variant so different variants surface different sentences.
     const cursor = (slideIndex - 1 + variantIndex * 2) % pool.length;
 
-    const slideType = types.length ? mockTypeFor(types, slideIndex, slideCount) : undefined;
+    const slideType = planned
+      ? planned[slideIndex - 1]
+      : types.length
+        ? mockTypeFor(types, slideIndex, slideCount)
+        : undefined;
     if (slideType) slide.type = slideType;
 
     for (const name of slotsForSlide(schema, slideIndex, slideCount, slideType)) {

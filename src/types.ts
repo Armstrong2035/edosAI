@@ -107,6 +107,29 @@ export interface SlideTypeDef {
   soft_char_limits?: Record<string, number>;
 }
 
+/**
+ * One step of an archetype: a slide type that repeats from `min` to `max`
+ * times. A plain string in schema.json means exactly one slide of that type.
+ */
+export interface ArchetypeStep {
+  type: string;
+  /** Default 1. A value of 0 makes the step optional. */
+  min?: number;
+  /** Default `min`, or 1 when `min` is 0. */
+  max?: number;
+}
+
+/**
+ * An archetype is a slide-type sequence, such as "cover, scripture, 1 to 3
+ * points, reflection, close". A person picks one when a run starts, and the
+ * model must follow its order. Typed templates only.
+ */
+export interface ArchetypeDef {
+  name?: string;
+  description?: string;
+  steps: Array<string | ArchetypeStep>;
+}
+
 /** templates/<slug>/schema.json — tells the LLM what to fill. Never describes design. */
 export interface SlotSchema {
   template_id: string;
@@ -133,6 +156,8 @@ export interface SlotSchema {
    * width. A value of 2 prints "01 / 08". The default prints "1 / 8".
    */
   slide_number_pad?: number;
+  /** Typed templates only. Named slide-type sequences that a run can pick. */
+  archetypes?: Record<string, ArchetypeDef>;
 }
 
 export interface TemplateRecord {
@@ -173,6 +198,8 @@ export interface CarouselVariant {
   status: VariantStatus;
   zip_path: string | null;
   error: string | null;
+  /** The archetype the run picked for this template, or null for "model chooses". */
+  archetype: string | null;
 }
 
 export interface SlideRecord {

@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS carousel_variants (
   status                TEXT NOT NULL DEFAULT 'pending',
   zip_path              TEXT,
   error                 TEXT,
+  archetype             TEXT,            -- the picked archetype, or NULL
   UNIQUE (run_id, template_id, variant_index)
 );
 

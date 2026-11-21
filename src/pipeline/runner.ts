@@ -17,6 +17,11 @@ export interface StartRunInput {
   inputText: string;
   templateIds: number[];
   variantsPerTemplate: number;
+  /**
+   * The archetype to use, by template id. A template that is not in the map
+   * lets the model choose the slide types.
+   */
+  archetypes?: Record<number, string>;
 }
 
 /**
@@ -32,6 +37,16 @@ export function startRun(input: StartRunInput): GenerationRun {
     throw new Error("No valid templates selected");
   }
 
+  // Refuse an archetype that the template does not declare before any work
+  // is queued, so the error reaches the person who started the run.
+  for (const [id, name] of Object.entries(input.archetypes ?? {})) {
+    const template = templates.find((t) => t.id === Number(id));
+    if (!template) throw new Error(`an archetype is set for template ${id}, which is not selected`);
+    if (!template.slot_schema.archetypes?.[name]) {
+      throw new Error(`template "${template.slug}" has no archetype "${name}"`);
+    }
+  }
+
   const run = createRun(
     input.inputText,
     templates.map((t) => t.id),
@@ -40,7 +55,7 @@ export function startRun(input: StartRunInput): GenerationRun {
 
   for (const template of templates) {
     for (let i = 0; i < input.variantsPerTemplate; i++) {
-      createVariant(run.id, template.id, i);
+      createVariant(run.id, template.id, i, input.archetypes?.[template.id] ?? null);
     }
   }
 

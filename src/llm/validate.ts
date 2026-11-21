@@ -1,3 +1,4 @@
+import { describeArchetype, followsArchetype } from "../templates/archetype.js";
 import { isTyped, slotsForSlide } from "../templates/inject.js";
 import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
@@ -8,7 +9,17 @@ export class SchemaViolation extends Error {}
  * slot schema before the render step. A missing slot, or a slide_count outside
  * min/max, rejects the whole response.
  */
-export function validateResponse(raw: unknown, schema: SlotSchema): LLMSlideResponse {
+export function validateResponse(
+  raw: unknown,
+  schema: SlotSchema,
+  archetype?: string | null,
+): LLMSlideResponse {
+  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
+  if (archetype && !archetypeDef) {
+    // A configuration fault, not a model fault, so it is not a SchemaViolation.
+    throw new Error(`template ${schema.template_id} has no archetype "${archetype}"`);
+  }
+
   if (typeof raw !== "object" || raw === null) {
     throw new SchemaViolation("response was not a JSON object");
   }
@@ -67,6 +78,17 @@ export function validateResponse(raw: unknown, schema: SlotSchema): LLMSlideResp
     }
 
     normalized.push(out);
+  }
+
+  // An archetype fixes the order of the types. The model picks the counts.
+  if (archetypeDef) {
+    const types = normalized.map((s) => s.type ?? "");
+    if (!followsArchetype(types, archetypeDef)) {
+      throw new SchemaViolation(
+        `the slide types (${types.join(", ")}) do not follow archetype "${archetype}" ` +
+          `(${describeArchetype(archetypeDef)})`,
+      );
+    }
   }
 
   return { slide_count: slideCount, slides: normalized };

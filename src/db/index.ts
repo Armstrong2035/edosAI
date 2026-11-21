@@ -23,6 +23,14 @@ export function db(): Database.Database {
     handle.exec(`ALTER TABLE templates ADD COLUMN active INTEGER NOT NULL DEFAULT 1`);
   }
 
+  // Migration for databases created before carousel_variants.archetype existed.
+  const variantColumns = handle
+    .prepare(`PRAGMA table_info(carousel_variants)`)
+    .all() as Array<{ name: string }>;
+  if (!variantColumns.some((c) => c.name === "archetype")) {
+    handle.exec(`ALTER TABLE carousel_variants ADD COLUMN archetype TEXT`);
+  }
+
   instance = handle;
   return handle;
 }

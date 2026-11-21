@@ -16,10 +16,15 @@ import { zipSlides } from "../storage/zip.js";
 import { sampleSlideIndices, visionCheckSlide } from "../vision/check.js";
 import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
 
-function generate(inputText: string, template: TemplateRecord, variantIndex: number) {
+function generate(
+  inputText: string,
+  template: TemplateRecord,
+  variantIndex: number,
+  archetype: string | null,
+) {
   return usingMockLLM
-    ? Promise.resolve(generateMockContent(inputText, template.slot_schema, variantIndex))
-    : generateContent(inputText, template.slot_schema, variantIndex);
+    ? Promise.resolve(generateMockContent(inputText, template.slot_schema, variantIndex, archetype))
+    : generateContent(inputText, template.slot_schema, variantIndex, archetype);
 }
 
 function rewrite(
@@ -29,10 +34,11 @@ function rewrite(
   slot: string,
   current: string,
   target: number,
+  archetype: string | null,
 ): Promise<string> {
   return usingMockLLM
     ? Promise.resolve(mockRewriteSlot(current, target))
-    : rewriteSlot(inputText, template.slot_schema, slideIndex, slot, current, target);
+    : rewriteSlot(inputText, template.slot_schema, slideIndex, slot, current, target, archetype);
 }
 
 /**
@@ -54,7 +60,12 @@ export async function runVariantJob(
   const outDir = variantDir(variant.run_id, template.slug, variant.variant_index);
 
   // --- 1. content -----------------------------------------------------------
-  const { validated, raw } = await generate(inputText, template, variant.variant_index);
+  const { validated, raw } = await generate(
+    inputText,
+    template,
+    variant.variant_index,
+    variant.archetype,
+  );
 
   updateVariant(variant.id, {
     slide_count: validated.slide_count,
@@ -94,6 +105,7 @@ export async function runVariantJob(
             offender.slot,
             current,
             offender.suggestedCharTarget,
+            variant.archetype,
           );
           if (shorter && shorter.length < current.length) {
             content[offender.slot] = shorter;

@@ -46,7 +46,8 @@ key to `.env` and it switches to DeepSeek automatically — nothing else changes
 ```bash
 npm run generate -- --text "your source text here" --variants 3
 npm run generate -- --file notes.md --templates bold-quote-v1,dark-gradient-v1
-npm run generate -- --list          # available templates
+npm run generate -- --list          # available templates and their archetypes
+npm run generate -- --file notes.md --templates god-protocol-editorial-v1 --archetype verse_study
 npm run new-template -- --image design.png --slug my-brand-v1
 npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
@@ -298,8 +299,19 @@ file is. An element is named by its exact text:
 - Font paths are relative to `templates/<slug>/`. Shared fonts are in `templates/_fonts/`.
 - `reference` is the image of the slide, rendered from the design with the correct fonts.
   The match test compares with it.
+- `archetypes` is copied into `schema.json` unchanged. Each archetype is an order of slide
+  types that a run can pick. See "Archetypes" in `TEMPLATE-CONTRACT.md`.
 
 The mapping for the editorial set is `design-sources/god-protocol/editorial/slots.map.json`.
+It has four starter archetypes: Verse study, Myth buster, Quote card and Full set. Edit them
+there, then import again.
+
+### Picking an archetype
+
+In the dashboard, a typed template with archetypes shows an "Archetype" dropdown on its card.
+The default is "Let the model choose". When you pick an archetype, the card shows its type
+order, and every variant of that template follows it. In the terminal, use
+`--archetype <name>`. It applies to each selected template that has that archetype.
 
 ### 2. The import
 

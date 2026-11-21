@@ -4,7 +4,7 @@ import type { Page } from "playwright";
 import { describeFontProblem, fontGuardSource, type FontProblem } from "../render/fontGuard.js";
 import { withPage } from "../render/browser.js";
 import { fontFaceCss } from "../templates/fonts.js";
-import type { FontFace, SlideTypeDef, SlotDef, SlotSchema, SlotType } from "../types.js";
+import type { ArchetypeDef, FontFace, SlideTypeDef, SlotDef, SlotSchema, SlotType } from "../types.js";
 import { editStyle, elementSpans, findByPath } from "./htmlSpans.js";
 import { stripDesignCanvas } from "./strip.js";
 
@@ -42,6 +42,8 @@ export interface ImportMap {
   max_slides: number;
   slide_number_pad?: number;
   fonts: FontFace[];
+  /** Copied into schema.json unchanged. See TEMPLATE-CONTRACT.md, "Archetypes". */
+  archetypes?: Record<string, ArchetypeDef>;
   slides: SlideMap[];
 }
 
@@ -431,6 +433,7 @@ export async function importHtml(options: {
     ...(map.slide_number_pad ? { slide_number_pad: map.slide_number_pad } : {}),
     fonts: map.fonts,
     slide_types: slideTypes,
+    ...(map.archetypes ? { archetypes: map.archetypes } : {}),
     slots: slotsOut,
   };
 

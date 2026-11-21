@@ -210,6 +210,31 @@ The model returns an ordered list of slides. Each slide has a `type` and its slo
 Validation rejects the whole reply when a slide has an unknown type, a slot that does not
 belong to its type, or a missing slot of its type.
 
+### Archetypes
+
+A typed template can declare archetypes. An archetype is an order of slide types. The person
+who starts a run picks one archetype for the template, or lets the model choose the types.
+
+```json
+"archetypes": {
+  "verse_study": {
+    "name": "Verse study",
+    "description": "One passage, the points it makes, and a question.",
+    "steps": ["cover", "scripture", { "type": "point", "min": 1, "max": 3 }, "reflection", "close"]
+  }
+}
+```
+
+- A step that is a string means exactly one slide of that type.
+- A step with `min` and `max` repeats. The model picks the count from the input text.
+- `min: 0` makes a step optional.
+- Each step type must exist in `slide_types`.
+- The slide range of the archetype must overlap `min_slides` to `max_slides`.
+
+When a run uses an archetype, the prompt gives the model the order and the ranges.
+Validation rejects a reply whose types do not follow the order. The other archetypes do not
+reach the prompt.
+
 ### Fonts
 
 An html template or an image template can embed brand fonts. List each face in `schema.json`:

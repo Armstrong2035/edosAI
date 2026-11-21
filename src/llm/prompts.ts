@@ -1,3 +1,4 @@
+import { allowedCount, stepsOf } from "../templates/archetype.js";
 import { isTyped, softLimitFor } from "../templates/inject.js";
 import type { SlotSchema } from "../types.js";
 
@@ -64,6 +65,29 @@ no other slot. The types are listed in their usual order.
 ${lines.join("\n")}`;
 }
 
+/** The archetype the person picked: the type order, the ranges and the count. */
+function archetypeBlock(schema: SlotSchema, name: string): string {
+  const def = schema.archetypes![name]!;
+  const steps = stepsOf(def).map((s, i) => {
+    const count =
+      s.min === s.max
+        ? s.min === 1
+          ? "1 slide"
+          : `${s.min} slides`
+        : `${s.min} to ${s.max} slides${s.min === 0 ? " (optional)" : ""}`;
+    return `${i + 1}. ${s.type}: ${count}`;
+  });
+  const range = allowedCount(schema, def);
+
+  return `
+
+ARCHETYPE: ${def.name ?? name}${def.description ? ` — ${def.description}` : ""}
+Use the slide types in exactly this order. Where a step allows a range,
+choose the count from how much the input text supports.
+${steps.join("\n")}
+The set has ${range.min === range.max ? range.min : `${range.min} to ${range.max}`} slides.`;
+}
+
 const ROLE_SHAPE = `{
   "slide_count": <int>,
   "slides": [
@@ -98,17 +122,27 @@ export function buildUserPrompt(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
+  archetype?: string | null,
 ): string {
   const typed = isTyped(schema);
-  const fillRule = typed
-    ? "Choose a type for\neach slide, then fill every slot of that type."
-    : "Fill each\nslot for each slide per the schema.";
+  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
+  const fillRule = archetypeDef
+    ? "Use the slide types in\nthe order of the archetype, then fill every slot of each type."
+    : typed
+      ? "Choose a type for\neach slide, then fill every slot of that type."
+      : "Fill each\nslot for each slide per the schema.";
+
+  // The archetypes are a choice for the person who starts the run, not for
+  // the model. Only the chosen one reaches the prompt, in its own block.
+  const { archetypes: _all, ...shown } = schema;
 
   const base = `INPUT TEXT:
 ${inputText}
 
 TEMPLATE SLOT SCHEMA:
-${JSON.stringify(schema, null, 2)}${typed ? slideTypesBlock(schema) : ""}${guidanceBlock(schema)}
+${JSON.stringify(shown, null, 2)}${typed ? slideTypesBlock(schema) : ""}${
+    archetypeDef ? archetypeBlock(schema, archetype!) : ""
+  }${guidanceBlock(schema)}
 
 Decide the slide count within the given min/max range. Base
 this on how much content the input text supports. ${fillRule}

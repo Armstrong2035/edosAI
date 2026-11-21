@@ -61,13 +61,61 @@ async function loadTemplates() {
             <span class="template-option__meta">
               ${t.width}&times;${t.height} &middot; ${t.min_slides}&ndash;${t.max_slides} slides
             </span>
+            ${archetypePicker(t)}
           </span>
         </label>`;
     })
     .join("");
 
-  els.templateList.addEventListener("change", updateEstimate);
+  els.templateList.addEventListener("change", (event) => {
+    if (event.target.matches("select[data-archetype-for]")) showSequence(event.target);
+    updateEstimate();
+  });
+  els.templateList.querySelectorAll("select[data-archetype-for]").forEach(showSequence);
   updateEstimate();
+}
+
+/**
+ * The archetype dropdown for a typed template. An archetype fixes the order of
+ * the slide types. "Let the model choose" leaves the order to the model.
+ */
+function archetypePicker(t) {
+  if (!t.archetypes || t.archetypes.length === 0) return "";
+  const options = t.archetypes
+    .map((a) => {
+      const count = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
+      return `<option value="${escapeHtml(a.key)}">${escapeHtml(a.name)} (${count} slides)</option>`;
+    })
+    .join("");
+  return `
+    <span class="archetype">
+      <span class="archetype__label">Archetype</span>
+      <select class="archetype__select" data-archetype-for="${t.id}" aria-label="Archetype for ${escapeHtml(t.name)}">
+        <option value="">Let the model choose</option>
+        ${options}
+      </select>
+      <span class="archetype__sequence" data-sequence-for="${t.id}"></span>
+    </span>`;
+}
+
+/** Shows the slide-type order of the chosen archetype under its dropdown. */
+function showSequence(select) {
+  const id = Number(select.dataset.archetypeFor);
+  const t = templates.find((x) => x.id === id);
+  const a = t?.archetypes?.find((x) => x.key === select.value);
+  const out = els.templateList.querySelector(`[data-sequence-for="${id}"]`);
+  if (out) out.textContent = a ? `${a.sequence}${a.description ? ` — ${a.description}` : ""}` : "";
+}
+
+/** { template id: archetype key } for the checked templates with a choice. */
+function selectedArchetypes() {
+  const chosen = {};
+  const ids = new Set(selectedTemplateIds());
+  els.templateList.querySelectorAll("select[data-archetype-for]").forEach((select) => {
+    const id = Number(select.dataset.archetypeFor);
+    if (ids.has(id) && select.value) chosen[id] = select.value;
+  });
+  return chosen;
 }
 
 async function loadRuns() {
@@ -123,6 +171,7 @@ els.form.addEventListener("submit", async (event) => {
         input_text: els.inputText.value,
         template_ids: selectedTemplateIds(),
         variants_per_template: Number(els.variants.value),
+        archetypes: selectedArchetypes(),
       }),
     });
     watchRun(id);

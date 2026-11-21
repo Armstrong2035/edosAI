@@ -4,6 +4,7 @@ import { getRun, listTemplates, listVariantsForRun } from "./db/repo.js";
 import { queue, startRun } from "./pipeline/runner.js";
 import { shutdownBrowser } from "./render/browser.js";
 import { bootstrap } from "./server/bootstrap.js";
+import { describeArchetype } from "./templates/archetype.js";
 import { toAbsolute } from "./storage/paths.js";
 
 function arg(name: string): string | undefined {
@@ -24,6 +25,8 @@ Generate carousels without the dashboard.
 Options
   --templates <a,b>   Template slugs. Default: all.
   --variants <n>      Variants per template. Default: 2.
+  --archetype <name>  Use this archetype in each selected template that has it.
+                      The other templates let the model choose the slide types.
   --thumbnails-only   Re-render template thumbnails and exit.
   --list              List available templates and exit.
 `;
@@ -46,6 +49,9 @@ async function main(): Promise<void> {
         `  ${t.slug.padEnd(22)} ${t.width}x${t.height}  ` +
           `${t.slot_schema.min_slides}-${t.slot_schema.max_slides} slides`,
       );
+      for (const [key, def] of Object.entries(t.slot_schema.archetypes ?? {})) {
+        console.log(`      archetype ${key.padEnd(14)} ${describeArchetype(def)}`);
+      }
     }
     return;
   }
@@ -71,10 +77,24 @@ async function main(): Promise<void> {
 
   const variants = Number(arg("variants") ?? 2);
 
+  const archetype = arg("archetype");
+  const archetypes: Record<number, string> = {};
+  if (archetype) {
+    for (const t of selected) {
+      if (t.slot_schema.archetypes?.[archetype]) archetypes[t.id] = archetype;
+    }
+    if (Object.keys(archetypes).length === 0) {
+      console.error(`No selected template has the archetype "${archetype}".`);
+      process.exitCode = 1;
+      return;
+    }
+  }
+
   const run = startRun({
     inputText: inputText.trim(),
     templateIds: selected.map((t) => t.id),
     variantsPerTemplate: variants,
+    archetypes,
   });
 
   console.log(

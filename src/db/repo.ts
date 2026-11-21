@@ -153,6 +153,7 @@ interface VariantRow {
   status: VariantStatus;
   zip_path: string | null;
   error: string | null;
+  archetype: string | null;
 }
 
 function toVariant(row: VariantRow): CarouselVariant {
@@ -168,13 +169,14 @@ export function createVariant(
   runId: number,
   templateId: number,
   variantIndex: number,
+  archetype: string | null = null,
 ): CarouselVariant {
   const info = db()
     .prepare(
-      `INSERT INTO carousel_variants (run_id, template_id, variant_index, status)
-       VALUES (?, ?, ?, 'pending')`,
+      `INSERT INTO carousel_variants (run_id, template_id, variant_index, status, archetype)
+       VALUES (?, ?, ?, 'pending', ?)`,
     )
-    .run(runId, templateId, variantIndex);
+    .run(runId, templateId, variantIndex, archetype);
   return getVariant(Number(info.lastInsertRowid))!;
 }
 
