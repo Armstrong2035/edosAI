@@ -1,4 +1,4 @@
-import { slotApplies } from "../templates/inject.js";
+import { isTyped, slotsForSlide } from "../templates/inject.js";
 import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
 export class SchemaViolation extends Error {}
@@ -46,14 +46,21 @@ export function validateResponse(raw: unknown, schema: SlotSchema): LLMSlideResp
     const slideIndex = i + 1;
     const out: SlideContent = { slide_index: slideIndex };
 
-    for (const [name, def] of Object.entries(schema.slots)) {
-      if (def.type === "auto") continue; // system fills these
-      if (!slotApplies(def.applies_to, slideIndex, slideCount)) continue;
+    let slideType: string | undefined;
+    if (isTyped(schema)) {
+      slideType = checkSlideType(slide, slideIndex, schema);
+      out.type = slideType;
+    }
 
+    const required = slotsForSlide(schema, slideIndex, slideCount, slideType);
+
+    for (const name of required) {
       const value = slide[name];
       if (typeof value !== "string" || value.trim() === "") {
         throw new SchemaViolation(
-          `slide ${slideIndex} is missing required slot "${name}" (applies_to: ${def.applies_to})`,
+          slideType
+            ? `slide ${slideIndex} (type "${slideType}") is missing required slot "${name}"`
+            : `slide ${slideIndex} is missing required slot "${name}" (applies_to: ${schema.slots[name]?.applies_to})`,
         );
       }
       out[name] = value.trim();
@@ -63,6 +70,46 @@ export function validateResponse(raw: unknown, schema: SlotSchema): LLMSlideResp
   }
 
   return { slide_count: slideCount, slides: normalized };
+}
+
+/** Keys on a slide that are never slots. */
+const NON_SLOT_KEYS = new Set(["slide_index", "type"]);
+
+/**
+ * Checks the type of one slide in a typed template, and returns it.
+ *
+ * It rejects an unknown type, and a slot that does not belong to the type. A
+ * stray slot is rejected rather than dropped, because it shows that the model
+ * wrote the slide for a different type.
+ */
+function checkSlideType(
+  slide: Partial<SlideContent>,
+  slideIndex: number,
+  schema: SlotSchema,
+): string {
+  const types = schema.slide_types!;
+  const type = slide.type;
+
+  if (typeof type !== "string" || type.trim() === "") {
+    throw new SchemaViolation(`slide ${slideIndex} has no "type"`);
+  }
+  const def = types[type.trim()];
+  if (!def) {
+    throw new SchemaViolation(
+      `slide ${slideIndex} has unknown type "${type}" (known: ${Object.keys(types).join(", ")})`,
+    );
+  }
+
+  for (const key of Object.keys(slide)) {
+    if (NON_SLOT_KEYS.has(key) || def.slots.includes(key)) continue;
+    throw new SchemaViolation(
+      schema.slots[key]
+        ? `slide ${slideIndex} has slot "${key}", which does not belong to type "${type}"`
+        : `slide ${slideIndex} has unknown slot "${key}"`,
+    );
+  }
+
+  return type.trim();
 }
 
 /** Pulls the first JSON object out of a response that may be fenced or prefixed. */

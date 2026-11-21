@@ -89,6 +89,24 @@ export interface SlotDef {
  */
 export type TemplateKind = "html" | "image";
 
+/**
+ * One slide type in a typed template family, such as `cover` or `scripture`.
+ *
+ * Every slot in `slots` is required on a slide of this type, and no other
+ * model-written slot is allowed on it.
+ */
+export interface SlideTypeDef {
+  /** The slot names this type uses. Each one must exist in the schema `slots`. */
+  slots: string[];
+  /** What a slide of this type is for. It reaches the model in the prompt. */
+  guidance?: string;
+  /**
+   * A per-type `soft_char_limit` for a slot. One slot name can appear in more
+   * than one type with a box of a different size.
+   */
+  soft_char_limits?: Record<string, number>;
+}
+
 /** templates/<slug>/schema.json — tells the LLM what to fill. Never describes design. */
 export interface SlotSchema {
   template_id: string;
@@ -97,13 +115,24 @@ export interface SlotSchema {
   kind?: TemplateKind;
   /** Image templates only. A file in the template directory. */
   background?: string;
-  /** Image templates only. Brand fonts to embed in the render. */
+  /** Brand fonts to embed in the render, as data URIs. Html and image templates. */
   fonts?: FontFace[];
   width: number;
   height: number;
   min_slides: number;
   max_slides: number;
   slots: Record<string, SlotDef>;
+  /**
+   * Typed templates only. The slide types, in their usual order, and the slots
+   * each type uses. When it is present, the model picks a type for each slide
+   * and `applies_to` has no effect. When it is absent, slots apply by role.
+   */
+  slide_types?: Record<string, SlideTypeDef>;
+  /**
+   * Pads `{{slide_number}}` and `{{slide_count}}` with leading zeros to this
+   * width. A value of 2 prints "01 / 08". The default prints "1 / 8".
+   */
+  slide_number_pad?: number;
 }
 
 export interface TemplateRecord {
@@ -157,7 +186,9 @@ export interface SlideRecord {
 /** One slide's filled slots. slide_index is 1-based, matching the prompt contract. */
 export interface SlideContent {
   slide_index: number;
-  [slot: string]: string | number;
+  /** Typed templates only. A key of the schema `slide_types`. */
+  type?: string;
+  [slot: string]: string | number | undefined;
 }
 
 export interface LLMSlideResponse {

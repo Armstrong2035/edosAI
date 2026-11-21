@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
-import { injectSlide } from "../templates/inject.js";
+import { injectSlide, slotsForSlide } from "../templates/inject.js";
 import { AUTOFIT_SOURCE, type FitMeasurement } from "./autofit.js";
 import { withPage } from "./browser.js";
 import type { OverflowReport, SlideContent, TemplateRecord } from "../types.js";
@@ -95,8 +95,15 @@ export async function renderThumbnail(
   templateHtml: string,
   outFile: string,
 ): Promise<void> {
+  const schema = template.slot_schema;
+  // A typed template shows its first type, which is usually the cover.
+  const firstType = schema.slide_types ? Object.keys(schema.slide_types)[0] : undefined;
+  const slots = slotsForSlide(schema, 1, 3, firstType);
+
   const sample: SlideContent = { slide_index: 1 };
-  for (const [name, def] of Object.entries(template.slot_schema.slots)) {
+  if (firstType) sample.type = firstType;
+  for (const name of firstType ? slots : Object.keys(schema.slots)) {
+    const def = schema.slots[name]!;
     if (def.type === "auto") continue;
     sample[name] =
       def.type === "paragraph"

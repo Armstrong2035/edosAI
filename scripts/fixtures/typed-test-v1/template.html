@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>typed-test-v1</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    width: 1080px; height: 1350px; overflow: hidden;
+    background: #24406B; color: #F3EADA;
+    font-family: Georgia, serif;
+  }
+  .slide { width: 1080px; height: 1350px; padding: 96px; display: flex; flex-direction: column; }
+
+  /* One layout per slide type. Only the layout of the current type shows. */
+  .layout { display: none; flex: 1 1 auto; flex-direction: column; justify-content: center; gap: 40px; }
+  [data-type="cover"] .layout--cover { display: flex; }
+  [data-type="point"] .layout--point { display: flex; }
+  [data-type="close"] .layout--close { display: flex; }
+
+  .fit { overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
+  .fit > * { margin: 0; font-size: 1em; }
+
+  .kicker { height: 40px; font-size: 28px; line-height: 1.3; letter-spacing: 0.26em; color: #D9B26A; }
+  .headline { height: 420px; font-size: 112px; line-height: 1.05; }
+  .body { height: 520px; font-size: 52px; line-height: 1.3; }
+  .line { height: 300px; font-size: 96px; line-height: 1.1; }
+
+  .counter { height: 40px; font-size: 24px; letter-spacing: 0.12em; }
+</style>
+</head>
+<body data-role="{{slide_role}}" data-type="{{slide_type}}">
+  <div class="slide">
+    <div class="counter">{{slide_number}} / {{slide_count}}</div>
+
+    <div class="layout layout--cover">
+      <div class="fit kicker" data-autofit data-slot="kicker" data-fit-min="14"><div>{{kicker}}</div></div>
+      <div class="fit headline" data-autofit data-slot="headline" data-fit-min="56"><h1>{{headline}}</h1></div>
+    </div>
+
+    <div class="layout layout--point">
+      <div class="fit headline" data-autofit data-slot="headline" data-fit-min="52"><h2>{{headline}}</h2></div>
+      <div class="fit body" data-autofit data-slot="body" data-fit-min="26"><p>{{body}}</p></div>
+    </div>
+
+    <div class="layout layout--close">
+      <div class="fit line" data-autofit data-slot="line" data-fit-min="48"><p>{{line}}</p></div>
+    </div>
+  </div>
+</body>
+</html>

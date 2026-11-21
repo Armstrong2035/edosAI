@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { slotApplies } from "./inject.js";
+import { slotsForSlide, softLimitFor } from "./inject.js";
 import type { SlotSchema, SlotStyle } from "../types.js";
 
 /**
@@ -197,15 +197,24 @@ ${blocks.join("\n")}
 </html>`;
 }
 
-/** Sample content for the preview and the thumbnail, per slide role. */
-export function sampleContentFor(schema: SlotSchema, slideIndex: number, slideCount: number) {
+/**
+ * Sample content for the preview and the thumbnail.
+ *
+ * An older template picks slots by role. A typed template picks them from
+ * `slideType`, and the sample carries that type.
+ */
+export function sampleContentFor(
+  schema: SlotSchema,
+  slideIndex: number,
+  slideCount: number,
+  slideType?: string,
+) {
   const sample: Record<string, string | number> = { slide_index: slideIndex };
+  if (slideType) sample.type = slideType;
 
-  for (const [name, def] of Object.entries(schema.slots)) {
-    if (def.type === "auto") continue;
-    if (!slotApplies(def.applies_to, slideIndex, slideCount)) continue;
-
-    const limit = def.soft_char_limit ?? (def.type === "paragraph" ? 200 : 50);
+  for (const name of slotsForSlide(schema, slideIndex, slideCount, slideType)) {
+    const def = schema.slots[name]!;
+    const limit = softLimitFor(schema, name, slideType);
     const filler =
       def.type === "paragraph"
         ? "This body copy shows how a full paragraph sits inside its box once the auto-fit pass has sized it to fit."

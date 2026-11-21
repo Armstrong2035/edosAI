@@ -6,6 +6,18 @@ import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.j
 import type { SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
+const TYPE_PLACEHOLDER = /\{\{\s*slide_type\s*\}\}/;
+
+/** The system fills these, and a typed slide uses `type`. A model slot cannot take one. */
+const RESERVED_SLOT_NAMES = new Set([
+  "type",
+  "slide_index",
+  "slide_role",
+  "slide_type",
+  "slide_number",
+  "slide_count",
+]);
+const SLIDE_TYPE_NAME = /^[a-z][a-z0-9_]*$/;
 const BACKGROUND_NAMES = ["background.png", "background.jpg", "background.jpeg", "background.webp"];
 
 /** A template is `image` when it ships a background, and `html` otherwise. */
@@ -47,10 +59,26 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   }
   if (!s.slots || typeof s.slots !== "object") fail("slots must be an object");
 
+  const typed = s.slide_types !== undefined;
+  if (typed) validateSlideTypes(s, fail);
+
+  if (s.slide_number_pad !== undefined) {
+    const pad = s.slide_number_pad;
+    if (typeof pad !== "number" || !Number.isInteger(pad) || pad < 0 || pad > 4) {
+      fail("slide_number_pad must be a whole number from 0 to 4");
+    }
+  }
+
   for (const [name, def] of Object.entries(s.slots!)) {
     if (!["short_text", "paragraph", "auto"].includes(def.type)) {
       fail(`slot "${name}" has unknown type "${def.type}"`);
     }
+    if (def.type !== "auto" && RESERVED_SLOT_NAMES.has(name)) {
+      fail(`slot "${name}" uses a reserved name. The system fills that name.`);
+    }
+    // A typed template picks slots by slide type, so applies_to has no effect.
+    // Default it, so that code which reads it still sees a valid value.
+    if (typed && def.applies_to === undefined) def.applies_to = "all_slides";
     if (
       !["slide_1_only", "middle_slides", "last_slide_only", "all_slides"].includes(def.applies_to)
     ) {
@@ -96,10 +124,70 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   return s as SlotSchema;
 }
 
+/**
+ * Checks the `slide_types` block of a typed template.
+ *
+ * Every type names real, model-written slots, and every model-written slot
+ * belongs to at least one type. A slot that no type uses is a mistake: the
+ * model would never fill it.
+ */
+function validateSlideTypes(s: Partial<SlotSchema>, fail: (msg: string) => never): void {
+  const types = s.slide_types;
+  if (!types || typeof types !== "object" || Array.isArray(types)) {
+    fail("slide_types must be an object of { <type>: { slots: [...] } }");
+  }
+  const entries = Object.entries(types!);
+  if (entries.length === 0) fail("slide_types is empty. Remove it, or declare a type.");
+
+  const used = new Set<string>();
+
+  for (const [type, def] of entries) {
+    if (!SLIDE_TYPE_NAME.test(type)) {
+      fail(`slide type "${type}" must be lowercase letters, digits and "_", from a letter`);
+    }
+    if (!def || !Array.isArray(def.slots) || def.slots.length === 0) {
+      fail(`slide type "${type}" needs a non-empty "slots" array`);
+    }
+    for (const slot of def.slots) {
+      const slotDef = s.slots![slot];
+      if (!slotDef) fail(`slide type "${type}" uses slot "${slot}", which is not in "slots"`);
+      if (slotDef!.type === "auto") {
+        fail(`slide type "${type}" lists auto slot "${slot}". The system fills auto slots.`);
+      }
+      used.add(slot);
+    }
+    if (new Set(def.slots).size !== def.slots.length) {
+      fail(`slide type "${type}" lists a slot more than once`);
+    }
+    if (def.guidance !== undefined && typeof def.guidance !== "string") {
+      fail(`slide type "${type}" has a guidance value that is not a string`);
+    }
+    for (const [slot, limit] of Object.entries(def.soft_char_limits ?? {})) {
+      if (!def.slots.includes(slot)) {
+        fail(`slide type "${type}" sets a soft_char_limit for "${slot}", which it does not use`);
+      }
+      if (typeof limit !== "number" || limit <= 0) {
+        fail(`slide type "${type}" has a soft_char_limit for "${slot}" that is not a positive number`);
+      }
+    }
+  }
+
+  for (const [name, def] of Object.entries(s.slots!)) {
+    if (def.type !== "auto" && !used.has(name)) {
+      fail(`slot "${name}" belongs to no slide type, so the model can never fill it`);
+    }
+  }
+}
+
 /** Checks an html template declares a placeholder for every slot it asks for. */
 function validateHtml(slug: string, html: string, schema: SlotSchema): void {
   if (!REQUIRED_PLACEHOLDER.test(html)) {
     throw new Error(`templates/${slug}/template.html: missing {{slide_role}} placeholder`);
+  }
+  if (schema.slide_types && !TYPE_PLACEHOLDER.test(html)) {
+    throw new Error(
+      `templates/${slug}/template.html: schema declares slide_types but the HTML has no {{slide_type}} placeholder`,
+    );
   }
   for (const [name, def] of Object.entries(schema.slots)) {
     if (def.type === "auto") continue;
@@ -109,6 +197,62 @@ function validateHtml(slug: string, html: string, schema: SlotSchema): void {
       );
     }
   }
+}
+
+/**
+ * Reads and validates one template directory. It throws a message that names
+ * the problem, and returns null when the directory has no design file.
+ *
+ * It does not touch the database, so a test can load a fixture from anywhere.
+ */
+export function loadTemplateDir(
+  dir: string,
+): { schema: SlotSchema; kind: TemplateKind; sourcePath: string } | null {
+  const slug = path.basename(dir);
+  const parsed = JSON.parse(
+    fs.readFileSync(path.join(dir, "schema.json"), "utf8"),
+  ) as Partial<SlotSchema>;
+  const kind = detectKind(dir, parsed);
+  const schema = validateSchema(slug, parsed, kind);
+  schema.kind = kind;
+
+  if (kind === "image") {
+    const background = findBackground(dir, parsed);
+    if (!background) {
+      throw new Error(
+        `templates/${slug}: no background image found. Add background.png, or name one in schema.json.`,
+      );
+    }
+    schema.background = path.basename(background);
+    // Compile once now, so a broken box fails at startup rather than in the
+    // middle of a run.
+    compileImageTemplate(schema, dir);
+    return { schema, kind, sourcePath: background };
+  }
+
+  const htmlPath = path.join(dir, "template.html");
+  if (!fs.existsSync(htmlPath)) return null;
+  validateHtml(slug, fs.readFileSync(htmlPath, "utf8"), schema);
+  return { schema, kind, sourcePath: htmlPath };
+}
+
+/**
+ * Builds a TemplateRecord for a directory without the database. Tests and the
+ * import tool use it for a template that is not in `templates/`.
+ */
+export function templateRecordFromDir(dir: string): TemplateRecord {
+  const loaded = loadTemplateDir(dir);
+  if (!loaded) throw new Error(`${dir}: no template.html or background image`);
+  return {
+    id: -1,
+    slug: path.basename(dir),
+    name: loaded.schema.name ?? path.basename(dir),
+    html_path: path.relative(config.root, loaded.sourcePath),
+    width: loaded.schema.width,
+    height: loaded.schema.height,
+    slot_schema: loaded.schema,
+    thumbnail_path: null,
+  };
 }
 
 /**
@@ -131,50 +275,25 @@ export function syncTemplates(): TemplateRecord[] {
 
   for (const slug of slugs) {
     const dir = path.join(config.templatesDir, slug);
-    const schemaPath = path.join(dir, "schema.json");
-    const htmlPath = path.join(dir, "template.html");
 
-    if (!fs.existsSync(schemaPath)) {
+    if (!fs.existsSync(path.join(dir, "schema.json"))) {
       console.warn(`[templates] skipping "${slug}": no schema.json`);
       continue;
     }
 
     try {
-      const parsed = JSON.parse(fs.readFileSync(schemaPath, "utf8")) as Partial<SlotSchema>;
-      const kind = detectKind(dir, parsed);
-      const schema = validateSchema(slug, parsed, kind);
-      schema.kind = kind;
-
-      let sourcePath: string;
-
-      if (kind === "image") {
-        const background = findBackground(dir, parsed);
-        if (!background) {
-          throw new Error(
-            `templates/${slug}: no background image found. Add background.png, or name one in schema.json.`,
-          );
-        }
-        schema.background = path.basename(background);
-        sourcePath = background;
-        // Compile once now, so a broken box or a missing font fails at startup
-        // rather than in the middle of a run.
-        compileImageTemplate(schema, dir);
-      } else {
-        if (!fs.existsSync(htmlPath)) {
-          console.warn(`[templates] skipping "${slug}": needs template.html or a background image`);
-          continue;
-        }
-        validateHtml(slug, fs.readFileSync(htmlPath, "utf8"), schema);
-        sourcePath = htmlPath;
+      const loaded = loadTemplateDir(dir);
+      if (!loaded) {
+        console.warn(`[templates] skipping "${slug}": needs template.html or a background image`);
+        continue;
       }
-
       upsertTemplate({
         slug,
-        name: schema.name ?? slug,
-        html_path: path.relative(config.root, sourcePath),
-        width: schema.width,
-        height: schema.height,
-        slot_schema: schema,
+        name: loaded.schema.name ?? slug,
+        html_path: path.relative(config.root, loaded.sourcePath),
+        width: loaded.schema.width,
+        height: loaded.schema.height,
+        slot_schema: loaded.schema,
       });
     } catch (err) {
       // One bad template must not stop the others from loading.

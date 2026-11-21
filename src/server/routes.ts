@@ -43,6 +43,12 @@ api.get("/templates", (_req, res) => {
         soft_char_limit: def.soft_char_limit ?? null,
         applies_to: def.applies_to,
       })),
+      slide_types: t.slot_schema.slide_types
+        ? Object.entries(t.slot_schema.slide_types).map(([name, def]) => ({
+            name,
+            slots: def.slots,
+          }))
+        : null,
       thumbnail_url: t.thumbnail_path ? `/storage/${t.thumbnail_path}` : null,
     })),
   );

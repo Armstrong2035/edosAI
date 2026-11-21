@@ -47,18 +47,24 @@ async function main(): Promise<void> {
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
 
-  // Three slides covers every role: first, middle and last.
-  const SLIDE_COUNT = 3;
-  const roles = ["first", "middle", "last"] as const;
+  // An older template: three slides cover every role, first, middle and last.
+  // A typed template: one slide per type, in the declared order.
+  const types = Object.keys(template.slot_schema.slide_types ?? {});
+  const SLIDE_COUNT = types.length || 3;
+  const shots: Array<{ label: string; type?: string }> = types.length
+    ? types.map((type) => ({ label: type, type }))
+    : ["first", "middle", "last"].map((role) => ({ label: role }));
 
   console.log(`\n${template.name}  (${template.slot_schema.kind ?? "html"}, ${template.width}x${template.height})\n`);
 
-  for (const [index, role] of roles.entries()) {
+  for (const [index, shot] of shots.entries()) {
     const slideIndex = index + 1;
+    const role = shot.label;
     const content = sampleContentFor(
       template.slot_schema,
       slideIndex,
       SLIDE_COUNT,
+      shot.type,
     ) as SlideContent;
 
     for (const boxes of withBoxes ? [true, false] : [false]) {
@@ -73,7 +79,7 @@ async function main(): Promise<void> {
           shrunk.length ? `auto-fit shrank ${shrunk.map((m) => m.slot).join(", ")}` : "",
           over.length ? `OVERFLOW: ${over.map((o) => o.slot).join(", ")}` : "",
         ].filter(Boolean);
-        console.log(`  ${role.padEnd(7)} ${path.basename(file)}${notes.length ? "   " + notes.join(" | ") : ""}`);
+        console.log(`  ${role.padEnd(10)}${path.basename(file)}${notes.length ? "   " + notes.join(" | ") : ""}`);
       }
     }
   }

@@ -14,17 +14,25 @@ import { getTemplateBySlug } from "../src/db/repo.js";
 import { SchemaViolation, validateResponse } from "../src/llm/validate.js";
 import { shutdownBrowser } from "../src/render/browser.js";
 import { renderSlide } from "../src/render/renderer.js";
-import { readTemplateHtml, syncTemplates } from "../src/templates/registry.js";
+import {
+  readTemplateHtml,
+  syncTemplates,
+  templateRecordFromDir,
+  validateSchema,
+} from "../src/templates/registry.js";
 import { injectSlide } from "../src/templates/inject.js";
+import { generateMockContent } from "../src/llm/mock.js";
+import type { SlotSchema } from "../src/types.js";
 
 const OUT = path.join(config.storageDir, "_verify");
+const TYPED_FIXTURE = path.join(config.root, "scripts", "fixtures", "typed-test-v1");
 fs.mkdirSync(OUT, { recursive: true });
 
 let failures = 0;
 
 function check(label: string, ok: boolean, detail = ""): void {
   if (!ok) failures += 1;
-  console.log(`  ${ok ? "pass" : "FAIL"}  ${label.padEnd(44)} ${detail}`);
+  console.log(`  ${ok ? "pass" : "FAIL"}  ${label.padEnd(54)} ${detail}`);
 }
 
 async function main(): Promise<void> {
@@ -146,6 +154,9 @@ async function main(): Promise<void> {
     3,
   );
   check("escapes model output", !injected.includes("<script>alert"));
+  check("leaves data-type empty on an untyped template", !/data-type="[^"]+"/.test(middle));
+
+  await verifyTypedSlides(schema);
 
   console.log(
     failures === 0
@@ -153,6 +164,159 @@ async function main(): Promise<void> {
       : `\n${failures} check(s) failed.\n`,
   );
   if (failures > 0) process.exitCode = 1;
+}
+
+/** Expects `fn` to throw a SchemaViolation, and records the result. */
+function expectViolation(label: string, fn: () => unknown): void {
+  let rejected = false;
+  let message = "";
+  try {
+    fn();
+  } catch (err) {
+    rejected = err instanceof SchemaViolation;
+    message = (err as Error).message;
+  }
+  check(label, rejected, message.slice(0, 60));
+}
+
+/** Expects `fn` to throw any error, and records the result. */
+function expectThrow(label: string, fn: () => unknown): void {
+  let message = "";
+  try {
+    fn();
+  } catch (err) {
+    message = (err as Error).message;
+  }
+  check(label, message !== "", message.replace(/^templates\/[^:]+: /, "").slice(0, 60));
+}
+
+/**
+ * Typed slides: the schema rules, the response rules, injection, and a real
+ * render of the typed test fixture. `roleSchema` is an older template, used to
+ * prove that a typed payload does not pass against it by accident.
+ */
+async function verifyTypedSlides(roleSchema: SlotSchema): Promise<void> {
+  console.log("\nTyped slides");
+
+  const template = templateRecordFromDir(TYPED_FIXTURE);
+  const schema = template.slot_schema;
+  const html = readTemplateHtml(template);
+
+  const good = {
+    slide_count: 3,
+    slides: [
+      { slide_index: 1, type: "cover", kicker: "Label", headline: "Cover headline" },
+      { slide_index: 2, type: "point", headline: "Point headline", body: "Point body." },
+      { slide_index: 3, type: "close", line: "Closing line" },
+    ],
+  };
+
+  let accepted = false;
+  try {
+    const result = validateResponse(good, schema);
+    accepted =
+      result.slides.map((s) => s.type).join(",") === "cover,point,close" &&
+      result.slides[1]?.body === "Point body.";
+  } catch {
+    accepted = false;
+  }
+  check("accepts a well-formed typed payload", accepted);
+
+  const withSlide = (index: number, slide: Record<string, unknown>) => ({
+    ...good,
+    slides: good.slides.map((s, i) => (i === index ? slide : s)),
+  });
+
+  expectViolation("rejects an unknown slide type", () =>
+    validateResponse(withSlide(1, { type: "sermon", headline: "x", body: "y" }), schema),
+  );
+  expectViolation("rejects a slide with no type", () =>
+    validateResponse(withSlide(1, { headline: "x", body: "y" }), schema),
+  );
+  expectViolation("rejects a slot outside its type", () =>
+    validateResponse(withSlide(2, { type: "close", line: "x", kicker: "y" }), schema),
+  );
+  expectViolation("rejects an unknown slot on a typed slide", () =>
+    validateResponse(withSlide(2, { type: "close", line: "x", caption: "y" }), schema),
+  );
+  expectViolation("rejects a missing slot of the type", () =>
+    validateResponse(withSlide(1, { type: "point", headline: "x" }), schema),
+  );
+  expectViolation("rejects an empty slot of the type", () =>
+    validateResponse(withSlide(0, { type: "cover", kicker: " ", headline: "x" }), schema),
+  );
+  expectViolation("an older template ignores type and checks roles", () =>
+    validateResponse(good, roleSchema),
+  );
+
+  // Schema rules. Each case breaks one rule of a copy of the fixture schema.
+  const broken = (patch: (s: SlotSchema) => void) => {
+    const copy = JSON.parse(JSON.stringify(schema)) as SlotSchema;
+    patch(copy);
+    return () => validateSchema("typed-test-v1", copy, "html");
+  };
+  expectThrow(
+    "schema: rejects a type that names an unknown slot",
+    broken((s) => s.slide_types!.close!.slots.push("caption")),
+  );
+  expectThrow(
+    "schema: rejects a slot that no type uses",
+    broken((s) => {
+      s.slots.caption = { type: "short_text", applies_to: "all_slides" };
+    }),
+  );
+  expectThrow(
+    "schema: rejects an auto slot in a type",
+    broken((s) => s.slide_types!.close!.slots.push("slide_number")),
+  );
+  expectThrow(
+    "schema: rejects a bad slide type name",
+    broken((s) => {
+      s.slide_types!["Big Cover"] = { slots: ["kicker"] };
+    }),
+  );
+  expectThrow(
+    "schema: rejects a reserved slot name",
+    broken((s) => {
+      s.slots.type = { type: "short_text", applies_to: "all_slides" };
+      s.slide_types!.close!.slots.push("type");
+    }),
+  );
+
+  // Injection.
+  const point = injectSlide(
+    html,
+    schema,
+    { slide_index: 2, type: "point", headline: "H", body: "B", kicker: "LEAK", line: "LEAK" },
+    3,
+  );
+  check("sets the slide type", point.includes('data-type="point"'));
+  check("drops slots outside the slide type", !point.includes("LEAK"));
+  check("pads the slide counter", point.includes("02 / 03"));
+
+  // A real render: each type shows its own boxes and nothing else.
+  let rendersByType = true;
+  const detail: string[] = [];
+  for (const slide of validateResponse(good, schema).slides) {
+    const out = path.join(OUT, `typed-${slide.type}.png`);
+    const result = await renderSlide(template, html, slide, 3, out);
+    const shown = result.measurements.map((m) => m.slot).sort().join("+");
+    const want = [...schema.slide_types![slide.type!]!.slots].sort().join("+");
+    if (shown !== want || result.overflow.offenders.length > 0) rendersByType = false;
+    detail.push(`${slide.type}:${shown}`);
+  }
+  check("renders each type with its own boxes", rendersByType, detail.join(" "));
+
+  // The mock content generator must produce a payload that passes validation.
+  const mock = generateMockContent("One. Two. Three. Four. Five. Six. Seven.", schema, 0);
+  let mockValid = false;
+  try {
+    validateResponse(mock.raw, schema);
+    mockValid = true;
+  } catch {
+    mockValid = false;
+  }
+  check("mock content passes typed validation", mockValid);
 }
 
 main()

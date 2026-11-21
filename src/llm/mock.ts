@@ -1,4 +1,4 @@
-import { slotApplies } from "../templates/inject.js";
+import { isTyped, slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
 /**
@@ -42,6 +42,18 @@ function packSentences(pool: string[], startAt: number, limit: number): string {
   return out === "" ? clampToLimit(pool[startAt % pool.length]!, limit) : out;
 }
 
+/**
+ * Picks a type for a mock slide. The first declared type opens the set, the
+ * last declared type closes it, and the others take turns in between.
+ */
+function mockTypeFor(types: string[], slideIndex: number, slideCount: number): string {
+  if (slideIndex === 1 || types.length === 1) return types[0]!;
+  if (slideIndex === slideCount && types.length > 1) return types[types.length - 1]!;
+  const middle = types.slice(1, -1);
+  if (middle.length === 0) return types[0]!;
+  return middle[(slideIndex - 2) % middle.length]!;
+}
+
 export function generateMockContent(
   inputText: string,
   schema: SlotSchema,
@@ -56,16 +68,19 @@ export function generateMockContent(
 
   const slides: SlideContent[] = [];
 
+  const types = isTyped(schema) ? Object.keys(schema.slide_types!) : [];
+
   for (let slideIndex = 1; slideIndex <= slideCount; slideIndex++) {
     const slide: SlideContent = { slide_index: slideIndex };
     // Offset by variant so different variants surface different sentences.
     const cursor = (slideIndex - 1 + variantIndex * 2) % pool.length;
 
-    for (const [name, def] of Object.entries(schema.slots)) {
-      if (def.type === "auto") continue;
-      if (!slotApplies(def.applies_to, slideIndex, slideCount)) continue;
+    const slideType = types.length ? mockTypeFor(types, slideIndex, slideCount) : undefined;
+    if (slideType) slide.type = slideType;
 
-      const limit = def.soft_char_limit ?? (def.type === "paragraph" ? 220 : 60);
+    for (const name of slotsForSlide(schema, slideIndex, slideCount, slideType)) {
+      const def = schema.slots[name]!;
+      const limit = softLimitFor(schema, name, slideType);
 
       if (def.type === "paragraph") {
         slide[name] = packSentences(pool, cursor, limit);

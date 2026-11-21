@@ -23,15 +23,19 @@ or viewport units. 1080x1350 is portrait. 1080x1080 is square.
 body { width: 1080px; height: 1350px; overflow: hidden; margin: 0; }
 ```
 
-## Rule 2 — the slide role sits on the body
+## Rule 2 — the slide role and the slide type sit on the body
 
 ```html
-<body data-role="{{slide_role}}">
+<body data-role="{{slide_role}}" data-type="{{slide_type}}">
 ```
 
-The renderer replaces `{{slide_role}}` with `first`, `middle` or `last`.
+The renderer replaces `{{slide_role}}` with `first`, `middle` or `last`. It replaces
+`{{slide_type}}` with the type of the slide, such as `cover`. A template without slide types
+gets an empty value, so `data-type` is optional there. A typed template must have it.
 
-## Rule 3 — one block per slot, shown by role
+## Rule 3 — one block per slot, shown by role or by type
+
+An older template shows a block by role:
 
 ```css
 .block { display: none; }
@@ -42,6 +46,17 @@ The renderer replaces `{{slide_role}}` with `first`, `middle` or `last`.
 
 A block that appears on every slide, such as a page number, needs no rule. Give it
 `display: block` directly.
+
+A typed template shows one layout per slide type. Each layout holds the boxes of its type:
+
+```css
+.layout { display: none; }
+[data-type="cover"]     .layout--cover     { display: flex; }
+[data-type="scripture"] .layout--scripture { display: flex; }
+```
+
+Two layouts can use the same slot name, for example `headline`. Only one layout shows, so
+only one box is measured.
 
 ## Rule 4 — every text region is an auto-fit box
 
@@ -93,6 +108,7 @@ network. Use a system font stack, or embed a font as a base64 `@font-face`. Put 
 | Placeholder | Filled by | Notes |
 |---|---|---|
 | `{{slide_role}}` | the system | on `<body data-role>` |
+| `{{slide_type}}` | the system | on `<body data-type>`; empty in a template without slide types |
 | `{{slide_number}}` | the system | the current slide, from 1 |
 | `{{slide_count}}` | the system | the total in the set |
 | `{{hook}}` `{{body}}` `{{cta}}` | the model | one per slot you declare |
@@ -141,12 +157,55 @@ This tells the model what to write. It never describes design.
 - `applies_to` is `slide_1_only`, `middle_slides`, `last_slide_only` or `all_slides`.
 - `soft_char_limit` guides the model. Auto-fit is the real check.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
+- `slide_number_pad` is optional. A value of 2 prints the counter as `01 / 08`.
+
+### Typed slides
+
+A template family can declare slide types. The model then picks a type for each slide and
+fills only the slots of that type.
+
+```json
+{
+  "slide_types": {
+    "cover":     { "slots": ["kicker", "headline", "subline"], "soft_char_limits": { "headline": 32 } },
+    "scripture": { "slots": ["label", "verse", "reference"], "guidance": "One verse, quoted exactly." },
+    "close":     { "slots": ["headline", "line"] }
+  },
+  "slots": {
+    "kicker":   { "type": "short_text", "soft_char_limit": 20, "guidance": "..." },
+    "headline": { "type": "short_text", "soft_char_limit": 50, "guidance": "..." }
+  }
+}
+```
+
+- Each type lists the slots it uses. Every slot of the type is required on a slide of that type.
+- Each slot in a type must exist in `slots`, and must not be `auto`.
+- Every model slot must belong to at least one type.
+- `soft_char_limits` sets a limit for one slot in one type. It replaces the slot's own limit.
+- `guidance` on a type tells the model what a slide of that type is for.
+- `applies_to` has no effect in a typed template, so you can leave it out.
+- The order of the types is their usual order in a set.
+
+The model returns an ordered list of slides. Each slide has a `type` and its slots:
+
+```json
+{ "slide_count": 3, "slides": [
+  { "slide_index": 1, "type": "cover", "kicker": "...", "headline": "...", "subline": "..." },
+  { "slide_index": 2, "type": "scripture", "label": "...", "verse": "...", "reference": "..." },
+  { "slide_index": 3, "type": "close", "headline": "...", "line": "..." }
+] }
+```
+
+Validation rejects the whole reply when a slide has an unknown type, a slot that does not
+belong to its type, or a missing slot of its type.
 
 ---
 
 ## Before you hand it over
 
 - Every non-auto slot in `schema.json` has a matching `{{slot}}` in the HTML.
+- A typed template has `data-type="{{slide_type}}"` on the body, and each type shows only its
+  own boxes.
 - Every `{{slot}}` sits inside a `data-autofit` box with one child.
 - Every `line-height` is unitless.
 - Nothing loads from the network.

@@ -1,3 +1,4 @@
+import { isTyped, softLimitFor } from "../templates/inject.js";
 import type { SlotSchema } from "../types.js";
 
 /** Fixed across every template — spec section 9, with slide-writing craft added. */
@@ -43,6 +44,53 @@ ${lines.join("\n")}`;
 }
 
 /**
+ * Lists the slide types of a typed template, with the slots and the limits of
+ * each one. The model picks one type per slide and fills only those slots.
+ */
+function slideTypesBlock(schema: SlotSchema): string {
+  const lines = Object.entries(schema.slide_types!).map(([type, def]) => {
+    const slots = def.slots
+      .map((slot) => `${slot} (~${softLimitFor(schema, slot, type)} chars)`)
+      .join(", ");
+    const guidance = def.guidance ? `\n    ${def.guidance}` : "";
+    return `- ${type}: ${slots}${guidance}`;
+  });
+
+  return `
+
+SLIDE TYPES:
+Give every slide a "type" from this list. Fill every slot of that type, and
+no other slot. The types are listed in their usual order.
+${lines.join("\n")}`;
+}
+
+const ROLE_SHAPE = `{
+  "slide_count": <int>,
+  "slides": [
+    { "slide_index": 1, "hook": "...", ... },
+    { "slide_index": 2, "body": "...", ... }
+  ]
+}`;
+
+/** An example reply in the typed shape, built from the template's own first types. */
+function typedShape(schema: SlotSchema): string {
+  const examples = Object.entries(schema.slide_types!)
+    .slice(0, 2)
+    .map(([type, def], i) => {
+      const slots = def.slots.map((slot) => `"${slot}": "..."`).join(", ");
+      return `    { "slide_index": ${i + 1}, "type": "${type}", ${slots} }`;
+    });
+
+  return `{
+  "slide_count": <int>,
+  "slides": [
+${examples.join(",\n")},
+    ...
+  ]
+}`;
+}
+
+/**
  * Built per call. `variantIndex` adds a short angle nudge, so independent
  * samples diverge instead of returning near-duplicates.
  */
@@ -51,24 +99,22 @@ export function buildUserPrompt(
   schema: SlotSchema,
   variantIndex: number,
 ): string {
+  const typed = isTyped(schema);
+  const fillRule = typed
+    ? "Choose a type for\neach slide, then fill every slot of that type."
+    : "Fill each\nslot for each slide per the schema.";
+
   const base = `INPUT TEXT:
 ${inputText}
 
 TEMPLATE SLOT SCHEMA:
-${JSON.stringify(schema, null, 2)}${guidanceBlock(schema)}
+${JSON.stringify(schema, null, 2)}${typed ? slideTypesBlock(schema) : ""}${guidanceBlock(schema)}
 
 Decide the slide count within the given min/max range. Base
-this on how much content the input text supports. Fill each
-slot for each slide per the schema. Return JSON in this exact
-shape:
+this on how much content the input text supports. ${fillRule}
+Return JSON in this exact shape:
 
-{
-  "slide_count": <int>,
-  "slides": [
-    { "slide_index": 1, "hook": "...", ... },
-    { "slide_index": 2, "body": "...", ... }
-  ]
-}`;
+${typed ? typedShape(schema) : ROLE_SHAPE}`;
 
   if (variantIndex <= 0) return base;
 

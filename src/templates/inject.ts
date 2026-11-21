@@ -26,6 +26,39 @@ export function slotApplies(
   }
 }
 
+/** A typed template declares `slide_types`. An older template applies slots by role. */
+export function isTyped(schema: SlotSchema): boolean {
+  return !!schema.slide_types && Object.keys(schema.slide_types).length > 0;
+}
+
+/**
+ * The model-written slots that render on one slide.
+ *
+ * A typed template takes them from the slide's type. An older template takes
+ * them from each slot's `applies_to` and the slide's position.
+ */
+export function slotsForSlide(
+  schema: SlotSchema,
+  slideIndex: number,
+  slideCount: number,
+  slideType?: string,
+): string[] {
+  if (isTyped(schema)) {
+    const def = slideType ? schema.slide_types![slideType] : undefined;
+    return def ? def.slots.filter((name) => schema.slots[name]?.type !== "auto") : [];
+  }
+  return Object.entries(schema.slots)
+    .filter(([, def]) => def.type !== "auto" && slotApplies(def.applies_to, slideIndex, slideCount))
+    .map(([name]) => name);
+}
+
+/** The soft character limit of a slot, with a per-type override where one exists. */
+export function softLimitFor(schema: SlotSchema, slot: string, slideType?: string): number {
+  const override = slideType ? schema.slide_types?.[slideType]?.soft_char_limits?.[slot] : undefined;
+  const def = schema.slots[slot];
+  return override ?? def?.soft_char_limit ?? (def?.type === "paragraph" ? 220 : 60);
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -33,6 +66,11 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+/** Pads a slide number with leading zeros, so a design can print "01 / 08". */
+function padNumber(value: number, width = 0): string {
+  return String(value).padStart(width, "0");
 }
 
 /**
@@ -51,16 +89,21 @@ export function injectSlide(
   const slideIndex = content.slide_index;
   const role = slideRole(slideIndex, slideCount);
 
+  // A typed template shows one layout per type. An older template has no
+  // {{slide_type}} placeholder, so the empty value changes nothing there.
+  const slideType = isTyped(schema) && typeof content.type === "string" ? content.type : "";
+
   const values: Record<string, string> = {
     slide_role: role,
-    slide_number: String(slideIndex),
-    slide_count: String(slideCount),
+    slide_type: slideType,
+    slide_number: padNumber(slideIndex, schema.slide_number_pad),
+    slide_count: padNumber(slideCount, schema.slide_number_pad),
   };
 
+  const applies = new Set(slotsForSlide(schema, slideIndex, slideCount, slideType || undefined));
   for (const [name, def] of Object.entries(schema.slots)) {
     if (def.type === "auto") continue; // system-filled (slide_number), handled above
-    const applies = slotApplies(def.applies_to, slideIndex, slideCount);
-    const raw = applies ? content[name] : "";
+    const raw = applies.has(name) ? content[name] : "";
     values[name] = escapeHtml(raw === undefined || raw === null ? "" : String(raw));
   }
 

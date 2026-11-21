@@ -1,0 +1,30 @@
+{
+  "template_id": "typed-test-v1",
+  "name": "Typed test (verify fixture)",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 3,
+  "max_slides": 6,
+  "slide_number_pad": 2,
+  "slide_types": {
+    "cover": {
+      "slots": ["kicker", "headline"],
+      "guidance": "Opens the set.",
+      "soft_char_limits": { "headline": 40 }
+    },
+    "point": {
+      "slots": ["headline", "body"],
+      "soft_char_limits": { "headline": 60 }
+    },
+    "close": {
+      "slots": ["line"]
+    }
+  },
+  "slots": {
+    "kicker": { "type": "short_text", "soft_char_limit": 24, "guidance": "A short label." },
+    "headline": { "type": "short_text", "soft_char_limit": 60, "guidance": "One claim." },
+    "body": { "type": "paragraph", "soft_char_limit": 200, "guidance": "One idea." },
+    "line": { "type": "short_text", "soft_char_limit": 40, "guidance": "A closing line." },
+    "slide_number": { "type": "auto", "applies_to": "all_slides" }
+  }
+}
