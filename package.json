@@ -13,6 +13,7 @@
     "preview": "tsx scripts/preview-template.ts",
     "check": "tsx scripts/check-template.ts",
     "import-html": "tsx scripts/import-html.ts",
+    "match": "tsx scripts/match-template.ts",
     "new-template": "tsx scripts/new-template.ts",
     "thumbs": "tsx src/cli.ts --thumbnails-only",
     "typecheck": "tsc -p tsconfig.json --noEmit"

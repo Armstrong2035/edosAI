@@ -43,6 +43,23 @@ export interface AppConfig {
     enableRetry: boolean;
   };
 
+  /** npm run match: compares an imported template with its original design. */
+  match: {
+    /**
+     * The lowest SSIM score that passes, from 0 to 1. It applies to the whole
+     * slide and to each slot box. 1 means identical.
+     */
+    threshold: number;
+    /**
+     * The lowest SSIM score that passes for one slot box. A small box of thin
+     * text is sensitive to how the text is rasterized. The original design,
+     * rendered here from its own HTML, scores 0.967 against its reference in
+     * the 22px footer box of the God Protocol cover. A moved box scores far
+     * lower, so this value still catches one.
+     */
+    slotThreshold: number;
+  };
+
   pipeline: {
     port: number;
     /** Concurrent variant jobs. One job covers content, render, and zip. */
@@ -67,6 +84,10 @@ export const appConfig: AppConfig = {
   render: {
     deviceScaleFactor: 1,
     enableRetry: true,
+  },
+  match: {
+    threshold: 0.97,
+    slotThreshold: 0.95,
   },
   pipeline: {
     port: 3000,
