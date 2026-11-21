@@ -1,0 +1,179 @@
+import express from "express";
+import fs from "node:fs";
+import path from "node:path";
+import { config } from "../config.js";
+import { getTemplateBySlug, listTemplates } from "../db/repo.js";
+import { renderSlide } from "../render/renderer.js";
+import { compileImageTemplate, sampleContentFor } from "../templates/imageTemplate.js";
+import { readTemplateHtml, syncTemplates, validateSchema } from "../templates/registry.js";
+import {
+  createImageTemplate,
+  readSchema,
+  templateDirFor,
+  writeSchema,
+} from "../templates/scaffold.js";
+import { refreshThumbnail } from "./bootstrap.js";
+import type { SlideContent, SlotSchema } from "../types.js";
+
+export const templateApi = express.Router();
+
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
+
+function fail(res: express.Response, status: number, message: string): void {
+  res.status(status).json({ error: message });
+}
+
+/** Creates an image template from an uploaded design export. */
+templateApi.post("/", async (req, res) => {
+  const body = req.body as {
+    slug?: string;
+    name?: string;
+    filename?: string;
+    image_base64?: string;
+  };
+
+  if (typeof body.image_base64 !== "string" || body.image_base64 === "") {
+    return fail(res, 400, "No image was uploaded.");
+  }
+
+  const base64 = body.image_base64.replace(/^data:[^;]+;base64,/, "");
+  const buffer = Buffer.from(base64, "base64");
+  if (buffer.byteLength === 0) return fail(res, 400, "The uploaded image was empty.");
+  if (buffer.byteLength > MAX_IMAGE_BYTES) {
+    return fail(res, 413, "That image is larger than 20MB.");
+  }
+
+  const extension = path.extname(body.filename ?? "").toLowerCase() || ".png";
+
+  try {
+    const { schema } = await createImageTemplate({
+      slug: (body.slug ?? "").trim(),
+      name: body.name,
+      buffer,
+      extension,
+    });
+
+    syncTemplates();
+    const template = getTemplateBySlug(schema.template_id);
+    if (template) await refreshThumbnail(template);
+
+    res.status(201).json({ slug: schema.template_id, width: schema.width, height: schema.height });
+  } catch (err) {
+    fail(res, 400, (err as Error).message);
+  }
+});
+
+/** Everything the editor needs to draw the canvas. */
+templateApi.get("/:slug/edit", (req, res) => {
+  const slug = req.params.slug;
+  try {
+    const schema = readSchema(slug);
+    res.json({
+      slug,
+      schema,
+      background_url: `/api/templates/${slug}/background?t=${Date.now()}`,
+      editable: schema.kind === "image",
+    });
+  } catch {
+    fail(res, 404, `No template named "${slug}".`);
+  }
+});
+
+/** Streams the background so the templates directory stays unexposed. */
+templateApi.get("/:slug/background", (req, res) => {
+  try {
+    const schema = readSchema(req.params.slug);
+    const file = path.join(templateDirFor(req.params.slug), schema.background ?? "background.png");
+    if (!fs.existsSync(file)) return fail(res, 404, "This template has no background image.");
+    res.sendFile(file);
+  } catch {
+    fail(res, 404, "Not found.");
+  }
+});
+
+/** Validates, writes schema.json, reloads the registry, redraws the thumbnail. */
+templateApi.put("/:slug/schema", async (req, res) => {
+  const slug = req.params.slug;
+  const incoming = (req.body as { schema?: unknown }).schema;
+
+  if (!incoming || typeof incoming !== "object") {
+    return fail(res, 400, "No schema was sent.");
+  }
+
+  try {
+    const dir = templateDirFor(slug);
+    if (!fs.existsSync(dir)) return fail(res, 404, `No template named "${slug}".`);
+
+    const schema = validateSchema(slug, incoming, "image");
+
+    // Compile before writing, so a bad box or a missing font is refused rather
+    // than saved and then discovered halfway through a run.
+    compileImageTemplate(schema, dir);
+
+    writeSchema(slug, schema);
+    syncTemplates();
+
+    const template = getTemplateBySlug(slug);
+    if (template) await refreshThumbnail(template);
+
+    res.json({ ok: true, slug });
+  } catch (err) {
+    fail(res, 400, (err as Error).message);
+  }
+});
+
+/** Renders the three slide roles with sample copy. No model call, so it is free. */
+templateApi.post("/:slug/preview", async (req, res) => {
+  const slug = req.params.slug;
+  const withBoxes = (req.body as { boxes?: boolean }).boxes !== false;
+
+  const template = getTemplateBySlug(slug);
+  if (!template) return fail(res, 404, `No template named "${slug}".`);
+
+  try {
+    const outDir = path.join(config.storageDir, "_preview", slug);
+    fs.mkdirSync(outDir, { recursive: true });
+
+    const html = readTemplateHtml(template, { debugBoxes: withBoxes });
+    const stamp = Date.now();
+    const roles = ["first", "middle", "last"];
+    const images: Array<{ role: string; url: string; overflow: string[] }> = [];
+
+    for (const [index, role] of roles.entries()) {
+      const slideIndex = index + 1;
+      const content = sampleContentFor(template.slot_schema, slideIndex, 3) as SlideContent;
+      const file = path.join(outDir, `${slideIndex}-${role}.png`);
+      const result = await renderSlide(template, html, content, 3, file);
+
+      images.push({
+        role,
+        url: `/storage/_preview/${slug}/${slideIndex}-${role}.png?t=${stamp}`,
+        overflow: result.overflow.offenders.map((o) => o.slot),
+      });
+    }
+
+    res.json({ images });
+  } catch (err) {
+    fail(res, 400, (err as Error).message);
+  }
+});
+
+/** Deletes the template directory. The database row is retired, not removed. */
+templateApi.delete("/:slug", (req, res) => {
+  const slug = req.params.slug;
+  try {
+    const dir = templateDirFor(slug);
+    if (!fs.existsSync(dir)) return fail(res, 404, `No template named "${slug}".`);
+
+    // Only ever removes a directory directly inside templates/, and templateDirFor
+    // has already rejected any slug that could escape it.
+    fs.rmSync(dir, { recursive: true, force: true });
+    syncTemplates();
+
+    res.json({ ok: true, remaining: listTemplates().map((t) => t.slug) });
+  } catch (err) {
+    fail(res, 400, (err as Error).message);
+  }
+});
+
+export type { SlotSchema };

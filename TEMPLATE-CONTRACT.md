@@ -1,0 +1,154 @@
+# Template contract
+
+Paste this whole file into Claude when you design a carousel template. The output then drops
+straight into `templates/<slug>/` and works without an edit.
+
+---
+
+## What you are designing
+
+One HTML file that renders **one slide**. The same file renders every slide in the set. The
+slide's position changes which block is visible, and nothing else.
+
+Design freely. The only fixed parts are the six rules below.
+
+---
+
+## Rule 1 — the canvas is a fixed pixel size
+
+Set the same width and height on `body` and on the outer wrapper. Use pixels, never percentages
+or viewport units. 1080x1350 is portrait. 1080x1080 is square.
+
+```css
+body { width: 1080px; height: 1350px; overflow: hidden; margin: 0; }
+```
+
+## Rule 2 — the slide role sits on the body
+
+```html
+<body data-role="{{slide_role}}">
+```
+
+The renderer replaces `{{slide_role}}` with `first`, `middle` or `last`.
+
+## Rule 3 — one block per slot, shown by role
+
+```css
+.block { display: none; }
+[data-role="first"]  .block--hook { display: block; }
+[data-role="middle"] .block--body { display: block; }
+[data-role="last"]   .block--cta  { display: block; }
+```
+
+A block that appears on every slide, such as a page number, needs no rule. Give it
+`display: block` directly.
+
+## Rule 4 — every text region is an auto-fit box
+
+This is the rule that makes the output safe. Text is written by a model, so its length varies.
+The renderer shrinks the type until it fits, then rejects the slide if it still overflows.
+
+An auto-fit box must have all five properties:
+
+```html
+<div class="fit" data-autofit data-slot="hook" data-fit-min="52">
+  <h1>{{hook}}</h1>
+</div>
+```
+
+```css
+.fit { height: 100%; overflow: hidden; display: flex; flex-direction: column; justify-content: center; }
+.fit > * { margin: 0; font-size: 1em; }
+.block--hook .fit { font-size: 104px; line-height: 1.05; }
+```
+
+1. `data-autofit` marks it.
+2. `data-slot` names it. It must match the slot name in `schema.json`.
+3. `data-fit-min` is the smallest font size in pixels that you accept.
+4. The box has a **fixed height** and `overflow: hidden`.
+5. The box holds **exactly one child**, and that child uses `font-size: 1em`.
+
+Set the font size on the **box**, not on the child. The renderer changes the box's font size,
+and the child follows.
+
+## Rule 5 — line height must be unitless
+
+```css
+line-height: 1.05;    /* correct — it scales with the font size */
+line-height: 110px;   /* wrong  — the spacing stays while the type shrinks */
+```
+
+A pixel line height breaks auto-fit. The text gets smaller and the gaps do not.
+
+## Rule 6 — the file must be self-contained
+
+No web fonts, no CDN links, no remote images, no scripts. The renderer loads the file with no
+network. Use a system font stack, or embed a font as a base64 `@font-face`. Put all CSS in one
+`<style>` block in the head.
+
+---
+
+## Placeholders
+
+| Placeholder | Filled by | Notes |
+|---|---|---|
+| `{{slide_role}}` | the system | on `<body data-role>` |
+| `{{slide_number}}` | the system | the current slide, from 1 |
+| `{{slide_count}}` | the system | the total in the set |
+| `{{hook}}` `{{body}}` `{{cta}}` | the model | one per slot you declare |
+
+Slot names are yours to choose. `hook`, `body` and `cta` are only a common set.
+
+---
+
+## The second file: schema.json
+
+This tells the model what to write. It never describes design.
+
+```json
+{
+  "template_id": "my-brand-v1",
+  "name": "My Brand",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 3,
+  "max_slides": 8,
+  "slots": {
+    "hook": {
+      "type": "short_text",
+      "soft_char_limit": 60,
+      "applies_to": "slide_1_only",
+      "guidance": "One sharp claim that stops the scroll. Name the cost or the thing that breaks. No question, no colon. Six to nine words."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 220,
+      "applies_to": "middle_slides",
+      "guidance": "One idea per slide in two or three short sentences. Lead with the point. Do not repeat the hook."
+    },
+    "cta": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "applies_to": "last_slide_only",
+      "guidance": "One imperative line naming the next action. Three to five words."
+    },
+    "slide_number": { "type": "auto", "applies_to": "all_slides" }
+  }
+}
+```
+
+- `type` is `short_text`, `paragraph` or `auto`. The system fills `auto` slots.
+- `applies_to` is `slide_1_only`, `middle_slides`, `last_slide_only` or `all_slides`.
+- `soft_char_limit` guides the model. Auto-fit is the real check.
+- `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
+
+---
+
+## Before you hand it over
+
+- Every non-auto slot in `schema.json` has a matching `{{slot}}` in the HTML.
+- Every `{{slot}}` sits inside a `data-autofit` box with one child.
+- Every `line-height` is unitless.
+- Nothing loads from the network.
+
+Then run `npm run check -- <slug>`. It renders the template and reports any rule you missed.

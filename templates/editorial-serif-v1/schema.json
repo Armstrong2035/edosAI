@@ -1,0 +1,38 @@
+{
+  "template_id": "editorial-serif-v1",
+  "name": "Editorial Serif",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 4,
+  "max_slides": 8,
+  "slots": {
+    "kicker": {
+      "type": "short_text",
+      "soft_char_limit": 24,
+      "applies_to": "all_slides",
+      "guidance": "A section label in two or three words, as a magazine prints above a headline. Name the subject of this slide. Use title case. It renders in small uppercase letters, so keep it very short."
+    },
+    "hook": {
+      "type": "short_text",
+      "soft_char_limit": 70,
+      "applies_to": "slide_1_only",
+      "guidance": "One sentence only. It renders large and in italic serif, so it reads as a considered opening line and not as an advertisement. State the argument the set will make, in your own words. Do not reuse or lightly reword the first sentence of the input text. Favour a precise, slightly formal line over a punchy one. No exclamation mark."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 260,
+      "applies_to": "middle_slides",
+      "guidance": "Write as an essayist. Carry one point per slide in full sentences, and let each slide follow from the one before it."
+    },
+    "cta": {
+      "type": "short_text",
+      "soft_char_limit": 50,
+      "applies_to": "last_slide_only",
+      "guidance": "One short closing line addressed to the reader. Tell them what to do, or leave them with the thought the set was built to land. Keep the measured tone. This is not a place for a fact, a mechanism, or a restatement of the body slides."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides"
+    }
+  }
+}

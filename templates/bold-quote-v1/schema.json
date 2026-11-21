@@ -1,0 +1,32 @@
+{
+  "template_id": "bold-quote-v1",
+  "name": "Bold Quote",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 3,
+  "max_slides": 8,
+  "slots": {
+    "hook": {
+      "type": "short_text",
+      "soft_char_limit": 60,
+      "applies_to": "slide_1_only",
+      "guidance": "This slide carries the whole set. It renders huge, in uppercase, so it must read in one glance. Make one flat, confident claim that a reader could disagree with. Name the cost, the loss, or the thing that breaks. Address the reader as 'you' or 'your' where it fits. Do not summarise the input text, do not open with a question, and do not use a colon to stack two halves. Six to ten words is the target."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 220,
+      "applies_to": "middle_slides",
+      "guidance": "One idea per slide, argued in two or three short sentences. Open with the point, then support it. Do not repeat the hook."
+    },
+    "cta": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "applies_to": "last_slide_only",
+      "guidance": "One imperative line that follows from the argument. Tell the reader the single next action. No sign-off, no thanks, no hashtag."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides"
+    }
+  }
+}

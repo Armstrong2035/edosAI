@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Template Editor</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>🎠</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/editor.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__title">
+      <h1>Template Editor</h1>
+      <p>Upload a design export, drag the text boxes onto it, save.</p>
+    </div>
+    <div class="topbar__status">
+      <a class="btn btn--small" href="/">&larr; Back to runs</a>
+    </div>
+  </header>
+
+  <main class="editor">
+    <!-- ------------------------------------------------- left: templates -->
+    <section class="panel editor__list" aria-labelledby="tpl-heading">
+      <h2 id="tpl-heading">Templates</h2>
+      <ul class="tpl-list" id="tpl-list"></ul>
+
+      <h2 class="panel__subhead">New from image</h2>
+      <form id="upload-form">
+        <label class="field">
+          <span class="field__label">Design export</span>
+          <input type="file" id="upload-file" accept="image/png,image/jpeg,image/webp" required>
+          <span class="field__hint">Remove the text layers first. PNG, JPG or WEBP.</span>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Slug</span>
+          <!-- The dash goes first: browsers parse `pattern` with the `v` flag,
+               where an unescaped dash inside a class is a syntax error. -->
+          <input type="text" id="upload-slug" placeholder="my-brand-v1"
+                 pattern="[a-z0-9][-a-z0-9]*" required>
+          <span class="field__hint">Lower-case letters, digits and dashes.</span>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Display name</span>
+          <input type="text" id="upload-name" placeholder="My Brand">
+        </label>
+
+        <button type="submit" class="btn btn--primary" id="upload-btn">Create template</button>
+        <p class="form-error" id="upload-error" role="alert"></p>
+      </form>
+    </section>
+
+    <!-- ------------------------------------------------- centre: canvas -->
+    <section class="editor__stage" aria-labelledby="stage-heading">
+      <div class="stage-bar">
+        <h2 id="stage-heading" class="stage-title" id="stage-title">Select a template</h2>
+        <div class="role-tabs" id="role-tabs" hidden>
+          <button type="button" data-role="first" class="is-active">Slide 1</button>
+          <button type="button" data-role="middle">Middle</button>
+          <button type="button" data-role="last">Last</button>
+        </div>
+        <div class="stage-actions" id="stage-actions" hidden>
+          <button type="button" class="btn btn--small" id="btn-render">Render preview</button>
+          <button type="button" class="btn btn--small btn--primary" id="btn-save">Save</button>
+        </div>
+      </div>
+
+      <div class="canvas-wrap" id="canvas-wrap">
+        <p class="empty" id="stage-empty">Pick a template on the left, or upload a design.</p>
+        <div class="canvas" id="canvas" hidden>
+          <img id="canvas-bg" alt="">
+          <!-- box divs are injected here -->
+        </div>
+      </div>
+
+      <p class="stage-hint" id="stage-hint" hidden>
+        Drag a box to move it. Drag an edge or a corner to resize. Hold Shift to nudge by 10px
+        with the arrow keys.
+      </p>
+
+      <div class="render-strip" id="render-strip" hidden></div>
+    </section>
+
+    <!-- ------------------------------------------------- right: slot props -->
+    <section class="panel editor__props" aria-labelledby="props-heading">
+      <h2 id="props-heading">Slot</h2>
+      <div id="props"><p class="empty">Select a box.</p></div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="/editor.js" type="module"></script>
+</body>
+</html>

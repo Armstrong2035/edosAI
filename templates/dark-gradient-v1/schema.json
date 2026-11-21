@@ -1,0 +1,32 @@
+{
+  "template_id": "dark-gradient-v1",
+  "name": "Dark Gradient",
+  "width": 1080,
+  "height": 1080,
+  "min_slides": 3,
+  "max_slides": 6,
+  "slots": {
+    "hook": {
+      "type": "short_text",
+      "soft_char_limit": 55,
+      "applies_to": "slide_1_only",
+      "guidance": "A product-launch headline. Direct, present tense, and specific. State the change or the result, not the category. Address the reader as 'you' where it fits. No question, no colon, and no marketing adjectives such as 'powerful', 'seamless', or 'revolutionary'. Five to nine words is the target."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 190,
+      "applies_to": "middle_slides",
+      "guidance": "Two short sentences at most. Lead with the point. Write the way good product documentation reads: plain, concrete, and free of filler."
+    },
+    "cta": {
+      "type": "short_text",
+      "soft_char_limit": 42,
+      "applies_to": "last_slide_only",
+      "guidance": "One short imperative. Name the next action in three to five words."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides"
+    }
+  }
+}

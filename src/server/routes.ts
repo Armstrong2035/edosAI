@@ -1,0 +1,181 @@
+import express from "express";
+import fs from "node:fs";
+import { config, usingMockLLM, visionEnabled } from "../config.js";
+import {
+  getRun,
+  getTemplate,
+  getVariant,
+  listRuns,
+  listSlidesForVariant,
+  listTemplates,
+  listVariantsForRun,
+  listVisionChecksForVariant,
+} from "../db/repo.js";
+import { startRun } from "../pipeline/runner.js";
+import { toAbsolute } from "../storage/paths.js";
+
+export const api = express.Router();
+
+api.get("/health", (_req, res) => {
+  res.json({
+    ok: true,
+    contentSource: usingMockLLM ? "mock" : "deepseek",
+    visionCheck: visionEnabled ? `${config.vision.model} @ ${config.vision.sampleRate}` : "off",
+    jobConcurrency: config.jobConcurrency,
+    renderConcurrency: config.renderConcurrency,
+  });
+});
+
+api.get("/templates", (_req, res) => {
+  res.json(
+    listTemplates().map((t) => ({
+      id: t.id,
+      slug: t.slug,
+      name: t.name,
+      kind: t.slot_schema.kind ?? "html",
+      width: t.width,
+      height: t.height,
+      min_slides: t.slot_schema.min_slides,
+      max_slides: t.slot_schema.max_slides,
+      slots: Object.entries(t.slot_schema.slots).map(([name, def]) => ({
+        name,
+        type: def.type,
+        soft_char_limit: def.soft_char_limit ?? null,
+        applies_to: def.applies_to,
+      })),
+      thumbnail_url: t.thumbnail_path ? `/storage/${t.thumbnail_path}` : null,
+    })),
+  );
+});
+
+api.get("/runs", (_req, res) => {
+  res.json(
+    listRuns().map((run) => {
+      const variants = listVariantsForRun(run.id);
+      return {
+        id: run.id,
+        created_at: run.created_at,
+        status: run.status,
+        excerpt: run.input_text.slice(0, 140),
+        variants_per_template: run.variants_per_template,
+        counts: {
+          total: variants.length,
+          passed: variants.filter((v) => v.status === "passed").length,
+          failed: variants.filter((v) => v.status === "failed_validation").length,
+        },
+      };
+    }),
+  );
+});
+
+api.post("/runs", (req, res) => {
+  const body = req.body as {
+    input_text?: unknown;
+    template_ids?: unknown;
+    variants_per_template?: unknown;
+  };
+
+  const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
+  if (inputText.length < 40) {
+    res.status(400).json({ error: "input_text must be at least 40 characters" });
+    return;
+  }
+
+  const templateIds = Array.isArray(body.template_ids)
+    ? body.template_ids.map(Number).filter((n) => Number.isInteger(n))
+    : [];
+  if (templateIds.length === 0) {
+    res.status(400).json({ error: "select at least one template" });
+    return;
+  }
+  for (const id of templateIds) {
+    if (!getTemplate(id)) {
+      res.status(400).json({ error: `unknown template id ${id}` });
+      return;
+    }
+  }
+
+  const variants = Number(body.variants_per_template);
+  if (!Number.isInteger(variants) || variants < 1 || variants > 10) {
+    res.status(400).json({ error: "variants_per_template must be an integer from 1 to 10" });
+    return;
+  }
+
+  try {
+    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants });
+    res.status(201).json({ id: run.id });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
+
+api.get("/runs/:id", (req, res) => {
+  const run = getRun(Number(req.params.id));
+  if (!run) {
+    res.status(404).json({ error: "run not found" });
+    return;
+  }
+
+  // Grouped by template — the results grid compares variants side by side.
+  const byTemplate = new Map<number, ReturnType<typeof buildVariant>[]>();
+
+  for (const variant of listVariantsForRun(run.id)) {
+    const list = byTemplate.get(variant.template_id) ?? [];
+    list.push(buildVariant(variant));
+    byTemplate.set(variant.template_id, list);
+  }
+
+  res.json({
+    id: run.id,
+    status: run.status,
+    created_at: run.created_at,
+    input_text: run.input_text,
+    variants_per_template: run.variants_per_template,
+    groups: [...byTemplate.entries()].map(([templateId, variants]) => {
+      const template = getTemplate(templateId);
+      return {
+        template_id: templateId,
+        template_name: template?.name ?? `Template ${templateId}`,
+        template_slug: template?.slug ?? "",
+        width: template?.width ?? 0,
+        height: template?.height ?? 0,
+        variants,
+      };
+    }),
+  });
+});
+
+function buildVariant(variant: ReturnType<typeof getVariant> & object) {
+  const slides = listSlidesForVariant(variant.id);
+  const vision = listVisionChecksForVariant(variant.id);
+
+  return {
+    id: variant.id,
+    variant_index: variant.variant_index,
+    status: variant.status,
+    slide_count: variant.slide_count,
+    error: variant.error,
+    zip_url: variant.zip_path ? `/api/variants/${variant.id}/zip` : null,
+    slides: slides.map((s) => ({
+      slide_index: s.slide_index,
+      image_url: s.image_path ? `/storage/${s.image_path}` : null,
+    })),
+    vision_checks: vision,
+  };
+}
+
+api.get("/variants/:id/zip", (req, res) => {
+  const variant = getVariant(Number(req.params.id));
+  if (!variant?.zip_path) {
+    res.status(404).json({ error: "no zip for this variant" });
+    return;
+  }
+
+  const absolute = toAbsolute(variant.zip_path);
+  if (!fs.existsSync(absolute)) {
+    res.status(404).json({ error: "zip file missing on disk" });
+    return;
+  }
+
+  res.download(absolute);
+});

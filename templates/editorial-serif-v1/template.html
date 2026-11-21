@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>editorial-serif-v1</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    background: #F4F1EA;
+    color: #1C1A17;
+    font-family: Georgia, "Times New Roman", Cambria, serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .slide {
+    width: 1080px;
+    height: 1350px;
+    display: flex;
+    flex-direction: column;
+    padding: 96px 96px 80px;
+    border: 2px solid #1C1A17;
+    outline: 22px solid #F4F1EA;
+    outline-offset: -22px;
+  }
+
+  /* The kicker auto-fits like every other model-written slot. Clipping it with
+     an ellipsis would truncate silently, and nothing here is reviewed by hand. */
+  .kicker {
+    flex: 0 0 auto;
+    height: 58px;
+    padding-bottom: 28px;
+    border-bottom: 2px solid #D6CFC1;
+  }
+  .kicker .fit {
+    font-family: "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+    font-size: 24px;
+    line-height: 1.25;
+    font-weight: 700;
+    letter-spacing: 0.26em;
+    text-transform: uppercase;
+    color: #8A6B3D;
+  }
+
+  .stage { flex: 1 1 auto; min-height: 0; display: flex; padding: 72px 0; }
+
+  .block { display: none; width: 100%; min-height: 0; }
+  [data-role="first"]  .block--hook { display: block; }
+  [data-role="middle"] .block--body { display: block; }
+  [data-role="last"]   .block--cta  { display: block; }
+
+  .fit {
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .fit > * { margin: 0; font-size: 1em; }
+
+  .block--hook .fit { font-size: 100px; line-height: 1.08; letter-spacing: -0.02em; }
+  .block--hook .fit > * { font-style: italic; }
+
+  .block--body .fit { font-size: 46px; line-height: 1.48; }
+
+  .block--cta .fit { font-size: 68px; line-height: 1.16; }
+  .block--cta .fit > * { font-style: italic; color: #8A6B3D; }
+
+  .meta {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    padding-top: 30px;
+    border-top: 2px solid #D6CFC1;
+    font-family: "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+    font-size: 24px;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #8A857B;
+  }
+</style>
+</head>
+<body data-role="{{slide_role}}">
+  <div class="slide">
+    <div class="kicker">
+      <div class="fit" data-autofit data-slot="kicker" data-fit-min="13"><span>{{kicker}}</span></div>
+    </div>
+
+    <div class="stage">
+      <div class="block block--hook">
+        <div class="fit" data-autofit data-slot="hook" data-fit-min="48"><h1>{{hook}}</h1></div>
+      </div>
+      <div class="block block--body">
+        <div class="fit" data-autofit data-slot="body" data-fit-min="26"><p>{{body}}</p></div>
+      </div>
+      <div class="block block--cta">
+        <div class="fit" data-autofit data-slot="cta" data-fit-min="34"><p>{{cta}}</p></div>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span>{{slide_number}} &mdash; {{slide_count}}</span>
+      <span>Continued</span>
+    </div>
+  </div>
+</body>
+</html>

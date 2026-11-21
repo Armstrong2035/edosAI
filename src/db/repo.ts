@@ -1,0 +1,307 @@
+import { db } from "./index.js";
+import type {
+  CarouselVariant,
+  GenerationRun,
+  RunStatus,
+  SlideContent,
+  SlideRecord,
+  SlotSchema,
+  TemplateRecord,
+  VariantStatus,
+  VisionVerdict,
+} from "../types.js";
+
+/* ------------------------------------------------------------------ templates */
+
+interface TemplateRow {
+  id: number;
+  slug: string;
+  name: string;
+  html_path: string;
+  width: number;
+  height: number;
+  slot_schema: string;
+  thumbnail_path: string | null;
+}
+
+function toTemplate(row: TemplateRow): TemplateRecord {
+  return { ...row, slot_schema: JSON.parse(row.slot_schema) as SlotSchema };
+}
+
+/** Templates are seeded from repo files — dev-added, never user-created. */
+export function upsertTemplate(t: {
+  slug: string;
+  name: string;
+  html_path: string;
+  width: number;
+  height: number;
+  slot_schema: SlotSchema;
+}): TemplateRecord {
+  db()
+    .prepare(
+      `INSERT INTO templates (slug, name, html_path, width, height, slot_schema, active)
+       VALUES (@slug, @name, @html_path, @width, @height, @slot_schema, 1)
+       ON CONFLICT(slug) DO UPDATE SET
+         name = excluded.name,
+         html_path = excluded.html_path,
+         width = excluded.width,
+         height = excluded.height,
+         slot_schema = excluded.slot_schema,
+         active = 1`,
+    )
+    .run({ ...t, slot_schema: JSON.stringify(t.slot_schema) });
+
+  return getTemplateBySlug(t.slug)!;
+}
+
+/**
+ * Hides templates whose directory has gone, so a deleted or renamed template
+ * leaves the picker. The row itself stays, because past runs reference it and
+ * still need a readable name.
+ */
+export function deactivateMissingTemplates(liveSlugs: string[]): number {
+  const placeholders = liveSlugs.map(() => "?").join(",");
+  const sql = liveSlugs.length
+    ? `UPDATE templates SET active = 0 WHERE active = 1 AND slug NOT IN (${placeholders})`
+    : `UPDATE templates SET active = 0 WHERE active = 1`;
+
+  return db().prepare(sql).run(...liveSlugs).changes;
+}
+
+export function getTemplateBySlug(slug: string): TemplateRecord | null {
+  const row = db().prepare(`SELECT * FROM templates WHERE slug = ?`).get(slug) as
+    | TemplateRow
+    | undefined;
+  return row ? toTemplate(row) : null;
+}
+
+export function getTemplate(id: number): TemplateRecord | null {
+  const row = db().prepare(`SELECT * FROM templates WHERE id = ?`).get(id) as
+    | TemplateRow
+    | undefined;
+  return row ? toTemplate(row) : null;
+}
+
+/** Only templates that still exist on disk. This is what the picker shows. */
+export function listTemplates(): TemplateRecord[] {
+  const rows = db()
+    .prepare(`SELECT * FROM templates WHERE active = 1 ORDER BY id`)
+    .all() as TemplateRow[];
+  return rows.map(toTemplate);
+}
+
+export function setTemplateThumbnail(id: number, thumbnailPath: string): void {
+  db().prepare(`UPDATE templates SET thumbnail_path = ? WHERE id = ?`).run(thumbnailPath, id);
+}
+
+/* ----------------------------------------------------------------------- runs */
+
+interface RunRow {
+  id: number;
+  input_text: string;
+  selected_template_ids: string;
+  variants_per_template: number;
+  status: RunStatus;
+  created_at: string;
+}
+
+function toRun(row: RunRow): GenerationRun {
+  return { ...row, selected_template_ids: JSON.parse(row.selected_template_ids) as number[] };
+}
+
+export function createRun(
+  inputText: string,
+  templateIds: number[],
+  variantsPerTemplate: number,
+): GenerationRun {
+  const info = db()
+    .prepare(
+      `INSERT INTO generation_runs (input_text, selected_template_ids, variants_per_template, status)
+       VALUES (?, ?, ?, 'pending')`,
+    )
+    .run(inputText, JSON.stringify(templateIds), variantsPerTemplate);
+  return getRun(Number(info.lastInsertRowid))!;
+}
+
+export function getRun(id: number): GenerationRun | null {
+  const row = db().prepare(`SELECT * FROM generation_runs WHERE id = ?`).get(id) as
+    | RunRow
+    | undefined;
+  return row ? toRun(row) : null;
+}
+
+export function listRuns(limit = 25): GenerationRun[] {
+  const rows = db()
+    .prepare(`SELECT * FROM generation_runs ORDER BY id DESC LIMIT ?`)
+    .all(limit) as RunRow[];
+  return rows.map(toRun);
+}
+
+export function setRunStatus(id: number, status: RunStatus): void {
+  db().prepare(`UPDATE generation_runs SET status = ? WHERE id = ?`).run(status, id);
+}
+
+/* ------------------------------------------------------------------- variants */
+
+interface VariantRow {
+  id: number;
+  run_id: number;
+  template_id: number;
+  variant_index: number;
+  slide_count: number | null;
+  deepseek_raw_response: string | null;
+  status: VariantStatus;
+  zip_path: string | null;
+  error: string | null;
+}
+
+function toVariant(row: VariantRow): CarouselVariant {
+  return {
+    ...row,
+    deepseek_raw_response: row.deepseek_raw_response
+      ? (JSON.parse(row.deepseek_raw_response) as unknown)
+      : null,
+  };
+}
+
+export function createVariant(
+  runId: number,
+  templateId: number,
+  variantIndex: number,
+): CarouselVariant {
+  const info = db()
+    .prepare(
+      `INSERT INTO carousel_variants (run_id, template_id, variant_index, status)
+       VALUES (?, ?, ?, 'pending')`,
+    )
+    .run(runId, templateId, variantIndex);
+  return getVariant(Number(info.lastInsertRowid))!;
+}
+
+export function getVariant(id: number): CarouselVariant | null {
+  const row = db().prepare(`SELECT * FROM carousel_variants WHERE id = ?`).get(id) as
+    | VariantRow
+    | undefined;
+  return row ? toVariant(row) : null;
+}
+
+export function listVariantsForRun(runId: number): CarouselVariant[] {
+  const rows = db()
+    .prepare(
+      `SELECT * FROM carousel_variants WHERE run_id = ? ORDER BY template_id, variant_index`,
+    )
+    .all(runId) as VariantRow[];
+  return rows.map(toVariant);
+}
+
+export function updateVariant(
+  id: number,
+  patch: Partial<{
+    slide_count: number;
+    deepseek_raw_response: unknown;
+    status: VariantStatus;
+    zip_path: string;
+    error: string | null;
+  }>,
+): void {
+  const sets: string[] = [];
+  const values: unknown[] = [];
+
+  if (patch.slide_count !== undefined) {
+    sets.push("slide_count = ?");
+    values.push(patch.slide_count);
+  }
+  if (patch.deepseek_raw_response !== undefined) {
+    sets.push("deepseek_raw_response = ?");
+    values.push(JSON.stringify(patch.deepseek_raw_response));
+  }
+  if (patch.status !== undefined) {
+    sets.push("status = ?");
+    values.push(patch.status);
+  }
+  if (patch.zip_path !== undefined) {
+    sets.push("zip_path = ?");
+    values.push(patch.zip_path);
+  }
+  if (patch.error !== undefined) {
+    sets.push("error = ?");
+    values.push(patch.error);
+  }
+  if (sets.length === 0) return;
+
+  values.push(id);
+  db().prepare(`UPDATE carousel_variants SET ${sets.join(", ")} WHERE id = ?`).run(...values);
+}
+
+/* --------------------------------------------------------------------- slides */
+
+interface SlideRow {
+  id: number;
+  variant_id: number;
+  slide_index: number;
+  content_json: string;
+  image_path: string | null;
+}
+
+function toSlide(row: SlideRow): SlideRecord {
+  return { ...row, content_json: JSON.parse(row.content_json) as SlideContent };
+}
+
+export function upsertSlide(
+  variantId: number,
+  slideIndex: number,
+  content: SlideContent,
+): SlideRecord {
+  db()
+    .prepare(
+      `INSERT INTO slides (variant_id, slide_index, content_json)
+       VALUES (?, ?, ?)
+       ON CONFLICT(variant_id, slide_index) DO UPDATE SET content_json = excluded.content_json`,
+    )
+    .run(variantId, slideIndex, JSON.stringify(content));
+
+  const row = db()
+    .prepare(`SELECT * FROM slides WHERE variant_id = ? AND slide_index = ?`)
+    .get(variantId, slideIndex) as SlideRow;
+  return toSlide(row);
+}
+
+export function setSlideImage(slideId: number, imagePath: string): void {
+  db().prepare(`UPDATE slides SET image_path = ? WHERE id = ?`).run(imagePath, slideId);
+}
+
+export function listSlidesForVariant(variantId: number): SlideRecord[] {
+  const rows = db()
+    .prepare(`SELECT * FROM slides WHERE variant_id = ? ORDER BY slide_index`)
+    .all(variantId) as SlideRow[];
+  return rows.map(toSlide);
+}
+
+/* -------------------------------------------------------------- vision checks */
+
+export function recordVisionCheck(slideId: number, verdict: VisionVerdict): void {
+  db()
+    .prepare(`INSERT INTO vision_checks (slide_id, verdict, issues, note) VALUES (?, ?, ?, ?)`)
+    .run(slideId, verdict.verdict, JSON.stringify(verdict.issues), verdict.note);
+}
+
+export function listVisionChecksForVariant(
+  variantId: number,
+): Array<{ slide_index: number; verdict: string; issues: string[]; note: string | null }> {
+  const rows = db()
+    .prepare(
+      `SELECT s.slide_index, v.verdict, v.issues, v.note
+         FROM vision_checks v
+         JOIN slides s ON s.id = v.slide_id
+        WHERE s.variant_id = ?
+        ORDER BY s.slide_index`,
+    )
+    .all(variantId) as Array<{
+    slide_index: number;
+    verdict: string;
+    issues: string;
+    note: string | null;
+  }>;
+
+  return rows.map((r) => ({ ...r, issues: JSON.parse(r.issues) as string[] }));
+}

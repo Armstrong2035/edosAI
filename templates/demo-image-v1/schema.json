@@ -1,0 +1,75 @@
+{
+  "template_id": "demo-image-v1",
+  "name": "Northbound (image)",
+  "kind": "image",
+  "background": "background.png",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 3,
+  "max_slides": 7,
+  "slots": {
+    "hook": {
+      "type": "short_text",
+      "soft_char_limit": 58,
+      "applies_to": "slide_1_only",
+      "box": { "x": 90, "y": 430, "w": 900, "h": 460 },
+      "style": {
+        "size": 104,
+        "minSize": 52,
+        "weight": 800,
+        "color": "#F5F7FB",
+        "align": "left",
+        "valign": "center",
+        "lineHeight": 1.04,
+        "letterSpacing": -0.03
+      },
+      "guidance": "One sharp claim that stops the scroll. Address the reader as 'you' where it fits. Name the cost or the thing that breaks. No question, no colon. Six to nine words."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 210,
+      "applies_to": "middle_slides",
+      "box": { "x": 90, "y": 400, "w": 900, "h": 540 },
+      "style": {
+        "size": 46,
+        "minSize": 26,
+        "weight": 400,
+        "color": "#C3D0E4",
+        "align": "left",
+        "valign": "center",
+        "lineHeight": 1.42
+      },
+      "guidance": "One idea per slide in two or three short sentences. Lead with the point, then support it. Do not repeat the hook."
+    },
+    "cta": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "applies_to": "last_slide_only",
+      "box": { "x": 90, "y": 470, "w": 900, "h": 380 },
+      "style": {
+        "size": 78,
+        "minSize": 40,
+        "weight": 800,
+        "color": "#F0A202",
+        "align": "left",
+        "valign": "center",
+        "lineHeight": 1.1,
+        "letterSpacing": -0.02
+      },
+      "guidance": "One imperative line naming the single next action. Three to five words. No sign-off, no hashtag."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides",
+      "box": { "x": 90, "y": 1208, "w": 300, "h": 40 },
+      "style": {
+        "size": 24,
+        "weight": 600,
+        "color": "#5E738F",
+        "align": "left",
+        "valign": "center",
+        "letterSpacing": 0.2
+      }
+    }
+  }
+}

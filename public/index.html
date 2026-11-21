@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Carousel Generator</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>🎠</text></svg>">
+<link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar__title">
+      <h1>Carousel Generator</h1>
+      <p>One block of text in. Multiple carousel sets out, across fixed templates.</p>
+    </div>
+    <div class="topbar__status">
+      <a class="btn btn--small" href="/editor.html">Template editor</a>
+      <span id="status-chips" class="topbar__chips"></span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="panel" aria-labelledby="config-heading">
+      <h2 id="config-heading">New run</h2>
+
+      <form id="run-form">
+        <label class="field">
+          <span class="field__label">Input text</span>
+          <textarea
+            id="input-text"
+            rows="12"
+            placeholder="Paste the source text. Slide count is decided from how much content this actually supports, within each template's range."
+            required></textarea>
+          <span class="field__hint"><span id="char-count">0</span> characters &middot; minimum 40</span>
+        </label>
+
+        <fieldset class="field">
+          <legend class="field__label">Templates</legend>
+          <div id="template-list" class="template-list">Loading templates&hellip;</div>
+        </fieldset>
+
+        <label class="field field--inline">
+          <span class="field__label">Variants per template</span>
+          <input id="variants" type="number" min="1" max="10" value="2">
+        </label>
+
+        <p class="job-estimate" id="job-estimate"></p>
+
+        <button type="submit" id="submit" class="btn btn--primary">Generate</button>
+        <p class="form-error" id="form-error" role="alert"></p>
+      </form>
+
+      <h2 class="panel__subhead">Recent runs</h2>
+      <ul class="run-list" id="run-list"></ul>
+    </section>
+
+    <section class="results" aria-labelledby="results-heading" aria-live="polite">
+      <h2 id="results-heading" class="visually-hidden">Results</h2>
+      <div id="results"><p class="empty">Results appear here, grouped by template.</p></div>
+    </section>
+  </main>
+
+  <div class="lightbox" id="lightbox" hidden>
+    <button class="lightbox__close" id="lightbox-close" aria-label="Close preview">&times;</button>
+    <img id="lightbox-img" alt="">
+  </div>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

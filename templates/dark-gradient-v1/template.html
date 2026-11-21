@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>dark-gradient-v1</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  /* Square format — proves per-template dimensions flow through the renderer. */
+  body {
+    width: 1080px;
+    height: 1080px;
+    overflow: hidden;
+    background: #0B1020;
+    color: #EAF0FF;
+    font-family: "Segoe UI", system-ui, -apple-system, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .slide {
+    width: 1080px;
+    height: 1080px;
+    display: flex;
+    flex-direction: column;
+    padding: 80px 76px;
+    background:
+      radial-gradient(88% 70% at 100% 0%, #2B2A72 0%, rgba(43,42,114,0) 58%),
+      radial-gradient(80% 66% at 0% 100%, #0E5A6B 0%, rgba(14,90,107,0) 60%),
+      #0B1020;
+  }
+
+  .dot {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #58E6C0;
+    box-shadow: 0 0 44px 10px rgba(88, 230, 192, 0.42);
+  }
+
+  .stage { flex: 1 1 auto; min-height: 0; display: flex; padding: 56px 0; }
+
+  .block { display: none; width: 100%; min-height: 0; }
+  [data-role="first"]  .block--hook { display: block; }
+  [data-role="middle"] .block--body { display: block; }
+  [data-role="last"]   .block--cta  { display: block; }
+
+  .fit {
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .fit > * { margin: 0; font-size: 1em; }
+
+  .block--hook .fit { font-size: 96px; line-height: 1.06; letter-spacing: -0.035em; font-weight: 700; }
+  .block--body .fit { font-size: 46px; line-height: 1.42; letter-spacing: -0.008em; font-weight: 400; color: #C6D2EC; }
+  .block--cta  .fit { font-size: 74px; line-height: 1.1; letter-spacing: -0.03em; font-weight: 700; }
+  .block--cta  .fit > * { color: #58E6C0; }
+
+  .meta {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 24px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #6C7A9C;
+  }
+  .meta .index { color: #58E6C0; }
+</style>
+</head>
+<body data-role="{{slide_role}}">
+  <div class="slide">
+    <div class="dot"></div>
+
+    <div class="stage">
+      <div class="block block--hook">
+        <div class="fit" data-autofit data-slot="hook" data-fit-min="46"><h1>{{hook}}</h1></div>
+      </div>
+      <div class="block block--body">
+        <div class="fit" data-autofit data-slot="body" data-fit-min="26"><p>{{body}}</p></div>
+      </div>
+      <div class="block block--cta">
+        <div class="fit" data-autofit data-slot="cta" data-fit-min="36"><p>{{cta}}</p></div>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span class="index">{{slide_number}} / {{slide_count}}</span>
+      <span>&rarr;</span>
+    </div>
+  </div>
+</body>
+</html>

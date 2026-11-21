@@ -1,0 +1,85 @@
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { appConfig } from "./app.config.js";
+
+// Node 22 loads .env natively; no dotenv dependency is needed.
+try {
+  process.loadEnvFile(path.resolve(process.cwd(), ".env"));
+} catch {
+  // No .env is present. The variables can still come from the shell.
+}
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+
+/**
+ * The merge layer.
+ *
+ * Defaults come from `app.config.ts`, which is committed. An environment
+ * variable overrides one of them for a single run or for one deployment. The
+ * two API keys are the exception: they come from the environment only, because
+ * they are secret.
+ *
+ * There is one source for each default. Do not repeat a default here.
+ */
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    console.warn(`[config] ${name}="${raw}" is not a number. Using ${fallback}.`);
+    return fallback;
+  }
+  return parsed;
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  return raw === "1" || raw.toLowerCase() === "true";
+}
+
+function str(name: string, fallback: string): string {
+  const raw = process.env[name];
+  return raw === undefined || raw.trim() === "" ? fallback : raw.trim();
+}
+
+// src/config.ts -> project root (and dist/config.js -> project root after build).
+export const ROOT = path.resolve(here, "..");
+
+export const config = {
+  root: ROOT,
+  templatesDir: path.join(ROOT, "templates"),
+  publicDir: path.join(ROOT, "public"),
+  storageDir: path.join(ROOT, "storage"),
+  dbPath: path.join(ROOT, "storage", "carousel.db"),
+
+  port: num("PORT", appConfig.pipeline.port),
+  jobConcurrency: Math.max(1, num("JOB_CONCURRENCY", appConfig.pipeline.jobConcurrency)),
+  renderConcurrency: Math.max(1, num("RENDER_CONCURRENCY", appConfig.pipeline.renderConcurrency)),
+  deviceScaleFactor: Math.max(1, num("DEVICE_SCALE_FACTOR", appConfig.render.deviceScaleFactor)),
+  enableRetry: bool("ENABLE_RETRY", appConfig.render.enableRetry),
+
+  deepseek: {
+    // Secret. The environment is the only source.
+    apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
+    baseUrl: str("DEEPSEEK_BASE_URL", appConfig.content.baseUrl).replace(/\/+$/, ""),
+    model: str("DEEPSEEK_MODEL", appConfig.content.model),
+    temperature: num("DEEPSEEK_TEMPERATURE", appConfig.content.temperature),
+  },
+
+  vision: {
+    // Secret. The environment is the only source.
+    apiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
+    model: str("VISION_MODEL", appConfig.vision.model),
+    sampleRate: Math.min(1, Math.max(0, num("VISION_SAMPLE_RATE", appConfig.vision.sampleRate))),
+    detail: appConfig.vision.detail,
+    maxOutputTokens: appConfig.vision.maxOutputTokens,
+  },
+} as const;
+
+/** Mock mode keeps render, validation, and zip testable with no API key. */
+export const usingMockLLM = config.deepseek.apiKey === "";
+
+/** The vision pass needs a key and a non-zero sample rate. */
+export const visionEnabled = config.vision.apiKey !== "" && config.vision.sampleRate > 0;

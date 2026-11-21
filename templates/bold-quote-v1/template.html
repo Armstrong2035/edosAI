@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>bold-quote-v1</title>
+<style>
+  /* ------------------------------------------------------------------
+     DESIGN IS HARDCODED HERE. The LLM only fills {{slot}} placeholders.
+     Slide role (first / middle / last) is applied via [data-role] below,
+     so one file renders every slide in the set.
+     ------------------------------------------------------------------ */
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    width: 1080px;
+    height: 1350px;
+    overflow: hidden;
+    background: #101010;
+    color: #F5F1E8;
+    font-family: "Arial Black", "Segoe UI", Impact, Haettenschweiler, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .slide {
+    width: 1080px;
+    height: 1350px;
+    display: flex;
+    flex-direction: column;
+    padding: 88px 84px;
+    background:
+      radial-gradient(120% 90% at 8% 0%, #1E1B16 0%, #101010 62%);
+  }
+
+  .rule {
+    height: 10px;
+    width: 132px;
+    background: #E4572E;
+    flex: 0 0 auto;
+  }
+
+  .stage { flex: 1 1 auto; min-height: 0; display: flex; padding: 64px 0; }
+
+  /* Only the block matching the slide's role is shown. */
+  .block { display: none; width: 100%; min-height: 0; }
+  [data-role="first"]  .block--hook { display: block; }
+  [data-role="middle"] .block--body { display: block; }
+  [data-role="last"]   .block--cta  { display: block; }
+
+  /* Auto-fit measurement box: fixed height, hidden overflow, one child. */
+  .fit {
+    height: 100%;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .fit > * { margin: 0; font-size: 1em; }
+
+  .block--hook .fit { font-size: 118px; line-height: 1.02; letter-spacing: -0.035em; }
+  .block--hook .fit > * { text-transform: uppercase; }
+
+  .block--body .fit {
+    font-size: 54px;
+    line-height: 1.34;
+    letter-spacing: -0.01em;
+    font-family: "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+    font-weight: 600;
+  }
+
+  .block--cta .fit { font-size: 88px; line-height: 1.08; letter-spacing: -0.03em; }
+  .block--cta .fit > * { color: #E4572E; text-transform: uppercase; }
+
+  .meta {
+    flex: 0 0 auto;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    font-family: "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: #7A736A;
+  }
+  .meta .index { color: #E4572E; }
+</style>
+</head>
+<body data-role="{{slide_role}}">
+  <div class="slide">
+    <div class="rule"></div>
+
+    <div class="stage">
+      <div class="block block--hook">
+        <div class="fit" data-autofit data-slot="hook" data-fit-min="56"><h1>{{hook}}</h1></div>
+      </div>
+      <div class="block block--body">
+        <div class="fit" data-autofit data-slot="body" data-fit-min="28"><p>{{body}}</p></div>
+      </div>
+      <div class="block block--cta">
+        <div class="fit" data-autofit data-slot="cta" data-fit-min="40"><p>{{cta}}</p></div>
+      </div>
+    </div>
+
+    <div class="meta">
+      <span class="index">{{slide_number}} / {{slide_count}}</span>
+      <span>Swipe</span>
+    </div>
+  </div>
+</body>
+</html>
