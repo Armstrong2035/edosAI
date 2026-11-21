@@ -134,6 +134,11 @@ export interface ArchetypeDef {
 export interface SlotSchema {
   template_id: string;
   name?: string;
+  /**
+   * The heading this style sits under in the Style dropdown, such as a brand
+   * or a collection. Styles without one sit under "General".
+   */
+  group?: string;
   /** Inferred from the files present when it is absent. */
   kind?: TemplateKind;
   /** Image templates only. A file in the template directory. */

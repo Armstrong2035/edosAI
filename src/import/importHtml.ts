@@ -38,6 +38,8 @@ export interface SlideMap {
 export interface ImportMap {
   template_id?: string;
   name: string;
+  /** The Style dropdown heading, such as a brand. */
+  group?: string;
   min_slides: number;
   max_slides: number;
   slide_number_pad?: number;
@@ -426,6 +428,7 @@ export async function importHtml(options: {
   const schema = {
     template_id: map.template_id ?? slug,
     name: map.name,
+    ...(map.group ? { group: map.group } : {}),
     width: canvas.width,
     height: canvas.height,
     min_slides: map.min_slides,

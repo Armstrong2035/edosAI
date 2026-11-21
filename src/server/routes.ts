@@ -33,6 +33,7 @@ api.get("/templates", (_req, res) => {
       id: t.id,
       slug: t.slug,
       name: t.name,
+      group: t.slot_schema.group ?? null,
       kind: t.slot_schema.kind ?? "html",
       width: t.width,
       height: t.height,

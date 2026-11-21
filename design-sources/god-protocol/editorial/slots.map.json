@@ -1,7 +1,8 @@
 {
   "$comment": "Mapping for npm run import-html. Each slot names the exact text of one element in the design. That element becomes the auto-fit box for the slot. Text that no slot or auto entry names stays fixed design.",
   "template_id": "god-protocol-editorial-v1",
-  "name": "The God Protocol — Editorial",
+  "name": "Editorial",
+  "group": "The God Protocol",
   "min_slides": 3,
   "max_slides": 10,
   "slide_number_pad": 2,

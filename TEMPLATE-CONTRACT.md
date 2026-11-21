@@ -167,6 +167,8 @@ This tells the model what to write. It never describes design.
 - `applies_to` is `slide_1_only`, `middle_slides`, `last_slide_only` or `all_slides`.
 - `soft_char_limit` guides the model. Auto-fit is the real check.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
+- `group` is optional. It is the heading of the style in the Style dropdown, such as a brand
+  or a collection. A style without a group sits under "General".
 - `slide_number_pad` is optional. A value of 2 prints the counter as `01 / 08`.
 - `fonts` is optional. See "Fonts" below.
 

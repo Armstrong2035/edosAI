@@ -4,7 +4,10 @@ const els = {
   form: $("#run-form"),
   inputText: $("#input-text"),
   charCount: $("#char-count"),
-  templateList: $("#template-list"),
+  style: $("#style"),
+  stylePreview: $("#style-preview"),
+  archetype: $("#archetype"),
+  archetypeHint: $("#archetype-hint"),
   variants: $("#variants"),
   jobEstimate: $("#job-estimate"),
   submit: $("#submit"),
@@ -44,78 +47,85 @@ async function loadHealth() {
   }
 }
 
+/**
+ * A style's heading in the Style dropdown comes from `group` in its
+ * schema.json, such as a brand. A style without a group sits under "General".
+ */
+function styleGroup(t) {
+  return { heading: t.group || "General", label: t.name };
+}
+
 async function loadTemplates() {
   templates = await api("/api/templates");
 
-  els.templateList.innerHTML = templates
-    .map((t) => {
-      const thumb = t.thumbnail_url
-        ? `<img src="${t.thumbnail_url}" alt="">`
-        : `<img alt="" style="visibility:hidden">`;
-      return `
-        <label class="template-option">
-          <input type="checkbox" name="template" value="${t.id}" checked>
-          ${thumb}
-          <span>
-            <span class="template-option__name">${escapeHtml(t.name)}</span><br>
-            <span class="template-option__meta">
-              ${t.width}&times;${t.height} &middot; ${t.min_slides}&ndash;${t.max_slides} slides
-            </span>
-            ${archetypePicker(t)}
-          </span>
-        </label>`;
-    })
-    .join("");
+  // Group the styles under their headings, in the order the API gives them.
+  const groups = new Map();
+  for (const t of templates) {
+    const { heading, label } = styleGroup(t);
+    if (!groups.has(heading)) groups.set(heading, []);
+    groups.get(heading).push(`<option value="${t.id}">${escapeHtml(label)}</option>`);
+  }
+  // "General" goes last, so the brand families come first.
+  const ordered = [...groups.entries()].sort(([x], [y]) => (x === "General") - (y === "General"));
+  els.style.innerHTML = templates.length
+    ? ordered
+        .map(([heading, options]) => `<optgroup label="${escapeHtml(heading)}">${options.join("")}</optgroup>`)
+        .join("")
+    : `<option value="">No styles found</option>`;
 
-  els.templateList.addEventListener("change", (event) => {
-    if (event.target.matches("select[data-archetype-for]")) showSequence(event.target);
-    updateEstimate();
-  });
-  els.templateList.querySelectorAll("select[data-archetype-for]").forEach(showSequence);
+  // Start on a style that has archetypes, because that is the main use.
+  const first = templates.find((t) => t.archetypes && t.archetypes.length) ?? templates[0];
+  if (first) els.style.value = String(first.id);
+
+  els.style.addEventListener("change", onStyleChange);
+  els.archetype.addEventListener("change", showArchetypeHint);
+  onStyleChange();
+}
+
+function selectedStyle() {
+  return templates.find((t) => t.id === Number(els.style.value)) ?? null;
+}
+
+/** A new style changes the preview and the archetypes that it offers. */
+function onStyleChange() {
+  const t = selectedStyle();
+
+  els.stylePreview.innerHTML = t
+    ? `${t.thumbnail_url ? `<img src="${t.thumbnail_url}" alt="">` : ""}
+       <span>${t.width}&times;${t.height} &middot; ${t.min_slides}&ndash;${t.max_slides} slides</span>`
+    : "";
+
+  const archetypes = t?.archetypes ?? [];
+  if (archetypes.length === 0) {
+    els.archetype.innerHTML = `<option value="">No archetypes for this style</option>`;
+    els.archetype.disabled = true;
+  } else {
+    const heading = t ? styleGroup(t).heading : "Archetypes";
+    const options = archetypes
+      .map((a) => {
+        const count = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
+        return `<option value="${escapeHtml(a.key)}">${escapeHtml(a.name)} · ${count} slides</option>`;
+      })
+      .join("");
+    els.archetype.innerHTML =
+      `<optgroup label="Automatic"><option value="">Let the model choose</option></optgroup>` +
+      `<optgroup label="${escapeHtml(heading)}">${options}</optgroup>`;
+    els.archetype.disabled = false;
+  }
+
+  showArchetypeHint();
   updateEstimate();
 }
 
-/**
- * The archetype dropdown for a typed template. An archetype fixes the order of
- * the slide types. "Let the model choose" leaves the order to the model.
- */
-function archetypePicker(t) {
-  if (!t.archetypes || t.archetypes.length === 0) return "";
-  const options = t.archetypes
-    .map((a) => {
-      const count = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
-      return `<option value="${escapeHtml(a.key)}">${escapeHtml(a.name)} (${count} slides)</option>`;
-    })
-    .join("");
-  return `
-    <span class="archetype">
-      <span class="archetype__label">Archetype</span>
-      <select class="archetype__select" data-archetype-for="${t.id}" aria-label="Archetype for ${escapeHtml(t.name)}">
-        <option value="">Let the model choose</option>
-        ${options}
-      </select>
-      <span class="archetype__sequence" data-sequence-for="${t.id}"></span>
-    </span>`;
-}
-
-/** Shows the slide-type order of the chosen archetype under its dropdown. */
-function showSequence(select) {
-  const id = Number(select.dataset.archetypeFor);
-  const t = templates.find((x) => x.id === id);
-  const a = t?.archetypes?.find((x) => x.key === select.value);
-  const out = els.templateList.querySelector(`[data-sequence-for="${id}"]`);
-  if (out) out.textContent = a ? `${a.sequence}${a.description ? ` — ${a.description}` : ""}` : "";
-}
-
-/** { template id: archetype key } for the checked templates with a choice. */
-function selectedArchetypes() {
-  const chosen = {};
-  const ids = new Set(selectedTemplateIds());
-  els.templateList.querySelectorAll("select[data-archetype-for]").forEach((select) => {
-    const id = Number(select.dataset.archetypeFor);
-    if (ids.has(id) && select.value) chosen[id] = select.value;
-  });
-  return chosen;
+/** The slide-type order of the chosen archetype, under the dropdown. */
+function showArchetypeHint() {
+  const t = selectedStyle();
+  const a = t?.archetypes?.find((x) => x.key === els.archetype.value);
+  els.archetypeHint.textContent = a
+    ? `${a.sequence}${a.description ? ` — ${a.description}` : ""}`
+    : t?.archetypes?.length
+      ? "The model picks the slide types."
+      : "This style has no slide types, so it uses its fixed first, middle and last slides.";
 }
 
 async function loadRuns() {
@@ -140,17 +150,13 @@ async function loadRuns() {
 
 /* ------------------------------------------------------------------ form */
 
-function selectedTemplateIds() {
-  return [...els.templateList.querySelectorAll("input:checked")].map((i) => Number(i.value));
-}
-
 function updateEstimate() {
-  const count = selectedTemplateIds().length;
   const variants = Number(els.variants.value) || 0;
-  const jobs = count * variants;
-  els.jobEstimate.textContent = jobs
-    ? `${count} template${count === 1 ? "" : "s"} × ${variants} variant${variants === 1 ? "" : "s"} = ${jobs} job${jobs === 1 ? "" : "s"}`
-    : "Select at least one template.";
+  els.jobEstimate.textContent = !selectedStyle()
+    ? "Select a style."
+    : variants
+      ? `${variants} variant${variants === 1 ? "" : "s"} = ${variants} job${variants === 1 ? "" : "s"}`
+      : "Set at least one variant.";
 }
 
 els.inputText.addEventListener("input", () => {
@@ -169,9 +175,12 @@ els.form.addEventListener("submit", async (event) => {
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         input_text: els.inputText.value,
-        template_ids: selectedTemplateIds(),
+        template_ids: selectedStyle() ? [selectedStyle().id] : [],
         variants_per_template: Number(els.variants.value),
-        archetypes: selectedArchetypes(),
+        archetypes:
+          selectedStyle() && els.archetype.value
+            ? { [selectedStyle().id]: els.archetype.value }
+            : {},
       }),
     });
     watchRun(id);

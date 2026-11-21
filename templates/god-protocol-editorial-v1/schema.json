@@ -1,6 +1,7 @@
 {
   "template_id": "god-protocol-editorial-v1",
-  "name": "The God Protocol — Editorial",
+  "name": "Editorial",
+  "group": "The God Protocol",
   "width": 1080,
   "height": 1350,
   "min_slides": 3,

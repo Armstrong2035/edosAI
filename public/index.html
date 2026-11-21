@@ -29,18 +29,27 @@
           <textarea
             id="input-text"
             rows="12"
-            placeholder="Paste the source text. Slide count is decided from how much content this actually supports, within each template's range."
+            placeholder="Paste the source text. Slide count is decided from how much content this actually supports, within the range of the style."
             required></textarea>
           <span class="field__hint"><span id="char-count">0</span> characters &middot; minimum 40</span>
         </label>
 
-        <fieldset class="field">
-          <legend class="field__label">Templates</legend>
-          <div id="template-list" class="template-list">Loading templates&hellip;</div>
-        </fieldset>
+        <div class="field">
+          <label class="field__label" for="style">Style</label>
+          <select id="style" class="select" required>
+            <option value="">Loading styles&hellip;</option>
+          </select>
+          <div class="style-preview" id="style-preview"></div>
+        </div>
+
+        <div class="field">
+          <label class="field__label" for="archetype">Narrative archetype</label>
+          <select id="archetype" class="select"></select>
+          <span class="field__hint" id="archetype-hint"></span>
+        </div>
 
         <label class="field field--inline">
-          <span class="field__label">Variants per template</span>
+          <span class="field__label">Variants</span>
           <input id="variants" type="number" min="1" max="10" value="2">
         </label>
 
@@ -56,7 +65,7 @@
 
     <section class="results" aria-labelledby="results-heading" aria-live="polite">
       <h2 id="results-heading" class="visually-hidden">Results</h2>
-      <div id="results"><p class="empty">Results appear here, grouped by template.</p></div>
+      <div id="results"><p class="empty">Results appear here, grouped by style.</p></div>
     </section>
   </main>
 
