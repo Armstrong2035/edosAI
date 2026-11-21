@@ -22,7 +22,7 @@ import {
 } from "../src/templates/registry.js";
 import { injectSlide } from "../src/templates/inject.js";
 import { generateMockContent } from "../src/llm/mock.js";
-import type { SlotSchema } from "../src/types.js";
+import type { SlotSchema, TemplateRecord } from "../src/types.js";
 
 const OUT = path.join(config.storageDir, "_verify");
 const TYPED_FIXTURE = path.join(config.root, "scripts", "fixtures", "typed-test-v1");
@@ -375,6 +375,30 @@ async function verifyEmbeddedFonts(): Promise<void> {
     `face ${result.status}, check ${result.check}, ${result.family}`,
   );
   check("makes no network request", blocked.length === 0, blocked[0]?.slice(0, 50) ?? "");
+
+  // Font guard in the renderer: point Cinzel at a file that does not exist.
+  // The template still loads, and the render must refuse the slide.
+  const broken: TemplateRecord = JSON.parse(JSON.stringify(template)) as TemplateRecord;
+  broken.slot_schema.fonts = broken.slot_schema.fonts!.map((f) =>
+    f.family === "Cinzel" ? { ...f, file: "missing-cinzel.woff2" } : f,
+  );
+  let refusal = "";
+  try {
+    await renderSlide(
+      broken,
+      readTemplateHtml(broken),
+      { slide_index: 1, type: "cover", kicker: "Label", headline: "Adam lost more" },
+      3,
+      path.join(OUT, "fonts-missing.png"),
+    );
+  } catch (err) {
+    refusal = (err as Error).message;
+  }
+  check(
+    "refuses a slide whose declared font did not load",
+    refusal.includes("font guard") && refusal.includes("Cinzel") && refusal.includes("headline"),
+    refusal.slice(0, 60),
+  );
 }
 
 main()

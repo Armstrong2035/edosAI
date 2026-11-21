@@ -13,11 +13,13 @@
  *   - an auto-fit box with more than one child, so the wrong thing is measured
  *   - a line-height in pixels, so the spacing does not shrink with the type
  *   - a request to the network, which the renderer runs without
+ *   - a font that did not load, so the text renders in a fallback font
  */
 import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
 import { listTemplates } from "../src/db/repo.js";
 import { withPage, shutdownBrowser } from "../src/render/browser.js";
+import { describeFontProblem, fontGuardSource, type FontProblem } from "../src/render/fontGuard.js";
 import { injectSlide, isTyped } from "../src/templates/inject.js";
 import path from "node:path";
 import {
@@ -105,6 +107,8 @@ interface Pass {
   content: SlideContent;
   /** The slots that must have a visible box in this pass. */
   expected: string[];
+  /** The declared faces are the same in every pass, so only one pass reports them. */
+  reportDeclared: boolean;
 }
 
 function passesFor(template: TemplateRecord): Pass[] {
@@ -119,13 +123,13 @@ function passesFor(template: TemplateRecord): Pass[] {
       content[name] = "Sample copy";
       expected.push(name);
     }
-    return [{ type: null, content, expected }];
+    return [{ type: null, content, expected, reportDeclared: true }];
   }
 
-  return Object.entries(schema.slide_types!).map(([type, def]) => {
+  return Object.entries(schema.slide_types!).map(([type, def], i) => {
     const content: SlideContent = { slide_index: 1, type };
     for (const name of def.slots) content[name] = "Sample copy";
-    return { type, content, expected: def.slots };
+    return { type, content, expected: def.slots, reportDeclared: i === 0 };
   });
 }
 
@@ -172,7 +176,13 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
         boxHeight: number;
       }>;
 
-      return { size: size as { w: number; h: number }, measured };
+      // The font guard runs after the boxes are revealed, so it sees the text
+      // of every role in an older template.
+      const fonts = (await page.evaluate(
+        fontGuardSource(schema.fonts ?? []),
+      )) as FontProblem[];
+
+      return { size: size as { w: number; h: number }, measured, fonts };
     } finally {
       page.off("request", onRequest);
     }
@@ -184,6 +194,20 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
       level: "warn",
       slot: where("(canvas)"),
       message: `the page renders ${results.size.w}x${results.size.h} but the schema says ${template.width}x${template.height}`,
+    });
+  }
+
+  // ---- font guard ---------------------------------------------------------
+  // A declared face is checked in every pass. Report it once, in the first.
+  for (const p of results.fonts) {
+    if (p.slot === "(declared)" && !pass.reportDeclared) continue;
+    findings.push({
+      level: p.level,
+      slot: p.slot === "(declared)" ? "(fonts)" : where(p.slot),
+      message: describeFontProblem(template.slug, {
+        ...p,
+        slot: p.slot === "(declared)" ? p.slot : where(p.slot),
+      }),
     });
   }
 

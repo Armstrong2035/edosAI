@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { injectSlide, slotsForSlide } from "../templates/inject.js";
 import { AUTOFIT_SOURCE, type FitMeasurement } from "./autofit.js";
 import { withPage } from "./browser.js";
+import { describeFontProblem, fontGuardSource, type FontProblem } from "./fontGuard.js";
 import type { OverflowReport, SlideContent, TemplateRecord } from "../types.js";
 
 export interface RenderedSlide {
@@ -32,6 +33,18 @@ export async function renderSlide(
     await page.setViewportSize({ width: template.width, height: template.height });
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluate("document.fonts.ready");
+
+    // A template that declares fonts must render in them. A fallback font
+    // changes the line breaks and the look, so the slide is refused.
+    if (template.slot_schema.fonts?.length) {
+      const problems = (await page.evaluate(
+        fontGuardSource(template.slot_schema.fonts),
+      )) as FontProblem[];
+      const errors = problems.filter((p) => p.level === "error");
+      if (errors.length > 0) {
+        throw new Error(errors.map((p) => describeFontProblem(template.slug, p)).join("; "));
+      }
+    }
 
     const measurements = (await page.evaluate(AUTOFIT_SOURCE)) as FitMeasurement[];
 
