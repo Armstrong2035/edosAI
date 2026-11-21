@@ -51,6 +51,8 @@ npm run new-template -- --image design.png --slug my-brand-v1
 npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
+npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
+npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails
 ```
 
@@ -254,6 +256,127 @@ answered with a fact instead of a call to action.
 
 ---
 
+## Importing a design
+
+Edos can import a slide set that was designed as HTML, for example in Claude Design. The
+import reads the design. It does not redraw it, so nothing is placed by hand or copied by eye.
+The God Protocol editorial set (`templates/god-protocol-editorial-v1`) was made this way.
+
+### 1. The mapping file
+
+Put the exported `.dc.html` files in one folder. Then write `slots.map.json` in the same
+folder. It tells the import which element becomes which slot, and which slide type each
+file is. An element is named by its exact text:
+
+```json
+{
+  "name": "The God Protocol — Editorial",
+  "min_slides": 3,
+  "max_slides": 10,
+  "slide_number_pad": 2,
+  "fonts": [{ "family": "Cinzel", "file": "../_fonts/cinzel-latin-600-normal.woff2", "weight": 600 }],
+  "slides": [
+    {
+      "file": "02-Verse.dc.html",
+      "type": "scripture",
+      "reference": "reference/02-Verse.png",
+      "slots": {
+        "label": "SCRIPTURE",
+        "verse": { "text": "“The first man Adam was made a living soul; …”", "kind": "paragraph" },
+        "reference": "1 CORINTHIANS 15:45 · KJV"
+      },
+      "auto": { "02 / 08": "{{slide_number}} / {{slide_count}}" }
+    }
+  ]
+}
+```
+
+- Exactly one element must have the text of each slot. The import stops if none or two match.
+  Use `{ "selector": "..." }` when text cannot name the element.
+- Text that no slot names stays fixed design, for example a wordmark or a handle.
+- `auto` replaces exact text with system placeholders, such as the slide counter.
+- Font paths are relative to `templates/<slug>/`. Shared fonts are in `templates/_fonts/`.
+- `reference` is the image of the slide, rendered from the design with the correct fonts.
+  The match test compares with it.
+
+The mapping for the editorial set is `design-sources/god-protocol/editorial/slots.map.json`.
+
+### 2. The import
+
+```bash
+npm run import-html -- design-sources/god-protocol/editorial god-protocol-editorial-v1
+```
+
+The import:
+
+1. removes the editor code: `<x-dc>`, `<helmet>`, the Google Fonts link, `support.js` and
+   the `data-dc-script` block;
+2. loads each slide in Playwright with the embedded fonts, and measures each mapped element:
+   box, font size, line height, letter spacing, colour and font;
+3. wraps each element in an auto-fit box of the measured height, and puts `{{slot}}` in place
+   of the words. Every other inline style stays exactly as exported;
+4. writes `templates/<slug>/`: `template.html` (one layout per slide type), `schema.json`,
+   and `fixtures/` with the original words, the reference images and the measurements.
+
+The `guidance` values in `schema.json` start as `TODO(Bezalel)`. Write them before the first
+real run. A new import keeps any guidance that is not a TODO. Do not edit `template.html` by
+hand. Change the design or the mapping, then import again.
+
+To try a mapping without a change to `templates/`, import some types to another folder:
+
+```bash
+npm run import-html -- <folder> <slug> --only cover,scripture --out storage/_import-trial
+```
+
+### 3. The match test
+
+```bash
+npm run match -- god-protocol-editorial-v1
+npm run match -- god-protocol-editorial-v1 --type scripture
+```
+
+The match test renders each slide type with the original words, and compares the render with
+the reference image. It reports an SSIM score (structural similarity, 1 means identical) for
+the whole slide and for each slot box. It writes a render, a heat map and a side-by-side
+image to `storage/_match/<slug>/`.
+
+A type fails when the whole slide is below `match.threshold` (0.97), when a slot box is below
+`match.slotThreshold` (0.95), or when auto-fit shrank the original words. Both thresholds are
+in `src/app.config.ts`. The command exits with code 1 on a failure.
+
+Current scores for the editorial set:
+
+| Type | Slide SSIM | Lowest slot |
+|---|---|---|
+| cover | 0.9965 | series 0.9690 |
+| scripture | 0.9993 | reference 0.9959 |
+| point | 0.9992 | support 0.9960 |
+| teaching | 0.9993 | body_2 0.9964 |
+| myth_truth | 0.9987 | truth 0.9907 |
+| quote | 0.9989 | attribution 0.9947 |
+| reflection | 0.9990 | scripture 0.9966 |
+| close | 0.9963 | footer 0.9678 |
+
+### 4. The font guard
+
+A missing font does not cause an error in a browser. The text silently renders in a fallback
+font. The font guard finds this:
+
+- `npm run check` loads each face that `schema.json` declares, and requires
+  `document.fonts.check()` to be true for it.
+- It reads the computed font of each auto-fit box. The first family in the stack must be
+  loaded. An italic that the browser synthesizes from an upright face also fails.
+- A system font that is not installed is a warning, because it depends on the machine.
+- The renderer refuses a slide when a declared font did not load, so a run cannot ship one.
+
+The message names the template, the slot and the font:
+
+```
+error  cover/headline: font guard: typed-test-v1, slot "cover/headline": "Cinzel" (700 normal) — the font is declared in schema.json, but no face was embedded (font file missing?)
+```
+
+---
+
 ## Validation layers
 
 | Layer | Catches | Cost |
@@ -269,7 +392,10 @@ Model output is **HTML-escaped** on injection — it is text, never markup.
 `npm run verify` asserts all of this still holds: that auto-fit shrinks oversized text, that
 genuinely hopeless text is still reported at the floor, that the schema validator rejects a bad
 `slide_count` / missing slot / count mismatch, and that a slot cannot leak onto a slide outside
-its `applies_to`.
+its `applies_to`. For typed templates, it asserts that validation rejects an unknown type, a
+slot outside its type and a missing slot of the type. It also renders a typed template in
+Cinzel with the network switched off, and asserts that the renderer refuses a slide whose
+declared font did not load.
 
 ---
 
@@ -326,12 +452,16 @@ the app runs without either one.
 
 ```
 templates/<slug>/          template.html + schema.json — the only design surface
+templates/_fonts/          shared embedded fonts (Cinzel, EB Garamond) and their licences
+design-sources/            designs to import, with slots.map.json and reference images
 src/
   app.config.ts            committed settings — every default lives here
   config.ts                merges the defaults with the environment
   llm/                     prompts, DeepSeek client, schema validation, mock generator
   templates/               registry (disk → DB) and slot injection
-  render/                  browser pool, auto-fit source, slide renderer
+  render/                  browser pool, auto-fit source, slide renderer, font guard
+  import/                  npm run import-html: strip, measure, wrap, write
+  match/                   npm run match: SSIM, heat map, side-by-side
   pipeline/                queue, per-variant job, run orchestration
   vision/                  sampled layout judgment
   storage/                 path helpers, zip
@@ -345,6 +475,10 @@ scripts/
   verify-validation.ts     npm run verify
   preview-template.ts      npm run preview
   new-template.ts          npm run new-template
+  check-template.ts        npm run check
+  import-html.ts           npm run import-html
+  match-template.ts        npm run match
+  fixtures/typed-test-v1/  the typed test template that verify uses
 ```
 
 ## API
@@ -373,8 +507,10 @@ directly inside `templates/`, so no request can reach a file elsewhere on disk.
 
 ## Known limits
 
-- Templates use system font stacks so rendering needs no network. Web fonts would need to be
-  embedded or self-hosted to stay deterministic.
+- Embedded fonts hold the Latin subset only. A character outside it falls back to another
+  font, and the font guard does not detect a fallback for a single character.
+- The import reads elements by their exact text. A design where two elements have the same
+  text needs a `selector` in the mapping.
 - The mock rewriter hard-trims text to length, so a recovered slide can end mid-sentence. The
   real retry prompt asks for a meaning-preserving rewrite.
 - Runs are in-process: restarting the server drops queued work. That is the tradeoff for not

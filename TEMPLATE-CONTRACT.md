@@ -80,11 +80,20 @@ An auto-fit box must have all five properties:
 1. `data-autofit` marks it.
 2. `data-slot` names it. It must match the slot name in `schema.json`.
 3. `data-fit-min` is the smallest font size in pixels that you accept.
-4. The box has a **fixed height** and `overflow: hidden`.
+4. The box has a **fixed height** and `overflow: hidden` (or `overflow: clip`, see below).
 5. The box holds **exactly one child**, and that child uses `font-size: 1em`.
 
 Set the font size on the **box**, not on the child. The renderer changes the box's font size,
 and the child follows.
+
+Two options are for text with a tight line height, such as 0.9 or 1.06. `npm run import-html`
+sets both on every box:
+
+- `data-fit-measure="lines"` measures the height of the line boxes. Without it, auto-fit uses
+  `scrollHeight`, which also counts the full ascent and descent of the font. Then text with a
+  tight line height never fits a box of its own height.
+- `overflow: clip; overflow-clip-margin: 20px;` clips like `overflow: hidden`, but lets glyphs
+  that overhang the line box still show. Use it in place of `overflow: hidden`.
 
 ## Rule 5 — line height must be unitless
 
@@ -228,3 +237,9 @@ in `templates/_fonts/`.
 - Nothing loads from the network.
 
 Then run `npm run check -- <slug>`. It renders the template and reports any rule you missed.
+
+## Imported templates
+
+A template that `npm run import-html` made follows this contract too. Do not edit its
+`template.html` by hand. Change the design or `slots.map.json`, then import again. See
+"Importing a design" in `README.md`.
