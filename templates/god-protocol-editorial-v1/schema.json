@@ -1,0 +1,253 @@
+{
+  "template_id": "god-protocol-editorial-v1",
+  "name": "The God Protocol — Editorial",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 3,
+  "max_slides": 10,
+  "slide_number_pad": 2,
+  "fonts": [
+    {
+      "family": "Cinzel",
+      "file": "../_fonts/cinzel-latin-500-normal.woff2",
+      "weight": 500
+    },
+    {
+      "family": "Cinzel",
+      "file": "../_fonts/cinzel-latin-600-normal.woff2",
+      "weight": 600
+    },
+    {
+      "family": "Cinzel",
+      "file": "../_fonts/cinzel-latin-700-normal.woff2",
+      "weight": 700
+    },
+    {
+      "family": "EB Garamond",
+      "file": "../_fonts/eb-garamond-latin-400-normal.woff2",
+      "weight": 400
+    },
+    {
+      "family": "EB Garamond",
+      "file": "../_fonts/eb-garamond-latin-500-normal.woff2",
+      "weight": 500
+    },
+    {
+      "family": "EB Garamond",
+      "file": "../_fonts/eb-garamond-latin-600-normal.woff2",
+      "weight": 600
+    },
+    {
+      "family": "EB Garamond",
+      "file": "../_fonts/eb-garamond-latin-400-italic.woff2",
+      "weight": 400,
+      "style": "italic"
+    },
+    {
+      "family": "EB Garamond",
+      "file": "../_fonts/eb-garamond-latin-500-italic.woff2",
+      "weight": 500,
+      "style": "italic"
+    }
+  ],
+  "slide_types": {
+    "cover": {
+      "slots": [
+        "kicker",
+        "headline",
+        "subline",
+        "series"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"cover\" slide type.",
+      "soft_char_limits": {
+        "headline": 30
+      }
+    },
+    "scripture": {
+      "slots": [
+        "label",
+        "verse",
+        "reference"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"scripture\" slide type.",
+      "soft_char_limits": {
+        "label": 10
+      }
+    },
+    "point": {
+      "slots": [
+        "numeral",
+        "headline",
+        "support"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"point\" slide type."
+    },
+    "teaching": {
+      "slots": [
+        "label",
+        "heading",
+        "body_1",
+        "body_2"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"teaching\" slide type."
+    },
+    "myth_truth": {
+      "slots": [
+        "myth",
+        "truth",
+        "reference"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"myth_truth\" slide type.",
+      "soft_char_limits": {
+        "reference": 15
+      }
+    },
+    "quote": {
+      "slots": [
+        "quote",
+        "attribution"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"quote\" slide type."
+    },
+    "reflection": {
+      "slots": [
+        "label",
+        "question",
+        "scripture"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"reflection\" slide type.",
+      "soft_char_limits": {
+        "label": 10
+      }
+    },
+    "close": {
+      "slots": [
+        "headline",
+        "line",
+        "join_label",
+        "link",
+        "footer"
+      ],
+      "guidance": "TODO(Bezalel): write the guidance for the \"close\" slide type.",
+      "soft_char_limits": {
+        "headline": 30
+      }
+    }
+  },
+  "slots": {
+    "kicker": {
+      "type": "short_text",
+      "soft_char_limit": 15,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"kicker\"."
+    },
+    "headline": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"headline\"."
+    },
+    "subline": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"subline\"."
+    },
+    "series": {
+      "type": "short_text",
+      "soft_char_limit": 25,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"series\"."
+    },
+    "label": {
+      "type": "short_text",
+      "soft_char_limit": 15,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"label\"."
+    },
+    "verse": {
+      "type": "paragraph",
+      "soft_char_limit": 90,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"verse\"."
+    },
+    "reference": {
+      "type": "short_text",
+      "soft_char_limit": 25,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"reference\"."
+    },
+    "numeral": {
+      "type": "short_text",
+      "soft_char_limit": 10,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"numeral\"."
+    },
+    "support": {
+      "type": "short_text",
+      "soft_char_limit": 50,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"support\"."
+    },
+    "heading": {
+      "type": "short_text",
+      "soft_char_limit": 10,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"heading\"."
+    },
+    "body_1": {
+      "type": "short_text",
+      "soft_char_limit": 45,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"body_1\"."
+    },
+    "body_2": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"body_2\"."
+    },
+    "myth": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"myth\"."
+    },
+    "truth": {
+      "type": "short_text",
+      "soft_char_limit": 35,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"truth\"."
+    },
+    "quote": {
+      "type": "short_text",
+      "soft_char_limit": 60,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"quote\"."
+    },
+    "attribution": {
+      "type": "short_text",
+      "soft_char_limit": 35,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"attribution\"."
+    },
+    "question": {
+      "type": "short_text",
+      "soft_char_limit": 50,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"question\"."
+    },
+    "scripture": {
+      "type": "short_text",
+      "soft_char_limit": 65,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"scripture\"."
+    },
+    "line": {
+      "type": "short_text",
+      "soft_char_limit": 40,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"line\"."
+    },
+    "join_label": {
+      "type": "short_text",
+      "soft_char_limit": 15,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"join_label\"."
+    },
+    "link": {
+      "type": "short_text",
+      "soft_char_limit": 15,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"link\"."
+    },
+    "footer": {
+      "type": "short_text",
+      "soft_char_limit": 25,
+      "guidance": "TODO(Bezalel): write the guidance for slot \"footer\"."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides"
+    }
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "$comment": "Mapping for npm run import-html. Each slot names the exact text of one element in the design. That element becomes the auto-fit box for the slot. Text that no slot or auto entry names stays fixed design.",
+  "template_id": "god-protocol-editorial-v1",
+  "name": "The God Protocol — Editorial",
+  "min_slides": 3,
+  "max_slides": 10,
+  "slide_number_pad": 2,
+  "fonts": [
+    { "family": "Cinzel", "file": "../_fonts/cinzel-latin-500-normal.woff2", "weight": 500 },
+    { "family": "Cinzel", "file": "../_fonts/cinzel-latin-600-normal.woff2", "weight": 600 },
+    { "family": "Cinzel", "file": "../_fonts/cinzel-latin-700-normal.woff2", "weight": 700 },
+    { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-400-normal.woff2", "weight": 400 },
+    { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-500-normal.woff2", "weight": 500 },
+    { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-600-normal.woff2", "weight": 600 },
+    { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-400-italic.woff2", "weight": 400, "style": "italic" },
+    { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-500-italic.woff2", "weight": 500, "style": "italic" }
+  ],
+  "slides": [
+    {
+      "file": "Main.dc.html",
+      "type": "cover",
+      "reference": "reference/Main.png",
+      "slots": {
+        "kicker": "THE NEW ADAM",
+        "headline": "Adam lost more than a garden.",
+        "subline": "What the last Adam came to give back.",
+        "series": "SERIES · THE NEW ADAM"
+      },
+      "auto": { "01 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "02-Verse.dc.html",
+      "type": "scripture",
+      "reference": "reference/02-Verse.png",
+      "slots": {
+        "label": "SCRIPTURE",
+        "verse": { "text": "“The first man Adam was made a living soul; the last Adam was made a quickening spirit.”", "kind": "paragraph" },
+        "reference": "1 CORINTHIANS 15:45 · KJV"
+      },
+      "auto": { "02 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "03-Point.dc.html",
+      "type": "point",
+      "reference": "reference/03-Point.png",
+      "slots": {
+        "numeral": "01",
+        "headline": "Adam was made to rule, not just to live.",
+        "support": "God gave him dominion over the earth. Genesis 1:28"
+      },
+      "auto": { "03 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "04-Teaching.dc.html",
+      "type": "teaching",
+      "reference": "reference/04-Teaching.png",
+      "slots": {
+        "label": "WHAT WAS LOST",
+        "heading": "Sonship.",
+        "body_1": "Adam was called the son of God. Luke 3:38",
+        "body_2": "After the fall, man hid from his Father."
+      },
+      "auto": { "04 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "05-MythTruth.dc.html",
+      "type": "myth_truth",
+      "reference": "reference/05-MythTruth.png",
+      "slots": {
+        "myth": "Salvation only gets you into heaven.",
+        "truth": "It restores the sonship Adam lost.",
+        "reference": "Galatians 4:7"
+      },
+      "auto": { "05 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "06-Quote.dc.html",
+      "type": "quote",
+      "reference": "reference/06-Quote.png",
+      "slots": {
+        "quote": "[A LINE FROM THIS WEEK'S BIBLE STUDY, 12 WORDS OR FEWER]",
+        "attribution": "[NAME] · GOD PROTOCOL BIBLE STUDY"
+      },
+      "auto": { "06 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "07-Reflect.dc.html",
+      "type": "reflection",
+      "reference": "reference/07-Reflect.png",
+      "slots": {
+        "label": "REFLECT",
+        "question": "What changes if you live as a son, not a servant?",
+        "scripture": "“Wherefore thou art no more a servant, but a son.” Galatians 4:7"
+      },
+      "auto": { "07 / 08": "{{slide_number}} / {{slide_count}}" }
+    },
+    {
+      "file": "08-Close.dc.html",
+      "type": "close",
+      "reference": "reference/08-Close.png",
+      "slots": {
+        "headline": "Save this for your next study.",
+        "line": "Send it to someone who needs to hear it.",
+        "join_label": "JOIN THE STUDY",
+        "link": "[LINK IN BIO]",
+        "footer": "COME WALK IN THE REALITY"
+      },
+      "auto": { "08 / 08": "{{slide_number}} / {{slide_count}}" }
+    }
+  ]
+}

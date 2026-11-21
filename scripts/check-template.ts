@@ -299,7 +299,7 @@ async function main(): Promise<void> {
   const args = process.argv.slice(2);
   const dirAt = args.indexOf("--dir");
   const dir = dirAt !== -1 ? args[dirAt + 1] : undefined;
-  const wanted = args.filter((a, i) => !a.startsWith("--") && i !== dirAt + 1);
+  const wanted = args.filter((a, i) => !a.startsWith("--") && (dirAt === -1 || i !== dirAt + 1));
 
   const all = syncTemplates();
   const targets = dir

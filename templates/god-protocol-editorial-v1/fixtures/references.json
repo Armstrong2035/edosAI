@@ -1,0 +1,10 @@
+{
+  "cover": "fixtures/reference/cover.png",
+  "scripture": "fixtures/reference/scripture.png",
+  "point": "fixtures/reference/point.png",
+  "teaching": "fixtures/reference/teaching.png",
+  "myth_truth": "fixtures/reference/myth_truth.png",
+  "quote": "fixtures/reference/quote.png",
+  "reflection": "fixtures/reference/reflection.png",
+  "close": "fixtures/reference/close.png"
+}

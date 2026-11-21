@@ -12,6 +12,7 @@
     "verify": "tsx scripts/verify-validation.ts",
     "preview": "tsx scripts/preview-template.ts",
     "check": "tsx scripts/check-template.ts",
+    "import-html": "tsx scripts/import-html.ts",
     "new-template": "tsx scripts/new-template.ts",
     "thumbs": "tsx src/cli.ts --thumbnails-only",
     "typecheck": "tsc -p tsconfig.json --noEmit"
@@ -21,7 +22,10 @@
     "better-sqlite3": "^11.7.0",
     "express": "^4.21.2",
     "openai": "^7.4.0",
-    "playwright": "^1.49.1"
+    "pixelmatch": "^8.0.0",
+    "playwright": "^1.49.1",
+    "pngjs": "^7.0.0",
+    "ssim.js": "^3.5.0"
   },
   "devDependencies": {
     "@fontsource/cinzel": "^5.3.0",
@@ -30,6 +34,7 @@
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^4.17.21",
     "@types/node": "^22.10.2",
+    "@types/pngjs": "^6.0.5",
     "tsx": "^4.19.2",
     "typescript": "^5.7.2"
   },

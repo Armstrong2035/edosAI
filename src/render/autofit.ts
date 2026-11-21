@@ -44,8 +44,17 @@ export const AUTOFIT_SOURCE = `(() => {
     var min = parseFloat(box.dataset.fitMin || '18');
     var start = parseFloat(window.getComputedStyle(box).fontSize);
 
+    // data-fit-measure="lines" measures the height of the line boxes. The
+    // default, scrollHeight, also counts the full ascent and descent of the
+    // font, so text with a tight line height (0.9, 1.06) never fits a box of
+    // its own height. Imported designs use "lines". Older templates keep the
+    // default, so that they render exactly as before.
+    var lines = box.dataset.fitMeasure === 'lines';
+    var contentHeight = function () {
+      return lines ? content.getBoundingClientRect().height : content.scrollHeight;
+    };
     var overflows = function () {
-      return content.scrollHeight > box.clientHeight + 1 ||
+      return contentHeight() > box.clientHeight + 1 ||
              content.scrollWidth > box.clientWidth + 1;
     };
     var apply = function (size) { box.style.fontSize = size + 'px'; };
@@ -77,7 +86,7 @@ export const AUTOFIT_SOURCE = `(() => {
       finalFontSize: Math.round(final * 10) / 10,
       minFontSize: min,
       fits: !overflows(),
-      contentHeight: content.scrollHeight,
+      contentHeight: contentHeight(),
       boxHeight: box.clientHeight,
       chars: (content.textContent || '').trim().length
     });
