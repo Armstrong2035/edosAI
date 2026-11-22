@@ -1,30 +1,19 @@
-const $ = (sel) => document.querySelector(sel);
+/*
+ * Edos dashboard. A small hash router over the real API.
+ *
+ * The layout and the components come from the design handoff. This stage
+ * builds the app shell and the Runs screen. The other sections show a short
+ * "later stage" page until they are built.
+ */
 
-const els = {
-  form: $("#run-form"),
-  inputText: $("#input-text"),
-  charCount: $("#char-count"),
-  style: $("#style"),
-  stylePreview: $("#style-preview"),
-  archetype: $("#archetype"),
-  archetypeHint: $("#archetype-hint"),
-  variants: $("#variants"),
-  jobEstimate: $("#job-estimate"),
-  submit: $("#submit"),
-  formError: $("#form-error"),
-  runList: $("#run-list"),
-  results: $("#results"),
-  statusChips: $("#status-chips"),
-  lightbox: $("#lightbox"),
-  lightboxImg: $("#lightbox-img"),
-  lightboxClose: $("#lightbox-close"),
-};
-
-let templates = [];
-let activeRunId = null;
-let pollTimer = null;
-
-const TERMINAL = new Set(["complete", "failed"]);
+/* ------------------------------------------------------------- helpers */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = (s) =>
+  String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const ic = (n, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const pad2 = (n) => String(n).padStart(2, "0");
 
 async function api(path, options) {
   const res = await fetch(path, options);
@@ -33,304 +22,852 @@ async function api(path, options) {
   return body;
 }
 
-/* --------------------------------------------------------------- startup */
-
-async function loadHealth() {
-  try {
-    const health = await api("/api/health");
-    els.statusChips.innerHTML = `
-      <span class="chip">content <strong>${health.contentSource}</strong></span>
-      <span class="chip">vision <strong>${health.visionCheck}</strong></span>
-      <span class="chip">workers <strong>${health.jobConcurrency}</strong></span>`;
-  } catch {
-    els.statusChips.innerHTML = `<span class="chip">server unreachable</span>`;
+/** "myth_truth" → "Myth truth". A role slide in an older style has no type. */
+function typeLabel(type, index, count) {
+  if (type) {
+    const words = String(type).replace(/_/g, " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
   }
+  if (index === 1) return "First slide";
+  if (index === count) return "Last slide";
+  return "Middle slide";
 }
 
-/**
- * A style's heading in the Style dropdown comes from `group` in its
- * schema.json, such as a brand. A style without a group sits under "General".
- */
-function styleGroup(t) {
-  return { heading: t.group || "General", label: t.name };
+/** SQLite stores UTC as "YYYY-MM-DD HH:MM:SS". Show it in local time. */
+function when(sqlite) {
+  if (!sqlite) return "";
+  const d = new Date(sqlite.replace(" ", "T") + "Z");
+  if (Number.isNaN(d.getTime())) return sqlite;
+  const today = new Date();
+  const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return d.toDateString() === today.toDateString()
+    ? `Today, ${time}`
+    : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
 }
 
-async function loadTemplates() {
-  templates = await api("/api/templates");
+const ratioOf = (w, h) => (w && h ? `${w} / ${h}` : "4 / 5");
+const canvasOf = (w, h) => `${w} × ${h}`;
 
-  // Group the styles under their headings, in the order the API gives them.
+/* --------------------------------------------------------------- state */
+const state = {
+  templates: [],
+  health: null,
+  runs: [],
+  run: null, // the open run, from /api/runs/:id
+  form: { text: "", styleId: null, archetype: "", variants: 2 },
+  view: "cards",
+  cmp: {},
+  openText: {},
+  poll: null,
+  announced: new Set(),
+};
+
+/* -------------------------------------------------------------- badges */
+const VSTATE = {
+  pending: ["Pending", "neutral", "history"],
+  content_ready: ["Content ready", "info", "text"],
+  rendered: ["Rendered", "info", "styles"],
+  passed: ["Passed", "ok", "check"],
+  failed_validation: ["Failed validation", "err", "x"],
+};
+const RSTATE = {
+  pending: ["Pending", "neutral", "history"],
+  running: ["Running", "info", "spin"],
+  complete: ["Complete", "ok", "check"],
+  failed: ["Failed", "err", "x"],
+};
+const badge = (map, key) => {
+  const [label, tone, icon] = map[key] || [key, "neutral", "history"];
+  return `<span class="badge" data-tone="${tone}">${ic(icon, icon === "spin" ? "ic-spin" : "")}${esc(label)}</span>`;
+};
+const isDone = (v) => v.status === "passed" || v.status === "failed_validation";
+
+/* --------------------------------------------------------------- toast */
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.innerHTML = ic("check", "ic-sm") + `<span>${esc(msg)}</span>`;
+  $("#toasts").appendChild(el);
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 200);
+  }, 3600);
+}
+
+/* ======================================================================
+   Styles and archetypes, from /api/templates
+   ====================================================================== */
+const styleById = (id) => state.templates.find((t) => t.id === Number(id)) || null;
+const groupOf = (t) => t.group || "General";
+const isTypedStyle = (t) => !!(t && t.slide_types && t.slide_types.length);
+
+function styleOptions(sel) {
   const groups = new Map();
-  for (const t of templates) {
-    const { heading, label } = styleGroup(t);
-    if (!groups.has(heading)) groups.set(heading, []);
-    groups.get(heading).push(`<option value="${t.id}">${escapeHtml(label)}</option>`);
+  for (const t of state.templates) {
+    if (!groups.has(groupOf(t))) groups.set(groupOf(t), []);
+    groups.get(groupOf(t)).push(t);
   }
-  // "General" goes last, so the brand families come first.
-  const ordered = [...groups.entries()].sort(([x], [y]) => (x === "General") - (y === "General"));
-  els.style.innerHTML = templates.length
-    ? ordered
-        .map(([heading, options]) => `<optgroup label="${escapeHtml(heading)}">${options.join("")}</optgroup>`)
-        .join("")
-    : `<option value="">No styles found</option>`;
-
-  // Start on a style that has archetypes, because that is the main use.
-  const first = templates.find((t) => t.archetypes && t.archetypes.length) ?? templates[0];
-  if (first) els.style.value = String(first.id);
-
-  els.style.addEventListener("change", onStyleChange);
-  els.archetype.addEventListener("change", showArchetypeHint);
-  onStyleChange();
-}
-
-function selectedStyle() {
-  return templates.find((t) => t.id === Number(els.style.value)) ?? null;
-}
-
-/** A new style changes the preview and the archetypes that it offers. */
-function onStyleChange() {
-  const t = selectedStyle();
-
-  els.stylePreview.innerHTML = t
-    ? `${t.thumbnail_url ? `<img src="${t.thumbnail_url}" alt="">` : ""}
-       <span>${t.width}&times;${t.height} &middot; ${t.min_slides}&ndash;${t.max_slides} slides</span>`
-    : "";
-
-  const archetypes = t?.archetypes ?? [];
-  if (archetypes.length === 0) {
-    els.archetype.innerHTML = `<option value="">No archetypes for this style</option>`;
-    els.archetype.disabled = true;
-  } else {
-    const heading = t ? styleGroup(t).heading : "Archetypes";
-    const options = archetypes
-      .map((a) => {
-        const count = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
-        return `<option value="${escapeHtml(a.key)}">${escapeHtml(a.name)} · ${count} slides</option>`;
-      })
-      .join("");
-    els.archetype.innerHTML =
-      `<optgroup label="Automatic"><option value="">Let the model choose</option></optgroup>` +
-      `<optgroup label="${escapeHtml(heading)}">${options}</optgroup>`;
-    els.archetype.disabled = false;
-  }
-
-  showArchetypeHint();
-  updateEstimate();
-}
-
-/** The slide-type order of the chosen archetype, under the dropdown. */
-function showArchetypeHint() {
-  const t = selectedStyle();
-  const a = t?.archetypes?.find((x) => x.key === els.archetype.value);
-  els.archetypeHint.textContent = a
-    ? `${a.sequence}${a.description ? ` — ${a.description}` : ""}`
-    : t?.archetypes?.length
-      ? "The model picks the slide types."
-      : "This style has no slide types, so it uses its fixed first, middle and last slides.";
-}
-
-async function loadRuns() {
-  const runs = await api("/api/runs");
-  els.runList.innerHTML = runs.length
-    ? runs
-        .map(
-          (r) => `
-      <li>
-        <button type="button" data-run="${r.id}">
-          <span class="run-meta">
-            <span>Run ${r.id} &middot; ${r.status}</span>
-            <span>${r.counts.passed}/${r.counts.total} passed</span>
-          </span>
-          <span class="run-excerpt">${escapeHtml(r.excerpt)}</span>
-        </button>
-      </li>`,
-        )
-        .join("")
-    : `<li class="run-excerpt" style="color:var(--muted)">No runs yet.</li>`;
-}
-
-/* ------------------------------------------------------------------ form */
-
-function updateEstimate() {
-  const variants = Number(els.variants.value) || 0;
-  els.jobEstimate.textContent = !selectedStyle()
-    ? "Select a style."
-    : variants
-      ? `${variants} variant${variants === 1 ? "" : "s"} = ${variants} job${variants === 1 ? "" : "s"}`
-      : "Set at least one variant.";
-}
-
-els.inputText.addEventListener("input", () => {
-  els.charCount.textContent = els.inputText.value.trim().length;
-});
-els.variants.addEventListener("input", updateEstimate);
-
-els.form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  els.formError.textContent = "";
-  els.submit.disabled = true;
-
-  try {
-    const { id } = await api("/api/runs", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        input_text: els.inputText.value,
-        template_ids: selectedStyle() ? [selectedStyle().id] : [],
-        variants_per_template: Number(els.variants.value),
-        archetypes:
-          selectedStyle() && els.archetype.value
-            ? { [selectedStyle().id]: els.archetype.value }
-            : {},
-      }),
-    });
-    watchRun(id);
-    await loadRuns();
-  } catch (err) {
-    els.formError.textContent = err.message;
-  } finally {
-    els.submit.disabled = false;
-  }
-});
-
-els.runList.addEventListener("click", (event) => {
-  const button = event.target.closest("button[data-run]");
-  if (button) watchRun(Number(button.dataset.run));
-});
-
-/* --------------------------------------------------------------- results */
-
-function watchRun(runId) {
-  activeRunId = runId;
-  clearTimeout(pollTimer);
-  void pollRun();
-}
-
-async function pollRun() {
-  if (activeRunId === null) return;
-
-  try {
-    const run = await api(`/api/runs/${activeRunId}`);
-    renderRun(run);
-
-    if (!TERMINAL.has(run.status)) {
-      pollTimer = setTimeout(pollRun, 1500);
-    } else {
-      await loadRuns();
-    }
-  } catch (err) {
-    els.results.innerHTML = `<p class="empty">${escapeHtml(err.message)}</p>`;
-  }
-}
-
-function renderRun(run) {
-  const all = run.groups.flatMap((g) => g.variants);
-  const passed = all.filter((v) => v.status === "passed").length;
-  const failed = all.filter((v) => v.status === "failed_validation").length;
-  const working = all.length - passed - failed;
-
-  els.results.innerHTML = `
-    <div class="results-head">
-      <h2>Run ${run.id}</h2>
-      <span class="sub">
-        ${run.status} &middot; ${passed} passed &middot; ${failed} failed
-        ${working ? `&middot; ${working} in progress` : ""}
-      </span>
-    </div>
-    ${run.groups.map(renderGroup).join("")}`;
-}
-
-function renderGroup(group) {
-  return `
-    <section class="group">
-      <div class="group__head">
-        <h3>${escapeHtml(group.template_name)}</h3>
-        <span class="dims">${group.width}&times;${group.height}</span>
-      </div>
-      <div class="variant-grid">
-        ${group.variants.map(renderVariant).join("")}
-      </div>
-    </section>`;
-}
-
-function renderVariant(v) {
-  const slides = v.slides.filter((s) => s.image_url);
-
-  const strip = slides.length
-    ? slides
-        .map(
-          (s) =>
-            `<img src="${s.image_url}" alt="Slide ${s.slide_index}" loading="lazy" data-full="${s.image_url}">`,
-        )
-        .join("")
-    : `<div class="placeholder">${v.status === "failed_validation" ? "no render" : "rendering…"}</div>`;
-
-  const visionNotes = (v.vision_checks || [])
-    .filter((c) => c.verdict !== "pass")
+  // "General" goes last, so the brands come first.
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === "General") - (b === "General"))
     .map(
-      (c) =>
-        `<li>slide ${c.slide_index}: ${escapeHtml(c.issues.join(", ") || "flagged")}${
-          c.note ? ` — ${escapeHtml(c.note)}` : ""
-        }</li>`,
+      ([g, list]) =>
+        `<optgroup label="${esc(g)}">${list
+          .map((t) => `<option value="${t.id}" ${t.id === sel ? "selected" : ""}>${esc(t.name)}</option>`)
+          .join("")}</optgroup>`,
     )
     .join("");
-
-  return `
-    <article class="variant ${v.status === "failed_validation" ? "variant--failed" : ""}">
-      <div class="variant__head">
-        <span class="variant__title">Variant ${v.variant_index + 1}</span>
-        <span class="badge badge--${v.status}">${v.status.replace("_", " ")}</span>
-      </div>
-
-      <div class="slide-strip">${strip}</div>
-
-      <div class="variant__foot">
-        <span class="dims" style="font-size:12px;color:var(--muted)">
-          ${v.slide_count ? `${v.slide_count} slides` : "—"}
-        </span>
-        ${
-          v.zip_url
-            ? `<a class="btn btn--small" href="${v.zip_url}">Download .zip</a>`
-            : `<span class="dims" style="font-size:12px;color:var(--muted)">no zip</span>`
-        }
-      </div>
-
-      ${v.error ? `<p class="variant__error">${escapeHtml(v.error)}</p>` : ""}
-      ${visionNotes ? `<ul class="vision-notes">${visionNotes}</ul>` : ""}
-    </article>`;
 }
 
-/* -------------------------------------------------------------- lightbox */
-
-els.results.addEventListener("click", (event) => {
-  const img = event.target.closest("img[data-full]");
-  if (!img) return;
-  els.lightboxImg.src = img.dataset.full;
-  els.lightboxImg.alt = img.alt;
-  els.lightbox.hidden = false;
-});
-
-function closeLightbox() {
-  els.lightbox.hidden = true;
-  els.lightboxImg.src = "";
-}
-
-els.lightboxClose.addEventListener("click", closeLightbox);
-els.lightbox.addEventListener("click", (e) => {
-  if (e.target === els.lightbox) closeLightbox();
-});
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeLightbox();
-});
-
-/* ------------------------------------------------------------------ util */
-
-function escapeHtml(value) {
-  return String(value ?? "").replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+function archOptions(style, sel) {
+  const list = style.archetypes || [];
+  return (
+    `<optgroup label="Automatic"><option value="" ${sel ? "" : "selected"}>Let the model choose</option></optgroup>` +
+    (list.length
+      ? `<optgroup label="${esc(groupOf(style))}">${list
+          .map((a) => {
+            const c = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
+            return `<option value="${esc(a.key)}" ${a.key === sel ? "selected" : ""}>${esc(a.name)} · ${c} slides</option>`;
+          })
+          .join("")}</optgroup>`
+      : "")
   );
 }
 
-void loadHealth();
-void loadTemplates();
-void loadRuns();
+function orderChips(steps) {
+  return `<ol class="order" aria-label="Slide-type order">${steps
+    .map(
+      (s, i) =>
+        `${i ? '<li class="arrow" aria-hidden="true">→</li>' : ""}<li>${esc(typeLabel(s.type))}${
+          s.min === 1 && s.max === 1 ? "" : `<span class="rep">×${s.min === s.max ? s.min : `${s.min}–${s.max}`}</span>`
+        }</li>`,
+    )
+    .join("")}</ol>`;
+}
+
+function stylePreview(s) {
+  if (!s) return "";
+  const img = s.thumbnail_url
+    ? `<img class="slimg" src="${esc(s.thumbnail_url)}" alt="" style="--ar:${ratioOf(s.width, s.height)}">`
+    : `<div class="slimg" style="--ar:${ratioOf(s.width, s.height)}"></div>`;
+  const ratio = s.width === s.height ? "1:1" : "4:5";
+  return `<div class="style-prev"><div>${img}</div>
+    <dl>
+      <div><dt>Group</dt><dd>${esc(groupOf(s))}</dd></div>
+      <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(s.width, s.height)} · ${ratio}</dd></div>
+      <div><dt>Slides</dt><dd class="od-nowrap">${s.min_slides}–${s.max_slides}</dd></div>
+      <div><dt>Structure</dt><dd>${isTypedStyle(s) ? `${s.slide_types.length} slide types` : "Fixed roles"}</dd></div>
+    </dl></div>`;
+}
+
+function archHint(s, key) {
+  if (!s) return "";
+  if (!isTypedStyle(s)) {
+    return `<div class="alert" data-tone="info">${ic("alert")}<span><strong>${esc(s.name)}</strong> is an older style with fixed roles (first, middle and last slide), so it does not use archetypes.</span></div>`;
+  }
+  if (!s.archetypes || s.archetypes.length === 0) {
+    return `<div class="arch-hint"><p class="small">This style has no archetypes yet. The model picks the slide types.</p></div>`;
+  }
+  if (!key) {
+    return `<div class="arch-hint"><p class="small">The model picks the slide types that suit the text. Each variant shows the types it used.</p></div>`;
+  }
+  const a = s.archetypes.find((x) => x.key === key);
+  if (!a) return "";
+  return `<div class="arch-hint">${orderChips(a.steps)}${a.description ? `<p class="small muted">${esc(a.description)}</p>` : ""}</div>`;
+}
+
+function jobsLine(n) {
+  const workers = state.health ? state.health.jobConcurrency : 3;
+  n = Number(n) || 1;
+  return n <= workers
+    ? `${n} ${n === 1 ? "job" : "jobs"}, all in parallel on ${workers} workers. About 10–60 seconds each.`
+    : `${n} jobs. ${workers} run at once and ${n - workers} wait for a free worker.`;
+}
+
+/* ======================================================================
+   Screen: Runs
+   ====================================================================== */
+const EXAMPLE_TEXT =
+  "Most people try to build a habit by relying on motivation, and motivation fades within a week. " +
+  "A better approach is to make the habit small enough that it needs almost no willpower: two minutes of reading, " +
+  "one push-up, one sentence in a journal. Attach it to something you already do every day, such as making coffee. " +
+  "Track it where you can see it. When you miss a day, do not try to make up for it; simply start again the next day. " +
+  "After a few weeks the small habit becomes automatic, and only then is it time to make it bigger.";
+
+function viewRuns() {
+  const f = state.form;
+  const style = styleById(f.styleId);
+  const run = state.run;
+  return `<div class="page">
+    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste one block of text, pick a style and a narrative archetype, and compare the variants that come back.</p></div></div>
+    <div class="dash ${run ? "has-run" : ""}">
+      <div class="od-stack" style="--od-gap:16px">
+        <section class="card pane" aria-labelledby="nr-h">
+          <div class="pane-head"><h2 id="nr-h" style="font-size:20px">New run</h2><button type="button" class="linkbtn" id="nr-sample">Use example text</button></div>
+          <form class="nr-form" id="nr-form" novalidate>
+            <div class="field">
+              <div class="label-row"><label class="label" for="nr-text">Input text</label><span class="count" id="nr-count" aria-live="polite"></span></div>
+              <textarea class="textarea" id="nr-text" rows="7" placeholder="Paste notes, a transcript extract or an article" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
+              <p class="err" id="nr-text-err" hidden></p>
+              <p class="hint" id="nr-text-hint">Edos sets the slide count from how much the text supports.</p>
+            </div>
+            <div class="field">
+              <label class="label" for="nr-style">Style</label>
+              <select class="select" id="nr-style">${state.templates.length ? styleOptions(f.styleId) : "<option>No styles found</option>"}</select>
+              <div id="nr-style-prev">${stylePreview(style)}</div>
+            </div>
+            <div class="field">
+              <label class="label" for="nr-arch">Narrative archetype</label>
+              ${archSelect(style)}
+              <div id="nr-arch-hint">${archHint(style, f.archetype)}</div>
+            </div>
+            <div class="field">
+              <label class="label" for="nr-var">Variants</label>
+              <div class="stepper"><button type="button" class="btn" id="nr-dec" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="nr-var" type="number" inputmode="numeric" min="1" max="10" value="${f.variants}" aria-describedby="nr-jobs"><button type="button" class="btn" id="nr-inc" aria-label="More variants">${ic("plus")}</button></div>
+              <p class="hint" id="nr-jobs">${jobsLine(f.variants)}</p>
+            </div>
+            <div class="field">
+              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${ic("play")}Generate</button>
+              <div class="form-err" id="nr-err" role="alert"></div>
+            </div>
+          </form>
+        </section>
+        <section class="card pane" aria-labelledby="rr-h" style="gap:12px">
+          <div class="pane-head"><h2 id="rr-h" style="font-size:20px">Recent runs</h2></div>
+          <ul class="recent" id="recent">${recentList()}</ul>
+        </section>
+      </div>
+      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : emptyResults()}</section>
+    </div></div>`;
+}
+
+function archSelect(style) {
+  const disabled = !isTypedStyle(style) || !(style.archetypes || []).length;
+  const options = !style
+    ? "<option>Pick a style first</option>"
+    : !isTypedStyle(style)
+      ? "<option>Not available for this style</option>"
+      : archOptions(style, state.form.archetype);
+  return `<select class="select" id="nr-arch" aria-describedby="nr-arch-hint" ${disabled ? "disabled" : ""}>${options}</select>`;
+}
+
+function recentList() {
+  if (!state.runs.length) return `<li class="snip muted small" style="padding:8px 12px">No runs yet.</li>`;
+  const cur = state.run ? state.run.id : null;
+  return state.runs
+    .slice(0, 8)
+    .map(
+      (r) => `<li><a href="#/runs/${r.id}" ${cur === r.id ? 'aria-current="true"' : ""}>
+        <span class="top"><strong>Run ${r.id}</strong>${badge(RSTATE, r.status)}<span class="od-fill">${r.counts.passed} / ${r.counts.total} passed</span></span>
+        <span class="snip od-truncate">${esc(r.excerpt)}</span></a></li>`,
+    )
+    .join("");
+}
+
+function emptyResults() {
+  return `<div class="card empty">${ic("runs")}<h2>Results appear here</h2><p>Start a run on the left, or open a recent run. Each variant shows its slides as they arrive.</p></div>`;
+}
+
+function runCounts(run) {
+  const all = run.groups.flatMap((g) => g.variants);
+  return {
+    passed: all.filter((v) => v.status === "passed").length,
+    failed: all.filter((v) => v.status === "failed_validation").length,
+    prog: all.filter((v) => !isDone(v)).length,
+    total: all.length,
+  };
+}
+
+function resultsHTML(run) {
+  return `<div id="run-head-wrap">${runHead(run)}</div>${run.groups.map((g) => groupHTML(run, g)).join("")}`;
+}
+
+function archetypeLabel(g) {
+  if (!g.typed) return "Fixed roles";
+  return g.archetype ? g.archetype.name : "Let the model choose";
+}
+
+function runHead(run) {
+  const c = runCounts(run);
+  const g = run.groups[0];
+  const live = run.status === "running" || run.status === "pending";
+  return `<header class="card run-head">
+    <div class="od-row run-title"><h2 style="font-size:28px">Run ${run.id}</h2>${badge(RSTATE, run.status)}</div>
+    <p class="run-counts"><strong>${c.passed}</strong> passed · <strong>${c.failed}</strong> failed · <strong>${c.prog}</strong> in progress <span class="muted">of ${c.total} ${c.total === 1 ? "variant" : "variants"}</span></p>
+    ${live ? `<p class="live"><span class="pulse" aria-hidden="true"></span>Live. The run updates every 1.5 seconds.</p>` : ""}
+    ${run.status === "failed" ? `<div class="alert" data-tone="err">${ic("x")}<span>No variant passed. Shorten the input text, or try a style with larger text boxes, then run again.</span></div>` : ""}
+    ${g ? `<dl class="meta">
+      <div><dt>Style</dt><dd>${esc(g.template_name)}</dd></div>
+      <div><dt>Narrative archetype</dt><dd>${esc(archetypeLabel(g))}</dd></div>
+      <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(g.width, g.height)}</dd></div>
+      <div><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></div>
+    </dl>` : ""}
+    ${g && g.archetype ? orderChips(g.archetype.steps) : ""}
+    <details class="disc"><summary>Input text · ${run.input_text.length} characters</summary><p class="input-text">${esc(run.input_text)}</p></details>
+  </header>`;
+}
+
+function groupHTML(run, g) {
+  const showCompare = state.view === "compare";
+  return `<div class="results-bar">
+      <div class="style-group-head"><h2 style="font-size:20px">${esc(g.template_name)}</h2><span class="muted small od-nowrap">${canvasOf(g.width, g.height)}${g.template_group ? ` · ${esc(g.template_group)}` : ""}</span></div>
+      <div class="seg" role="group" aria-label="Results view"><button type="button" data-view="cards" aria-pressed="${!showCompare}">${ic("styles", "ic-sm")}Cards</button><button type="button" data-view="compare" aria-pressed="${showCompare}">${ic("compare", "ic-sm")}Compare</button></div>
+    </div>
+    <div class="results-body" data-group="${g.template_id}">${showCompare ? compareHTML(run, g) : `<div class="vgrid">${g.variants.map((v, i) => variantCard(g, v, i)).join("")}</div>`}</div>`;
+}
+
+/** Slide numbers named in a failure message, such as "slide 4: body still overflows". */
+function failedSlides(v) {
+  const out = new Set();
+  for (const m of String(v.error || "").matchAll(/slide (\d+)/g)) out.add(Number(m[1]));
+  return out;
+}
+function flaggedSlides(v) {
+  const out = new Map();
+  for (const c of v.vision_checks || []) if (c.verdict !== "pass") out.set(c.slide_index, c);
+  return out;
+}
+
+function skeleton(label, n, typeText) {
+  return `<div class="skel" role="listitem" aria-label="${esc(label)}"><div class="skel-box"><div class="skel-lines"><i style="width:40%"></i><i></i><i style="width:70%"></i></div></div><span class="thumb-cap"><span class="n">${pad2(n)}</span>${typeText ? `<span class="t">${esc(typeText)}</span>` : '<span class="muted">Waiting</span>'}</span></div>`;
+}
+
+function variantCard(g, v, i) {
+  const key = `${g.template_id}-${v.id}`;
+  const n = v.variant_index + 1;
+  const count = v.slide_count || v.slides.length;
+  const failed = failedSlides(v);
+  const flagged = flaggedSlides(v);
+  const withImages = v.slides.filter((s) => s.image_url);
+  const ar = ratioOf(g.width, g.height);
+
+  let strip;
+  if (withImages.length) {
+    strip = withImages
+      .map((s) => {
+        const k = s.slide_index;
+        const label = typeLabel(s.type, k, count);
+        const isFailed = failed.has(k);
+        const flag = flagged.get(k);
+        return `<div role="listitem"><button type="button" class="thumb ${isFailed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k} of ${count}, ${esc(label)}${isFailed ? ", failed" : ""}${flag ? ", flagged by the vision check" : ""}">
+          <img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}">
+          <span class="thumb-cap"><span class="n">${pad2(k)}</span><span class="t">${esc(label)}</span>${isFailed ? `<span class="flag">${ic("x", "ic-sm")}Overflow</span>` : ""}${flag ? `<span class="flag">${ic("alert", "ic-sm")}Check</span>` : ""}</span></button></div>`;
+      })
+      .join("");
+  } else if (v.slides.length) {
+    // Content is written, the render is still running.
+    strip = v.slides
+      .map((s) => skeleton(`Slide ${s.slide_index}, ${typeLabel(s.type, s.slide_index, count)}, text written, rendering`, s.slide_index, typeLabel(s.type, s.slide_index, count)))
+      .join("");
+  } else if (!isDone(v)) {
+    strip = Array.from({ length: 5 }, (_, k) => skeleton("Waiting for content", k + 1, "")).join("");
+  } else {
+    strip = `<p class="small muted" style="padding:0 16px">No slides were rendered.</p>`;
+  }
+
+  const steps = ["pending", "content_ready", "rendered"];
+  const cur = steps.indexOf(v.status);
+  const open = !!state.openText[key] && v.slides.length > 0;
+  const vision = [...flagged.values()];
+
+  return `<article class="card vcard" id="vc-${key}" style="--i:${i};--ar:${ar}" aria-labelledby="vt-${key}">
+    <div class="pad vcard-head"><h3 id="vt-${key}">Variant ${n}</h3>${badge(VSTATE, v.status)}<span class="od-fill muted small">${v.status === "pending" ? "Writing content" : `${count} slides`}</span></div>
+    ${!isDone(v) ? `<div class="pad"><ol class="vsteps" aria-label="Progress">${["Content ready", "Rendered", "Checked"].map((l, k) => `<li class="${k < cur ? "done" : k === cur ? "now" : ""}">${k < cur ? ic("check", "ic-sm") : ""}${l}</li>`).join("")}</ol></div>` : ""}
+    ${v.status === "failed_validation" && v.error ? `<div class="pad"><div class="alert" data-tone="err">${ic("x")}<span><strong>Failed validation.</strong> ${esc(v.error)}</span></div></div>` : ""}
+    ${vision.length && isDone(v) ? `<div class="pad"><div class="alert" data-tone="warn">${ic("alert")}<span><strong>Vision check:</strong> ${vision.map((c) => `slide ${c.slide_index}: ${esc((c.issues || []).join(", ") || "flagged")}${c.note ? ` (${esc(c.note)})` : ""}`).join("; ")}.${v.status === "passed" ? " The variant still passed." : ""}</span></div></div>` : ""}
+    <div class="strip od-rail" role="list" aria-label="Slides of variant ${n}">${strip}</div>
+    ${open ? `<div class="pad vtext">${slideTextList(v, count)}</div>` : ""}
+    <div class="pad vcard-foot">
+      <button type="button" class="btn btn-sm" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${ic("text", "ic-sm")}${open ? "Hide text" : "Show text"}</button>
+      <span class="od-fill"></span>
+      ${v.zip_url ? `<a class="btn btn-sm btn-primary" href="${esc(v.zip_url)}" download>${ic("download", "ic-sm")}Download .zip</a>` : ""}
+    </div></article>`;
+}
+
+function slideTextList(v, count) {
+  return `<ol aria-label="Text the model wrote">${v.slides
+    .map(
+      (s) => `<li><div><span class="mono muted">${pad2(s.slide_index)}</span> <strong class="small">${esc(typeLabel(s.type, s.slide_index, count))}</strong></div><div>${s.slots
+        .map((sl) => {
+          const over = sl.text.length > sl.limit;
+          return `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}</span><span class="c" ${over ? 'style="color:var(--err)"' : ""}>${sl.text.length}/${sl.limit}</span></div>`;
+        })
+        .join("")}</div></li>`,
+    )
+    .join("")}</ol>`;
+}
+
+function compareHTML(run, g) {
+  const avail = g.variants.filter((v) => v.slides.some((s) => s.image_url));
+  if (avail.length < 2) {
+    return `<div class="card empty">${ic("compare")}<h2>Two variants are necessary to compare</h2><p>Compare opens when at least two variants have rendered slides.</p></div>`;
+  }
+  let c = state.cmp[g.template_id];
+  if (!c || !avail.find((v) => v.id === c.a) || !avail.find((v) => v.id === c.b)) {
+    c = state.cmp[g.template_id] = { a: avail[0].id, b: avail[1].id };
+  }
+  const A = g.variants.find((v) => v.id === c.a);
+  const B = g.variants.find((v) => v.id === c.b);
+  const ar = ratioOf(g.width, g.height);
+  const opt = (sel) =>
+    avail.map((v) => `<option value="${v.id}" ${v.id === sel ? "selected" : ""}>Variant ${v.variant_index + 1} · ${VSTATE[v.status][0]}</option>`).join("");
+  const n = Math.max(A.slides.length, B.slides.length);
+  const cell = (v, k) => {
+    const s = v.slides.find((x) => x.slide_index === k);
+    if (!s || !s.image_url) return `<div class="cmp-cell muted small">No slide ${k}</div>`;
+    const main = s.slots.find((x) => x.text.length > 12) || s.slots[0];
+    return `<div class="cmp-cell"><button type="button" class="thumb" data-open="${g.template_id}:${v.id}:${k}" aria-label="Open variant ${v.variant_index + 1}, slide ${k}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"></button><p class="cmp-txt">${esc(main ? main.text : "")}</p></div>`;
+  };
+  const rows = Array.from({ length: n }, (_, j) => {
+    const k = j + 1;
+    const sa = A.slides.find((x) => x.slide_index === k);
+    const sb = B.slides.find((x) => x.slide_index === k);
+    const ta = sa ? typeLabel(sa.type, k, A.slides.length) : "";
+    const tb = sb ? typeLabel(sb.type, k, B.slides.length) : "";
+    return `<div class="cmp-row"><div class="cmp-idx"><span class="mono muted">${pad2(k)}</span><strong>${esc(ta || tb)}</strong>${ta && tb && ta !== tb ? `<span class="small" style="color:var(--warn)">Right: ${esc(tb)}</span>` : ""}</div>${cell(A, k)}${cell(B, k)}</div>`;
+  }).join("");
+  return `<div class="card"><div class="cmp-controls"><div class="field"><label class="label" for="cmp-a-${g.template_id}">Left</label><select class="select" id="cmp-a-${g.template_id}" data-cmp="a" data-group="${g.template_id}">${opt(c.a)}</select></div><div class="field"><label class="label" for="cmp-b-${g.template_id}">Right</label><select class="select" id="cmp-b-${g.template_id}" data-cmp="b" data-group="${g.template_id}">${opt(c.b)}</select></div><p class="small muted" style="padding-bottom:10px">${A.slides.length} slides against ${B.slides.length} slides.</p></div>
+    <div class="cmp"><div class="cmp-row head"><div>Slide</div><div>Variant ${A.variant_index + 1}</div><div>Variant ${B.variant_index + 1}</div></div>${rows}</div></div>`;
+}
+
+/* ---------------------------------------------------- Runs: behaviour */
+function bindRuns() {
+  const f = state.form;
+  const txt = $("#nr-text");
+  const cnt = $("#nr-count");
+  const err = $("#nr-text-err");
+  const upd = () => {
+    const n = txt.value.trim().length;
+    cnt.textContent = n < 40 ? `${n} characters · ${40 - n} more to reach 40` : `${n} characters`;
+    cnt.className = "count " + (n === 0 ? "" : n < 40 ? "is-low" : "is-ok");
+  };
+  const showErr = (msg) => {
+    err.hidden = !msg;
+    err.innerHTML = msg ? ic("alert", "ic-sm") + esc(msg) : "";
+    txt.setAttribute("aria-invalid", msg ? "true" : "false");
+  };
+  upd();
+  txt.addEventListener("input", () => {
+    f.text = txt.value;
+    upd();
+    if (txt.value.trim().length >= 40) showErr("");
+  });
+  txt.addEventListener("blur", () => {
+    const n = txt.value.trim().length;
+    if (n > 0 && n < 40) showErr(`The input text has ${n} characters. Add at least ${40 - n} more so that Edos has enough to write from.`);
+  });
+  $("#nr-sample").addEventListener("click", () => {
+    txt.value = f.text = EXAMPLE_TEXT;
+    upd();
+    showErr("");
+    txt.focus();
+  });
+
+  $("#nr-style").addEventListener("change", (e) => {
+    f.styleId = Number(e.target.value);
+    const s = styleById(f.styleId);
+    if (!(s.archetypes || []).some((a) => a.key === f.archetype)) f.archetype = "";
+    $("#nr-style-prev").innerHTML = stylePreview(s);
+    $("#nr-arch").outerHTML = archSelect(s);
+    $("#nr-arch").addEventListener("change", onArch);
+    $("#nr-arch-hint").innerHTML = archHint(s, f.archetype);
+  });
+  const onArch = (e) => {
+    f.archetype = e.target.value;
+    $("#nr-arch-hint").innerHTML = archHint(styleById(f.styleId), f.archetype);
+  };
+  $("#nr-arch").addEventListener("change", onArch);
+
+  const vin = $("#nr-var");
+  const setV = (n) => {
+    n = clamp(Math.round(Number(n) || 1), 1, 10);
+    f.variants = n;
+    vin.value = n;
+    $("#nr-jobs").textContent = jobsLine(n);
+  };
+  vin.addEventListener("change", () => setV(vin.value));
+  $("#nr-dec").addEventListener("click", () => setV(f.variants - 1));
+  $("#nr-inc").addEventListener("click", () => setV(f.variants + 1));
+
+  $("#nr-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const n = txt.value.trim().length;
+    const fe = $("#nr-err");
+    if (n < 40) {
+      showErr(n === 0 ? "Paste the input text first. Edos needs at least 40 characters." : `The input text has ${n} characters. Add at least ${40 - n} more.`);
+      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The run did not start. Fix the input text above.</p>`;
+      txt.focus();
+      return;
+    }
+    const style = styleById(f.styleId);
+    if (!style) {
+      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Pick a style first.</p>`;
+      return;
+    }
+    fe.innerHTML = "";
+    const btn = $("#nr-submit");
+    btn.disabled = true;
+    try {
+      const { id } = await api("/api/runs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          input_text: txt.value,
+          template_ids: [style.id],
+          variants_per_template: f.variants,
+          archetypes: f.archetype && isTypedStyle(style) ? { [style.id]: f.archetype } : {},
+        }),
+      });
+      state.view = "cards";
+      toast(`Run ${id} started with ${f.variants} ${f.variants === 1 ? "variant" : "variants"}.`);
+      location.hash = `#/runs/${id}`;
+    } catch (error) {
+      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The run did not start. ${esc(error.message)}</p>`;
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  const results = $("#results");
+  results.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b || !state.run) return;
+    if (b.dataset.view) {
+      state.view = b.dataset.view;
+      results.innerHTML = resultsHTML(state.run);
+      return;
+    }
+    if (b.dataset.open) {
+      const [gid, vid, k] = b.dataset.open.split(":").map(Number);
+      openLightbox(gid, vid, k, b);
+      return;
+    }
+    if (b.dataset.text) {
+      state.openText[b.dataset.text] = !state.openText[b.dataset.text];
+      refreshCard(b.dataset.text, `[data-text="${b.dataset.text}"]`);
+    }
+  });
+  results.addEventListener("change", (e) => {
+    const sel = e.target.closest("select[data-cmp]");
+    if (!sel || !state.run) return;
+    const gid = Number(sel.dataset.group);
+    state.cmp[gid][sel.dataset.cmp] = Number(sel.value);
+    const g = state.run.groups.find((x) => x.template_id === gid);
+    const body = $(`.results-body[data-group="${gid}"]`);
+    body.innerHTML = compareHTML(state.run, g);
+    $(`#${sel.id}`).focus();
+  });
+}
+
+function findVariant(key) {
+  const [gid, vid] = key.split("-").map(Number);
+  const g = state.run && state.run.groups.find((x) => x.template_id === gid);
+  const i = g ? g.variants.findIndex((v) => v.id === vid) : -1;
+  return g && i >= 0 ? { g, v: g.variants[i], i } : null;
+}
+
+function refreshCard(key, focusSel) {
+  const el = document.getElementById(`vc-${key}`);
+  const found = findVariant(key);
+  if (!el || !found) return;
+  const wrap = document.createElement("div");
+  wrap.innerHTML = variantCard(found.g, found.v, found.i);
+  const nu = wrap.firstElementChild;
+  nu.style.animation = "none";
+  el.replaceWith(nu);
+  if (focusSel) {
+    const f = $(focusSel, nu);
+    if (f) f.focus();
+  }
+}
+
+/* ---------------------------------------------------- live polling */
+const signature = (v) => JSON.stringify([v.status, v.error, v.zip_url, v.slides.map((s) => [s.image_url, s.slots.length]), (v.vision_checks || []).length]);
+
+function stopPolling() {
+  clearTimeout(state.poll);
+  state.poll = null;
+}
+
+async function poll(runId) {
+  stopPolling();
+  if (currentRunId() !== runId) return;
+  let fresh;
+  try {
+    fresh = await api(`/api/runs/${runId}`);
+  } catch {
+    state.poll = setTimeout(() => poll(runId), 3000);
+    return;
+  }
+  if (currentRunId() !== runId) return;
+
+  const old = state.run;
+  state.run = fresh;
+  const head = $("#run-head-wrap");
+  if (head && !head.contains(document.activeElement)) head.innerHTML = runHead(fresh);
+
+  if (state.view === "compare") {
+    for (const g of fresh.groups) {
+      const body = $(`.results-body[data-group="${g.template_id}"]`);
+      if (body && !body.contains(document.activeElement)) body.innerHTML = compareHTML(fresh, g);
+    }
+  } else if (old) {
+    for (const g of fresh.groups) {
+      const before = old.groups.find((x) => x.template_id === g.template_id);
+      for (const v of g.variants) {
+        const prev = before && before.variants.find((x) => x.id === v.id);
+        if (!prev || signature(prev) !== signature(v)) refreshCard(`${g.template_id}-${v.id}`);
+      }
+    }
+  }
+
+  const terminal = fresh.status === "complete" || fresh.status === "failed";
+  if (terminal) {
+    if (old && old.status !== fresh.status && !state.announced.has(runId)) {
+      state.announced.add(runId);
+      const c = runCounts(fresh);
+      toast(`Run ${runId} ${fresh.status === "complete" ? "is complete" : "failed"}: ${c.passed} of ${c.total} variants passed.`);
+    }
+    await loadRuns();
+    const list = $("#recent");
+    if (list && !list.contains(document.activeElement)) list.innerHTML = recentList();
+    return;
+  }
+  state.poll = setTimeout(() => poll(runId), 1500);
+}
+
+/* ---------------------------------------------------- large view */
+let lb = null;
+function openLightbox(gid, vid, k, opener) {
+  lb = { gid, vid, k, opener };
+  renderLightbox();
+  $("#lightbox").showModal();
+  $('[data-lb="close"]', $("#lightbox")).focus();
+}
+function lbVariant() {
+  const g = state.run.groups.find((x) => x.template_id === lb.gid);
+  return { g, v: g.variants.find((x) => x.id === lb.vid) };
+}
+function renderLightbox() {
+  const d = $("#lightbox");
+  const { g, v } = lbVariant();
+  const slides = v.slides.filter((s) => s.image_url);
+  const s = slides.find((x) => x.slide_index === lb.k) || slides[0];
+  const pos = slides.indexOf(s);
+  const count = v.slide_count || v.slides.length;
+  const isFailed = failedSlides(v).has(s.slide_index);
+  const flag = flaggedSlides(v).get(s.slide_index);
+  d.innerHTML = `<div class="lb-inner">
+    <div class="lb-head"><h2 id="lb-title" class="od-fill">Run ${state.run.id} · Variant ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2><button class="btn btn-ghost btn-icon od-touch" data-lb="close" aria-label="Close large view">${ic("x")}</button></div>
+    <div class="lb-body">
+      <div class="lb-stage"><div class="frame" style="--ar:${ratioOf(g.width, g.height)}"><img class="slimg" src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(typeLabel(s.type, s.slide_index, count))}" style="--ar:${ratioOf(g.width, g.height)}"></div></div>
+      <aside class="lb-side" aria-label="Slide details">
+        <div class="od-stack" style="--od-gap:4px"><span class="eyebrow">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(typeLabel(s.type, s.slide_index, count))}</strong><span class="small muted">${esc(g.template_name)} · ${canvasOf(g.width, g.height)} · slide-${pad2(s.slide_index)}.png</span></div>
+        ${isFailed ? `<div class="alert" data-tone="err">${ic("x")}<span>${esc(v.error)}</span></div>` : ""}
+        ${flag ? `<div class="alert" data-tone="warn">${ic("alert")}<span>Vision check: ${esc((flag.issues || []).join(", ") || "flagged")}${flag.note ? `. ${esc(flag.note)}` : ""}</span></div>` : ""}
+        <div class="od-stack" style="--od-gap:12px"><span class="eyebrow">Text the model wrote</span>
+        ${s.slots
+          .map((sl) => {
+            const over = sl.text.length > sl.limit;
+            return `<div class="lb-slot"><span class="k"><span>${esc(sl.name)}</span><span class="od-nowrap" ${over ? 'style="color:var(--err)"' : ""}>${sl.text.length} / ${sl.limit}</span></span><span>${esc(sl.text)}</span>${sl.guidance && !sl.guidance.startsWith("TODO") ? `<span class="xs muted">${esc(sl.guidance)}</span>` : ""}</div>`;
+          })
+          .join("")}</div>
+        ${v.zip_url ? `<a class="btn btn-sm" href="${esc(v.zip_url)}" download>${ic("download", "ic-sm")}Download the variant (.zip)</a>` : ""}
+      </aside>
+    </div>
+    <div class="lb-foot"><button class="btn" data-lb="prev" ${pos <= 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="small muted">Use the arrow keys to move. Press Escape to close.</span><button class="btn" data-lb="next" ${pos >= slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div>
+  </div>`;
+}
+(function bindLightbox() {
+  const d = $("#lightbox");
+  const move = (dir) => {
+    const { v } = lbVariant();
+    const slides = v.slides.filter((s) => s.image_url);
+    const pos = slides.findIndex((s) => s.slide_index === lb.k);
+    const next = slides[clamp(pos + dir, 0, slides.length - 1)];
+    if (!next || next.slide_index === lb.k) return;
+    lb.k = next.slide_index;
+    renderLightbox();
+    const b = $(`[data-lb="${dir < 0 ? "prev" : "next"}"]`, d);
+    (b && !b.disabled ? b : $('[data-lb="close"]', d)).focus();
+  };
+  d.addEventListener("click", (e) => {
+    if (e.target === d) return d.close();
+    const b = e.target.closest("[data-lb]");
+    if (!b) return;
+    if (b.dataset.lb === "close") d.close();
+    else move(b.dataset.lb === "prev" ? -1 : 1);
+  });
+  d.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
+    else if (e.key === "ArrowRight") { e.preventDefault(); move(1); }
+  });
+  d.addEventListener("close", () => {
+    if (lb && lb.opener && document.contains(lb.opener)) lb.opener.focus();
+  });
+})();
+
+/* ======================================================================
+   Sections for later stages
+   ====================================================================== */
+const LATER = {
+  history: {
+    title: "Run history",
+    body: "Search past runs by their input text, and filter them by state, style and archetype. Until then, the Runs screen lists the most recent runs.",
+  },
+  styles: {
+    title: "Styles library",
+    body: "Browse styles by group, with a preview of every slide type, and start a run from a style.",
+  },
+  archetypes: {
+    title: "Archetypes",
+    body: "Build and edit the archetypes of a brand in the browser. Until then, archetypes live in the brand's <code>slots.map.json</code>. Edit that file, then run <code>npm run import-html</code> again.",
+  },
+  import: {
+    title: "Import and match",
+    body: "Upload a design, map its text to slots, and read the match report in the browser. Until then, use <code>npm run import-html</code>, <code>npm run match</code> and <code>npm run check</code>. See \"Importing a design\" in README.md.",
+  },
+};
+function viewLater(sec) {
+  const s = LATER[sec];
+  return `<div class="page soon"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">${esc(s.title)}</h1></div></div>
+    <div class="card empty">${ic("history")}<h2>This screen comes in a later stage</h2><p>${s.body}</p><a class="btn" href="#/runs">${ic("left", "ic-sm")}Back to Runs</a></div></div>`;
+}
+
+/* ======================================================================
+   Router and shell
+   ====================================================================== */
+const currentRunId = () => {
+  const m = location.hash.match(/^#\/runs\/(\d+)/);
+  return m ? Number(m[1]) : null;
+};
+
+async function loadRuns() {
+  try {
+    state.runs = await api("/api/runs");
+  } catch {
+    state.runs = [];
+  }
+}
+
+let firstRender = true;
+let lastSec = null;
+
+async function render() {
+  stopPolling();
+  const parts = (location.hash || "#/runs").replace(/^#\//, "").split("/");
+  const sec = parts[0] || "runs";
+  const main = $("#main");
+  const names = { runs: "Runs", history: "Run history", styles: "Styles library", archetypes: "Archetypes", import: "Import and match" };
+
+  if (sec === "runs") {
+    const id = parts[1] ? Number(parts[1]) : null;
+    state.run = null;
+    if (id) {
+      try {
+        state.run = await api(`/api/runs/${id}`);
+      } catch {
+        toast(`Run ${id} was not found.`);
+      }
+    }
+    if (currentRunId() !== id) return; // the route changed while loading
+    main.innerHTML = viewRuns();
+    bindRuns();
+    if (state.run && !["complete", "failed"].includes(state.run.status)) state.poll = setTimeout(() => poll(id), 1500);
+  } else if (LATER[sec]) {
+    main.innerHTML = viewLater(sec);
+  } else {
+    location.hash = "#/runs";
+    return;
+  }
+
+  $$(".nav a").forEach((a) => (a.dataset.nav === sec ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+  document.title = `${names[sec]} · Edos`;
+  closeNav();
+
+  const changed = sec !== lastSec;
+  lastSec = sec;
+  if (!firstRender && changed) {
+    const h1 = $(".pfocus");
+    if (h1) h1.focus();
+    window.scrollTo(0, 0);
+  }
+  firstRender = false;
+}
+window.addEventListener("hashchange", render);
+
+/* ---------------------------------------------------- theme and drawer */
+function syncThemeBtns() {
+  const dark = document.documentElement.getAttribute("data-theme") === "dark";
+  $$(".theme-btn").forEach((b) => {
+    b.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
+    $("use", b).setAttribute("href", dark ? "#i-sun" : "#i-moon");
+    const l = $(".theme-lbl", b);
+    if (l) l.textContent = dark ? "Light theme" : "Dark theme";
+  });
+}
+$$(".theme-btn").forEach((b) =>
+  b.addEventListener("click", () => {
+    const t = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", t);
+    try { localStorage.setItem("edos:theme", t); } catch {}
+    syncThemeBtns();
+  }),
+);
+syncThemeBtns();
+
+function openNav() {
+  $("#sidebar").classList.add("is-open");
+  $("#scrim").classList.add("is-open");
+  $("#menu-btn").setAttribute("aria-expanded", "true");
+  ($(".nav a[aria-current]") || $(".nav a")).focus();
+}
+function closeNav() {
+  const s = $("#sidebar");
+  if (!s.classList.contains("is-open")) return;
+  s.classList.remove("is-open");
+  $("#scrim").classList.remove("is-open");
+  $("#menu-btn").setAttribute("aria-expanded", "false");
+}
+$("#menu-btn").addEventListener("click", openNav);
+$("#scrim").addEventListener("click", () => { closeNav(); $("#menu-btn").focus(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && $("#sidebar").classList.contains("is-open")) { closeNav(); $("#menu-btn").focus(); }
+});
+
+/* ---------------------------------------------------- system status */
+function showHealth() {
+  const h = state.health;
+  if (!h) {
+    $("#st-source").innerHTML = '<span class="dot off"></span>Server unreachable';
+    $("#st-vision").textContent = "—";
+    $("#st-workers").textContent = "—";
+    return;
+  }
+  const source = h.contentSource === "mock" ? "Mock" : h.contentSource === "deepseek" ? "DeepSeek" : h.contentSource;
+  const dd = $("#st-source");
+  dd.innerHTML = `<span class="dot ${h.contentSource === "mock" ? "off" : ""}"></span>${esc(source)}`;
+  // Mock mode writes test text locally, so a run costs nothing.
+  dd.title = h.contentSource === "mock" ? "Free test mode: no API key is set, so runs use local test text." : "";
+  $("#st-vision").innerHTML = `<span class="dot ${h.visionCheck === "off" ? "off" : ""}"></span>${h.visionCheck === "off" ? "Off" : "On"}`;
+  $("#st-workers").textContent = String(h.jobConcurrency);
+}
+
+/* ---------------------------------------------------- start */
+(async function start() {
+  const [templates, health] = await Promise.all([
+    api("/api/templates").catch(() => []),
+    api("/api/health").catch(() => null),
+    loadRuns(),
+  ]);
+  state.templates = templates;
+  state.health = health;
+  showHealth();
+  // Start on a style that has archetypes, because that is the main use.
+  const first = templates.find((t) => (t.archetypes || []).length) || templates[0];
+  state.form.styleId = first ? first.id : null;
+  if (!location.hash) {
+    history.replaceState(null, "", state.runs[0] ? `#/runs/${state.runs[0].id}` : "#/runs");
+  }
+  render();
+})();

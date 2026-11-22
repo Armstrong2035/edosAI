@@ -1,5 +1,7 @@
 import express from "express";
-import { allowedCount, describeArchetype } from "../templates/archetype.js";
+import { allowedCount, describeArchetype, stepsOf } from "../templates/archetype.js";
+import { slotsForSlide, softLimitFor } from "../templates/inject.js";
+import type { SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import {
@@ -58,6 +60,7 @@ api.get("/templates", (_req, res) => {
         name: def.name ?? key,
         description: def.description ?? "",
         sequence: describeArchetype(def),
+        steps: stepsOf(def),
         count: allowedCount(t.slot_schema, def),
       })),
       thumbnail_url: t.thumbnail_path ? `/storage/${t.thumbnail_path}` : null,
@@ -155,10 +158,15 @@ api.get("/runs/:id", (req, res) => {
   // Grouped by template — the results grid compares variants side by side.
   const byTemplate = new Map<number, ReturnType<typeof buildVariant>[]>();
 
+  const archetypeByTemplate = new Map<number, string | null>();
   for (const variant of listVariantsForRun(run.id)) {
     const list = byTemplate.get(variant.template_id) ?? [];
-    list.push(buildVariant(variant));
+    list.push(buildVariant(variant, getTemplate(variant.template_id)));
     byTemplate.set(variant.template_id, list);
+    // Every variant of one template in a run uses the same archetype.
+    if (!archetypeByTemplate.has(variant.template_id)) {
+      archetypeByTemplate.set(variant.template_id, variant.archetype);
+    }
   }
 
   res.json({
@@ -173,17 +181,52 @@ api.get("/runs/:id", (req, res) => {
         template_id: templateId,
         template_name: template?.name ?? `Template ${templateId}`,
         template_slug: template?.slug ?? "",
+        template_group: template?.slot_schema.group ?? null,
         width: template?.width ?? 0,
         height: template?.height ?? 0,
+        // null when the model chose the types, or the style has none.
+        archetype: archetypeInfo(template, archetypeByTemplate.get(templateId) ?? null),
+        typed: !!template?.slot_schema.slide_types,
         variants,
       };
     }),
   });
 });
 
-function buildVariant(variant: ReturnType<typeof getVariant> & object) {
+/** The archetype a run used, in the shape the dashboard shows. */
+function archetypeInfo(template: TemplateRecord | null, key: string | null) {
+  const def = key ? template?.slot_schema.archetypes?.[key] : undefined;
+  if (!template || !key || !def) return null;
+  return {
+    key,
+    name: def.name ?? key,
+    sequence: describeArchetype(def),
+    steps: stepsOf(def),
+  };
+}
+
+/**
+ * The words of one slide, slot by slot, in the order of its type, with the
+ * soft limit of each slot. The dashboard shows them under "Show text".
+ */
+function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideCount: number) {
+  const index = Number(content.slide_index);
+  const type = typeof content.type === "string" ? content.type : undefined;
+  return slotsForSlide(schema, index, slideCount, type).map((name) => ({
+    name,
+    text: typeof content[name] === "string" ? (content[name] as string) : "",
+    limit: softLimitFor(schema, name, type),
+    guidance: schema.slots[name]?.guidance ?? "",
+  }));
+}
+
+function buildVariant(
+  variant: ReturnType<typeof getVariant> & object,
+  template: TemplateRecord | null,
+) {
   const slides = listSlidesForVariant(variant.id);
   const vision = listVisionChecksForVariant(variant.id);
+  const slideCount = variant.slide_count ?? slides.length;
 
   return {
     id: variant.id,
@@ -192,8 +235,11 @@ function buildVariant(variant: ReturnType<typeof getVariant> & object) {
     slide_count: variant.slide_count,
     error: variant.error,
     zip_url: variant.zip_path ? `/api/variants/${variant.id}/zip` : null,
+    archetype: variant.archetype,
     slides: slides.map((s) => ({
       slide_index: s.slide_index,
+      type: typeof s.content_json.type === "string" ? s.content_json.type : null,
+      slots: template ? slideSlots(template.slot_schema, s.content_json, slideCount) : [],
       image_url: s.image_path ? `/storage/${s.image_path}` : null,
     })),
     vision_checks: vision,

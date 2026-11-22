@@ -481,8 +481,11 @@ src/
     templateRoutes.ts      create / edit / preview / delete templates
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 public/
-  index.html + app.js      runs dashboard
+  index.html + app.js      dashboard: app shell and the Runs screen (hash routes)
+  app.css                  dashboard styles, from the design handoff
+  fonts/                   Geist for the dashboard UI, with its OFL licence
   editor.html + editor.js  template editor: upload, drag boxes, save
+  styles.css + editor.css  template editor styles (the old look, until stage 2+)
 scripts/
   verify-validation.ts     npm run verify
   preview-template.ts      npm run preview

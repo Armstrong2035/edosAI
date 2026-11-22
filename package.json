@@ -31,6 +31,8 @@
   "devDependencies": {
     "@fontsource/cinzel": "^5.3.0",
     "@fontsource/eb-garamond": "^5.3.0",
+    "@fontsource/geist-mono": "^5.3.0",
+    "@fontsource/geist-sans": "^5.3.0",
     "@types/archiver": "^6.0.3",
     "@types/better-sqlite3": "^7.6.12",
     "@types/express": "^4.17.21",
