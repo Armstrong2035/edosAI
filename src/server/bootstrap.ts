@@ -1,28 +1,38 @@
 import fs from "node:fs";
 import { listTemplates, setTemplateThumbnail } from "../db/repo.js";
-import { readTemplateHtml, syncTemplates } from "../templates/registry.js";
-import { renderThumbnail } from "../render/renderer.js";
+import { syncTemplates } from "../templates/registry.js";
+import { previewsStale, renderPreviews } from "../render/previews.js";
 import { ensureStorage, thumbnailPath, toStorageRelative } from "../storage/paths.js";
 import type { TemplateRecord } from "../types.js";
 
-/** Renders one template's picker thumbnail. Never throws. */
+/**
+ * Renders a template's previews (one per slide type or role) and uses the
+ * first one as its picker thumbnail. Never throws.
+ */
 export async function refreshThumbnail(template: TemplateRecord): Promise<void> {
   const target = thumbnailPath(template.slug);
   try {
-    await renderThumbnail(template, readTemplateHtml(template), target);
+    const [first] = await renderPreviews(template);
+    if (!first) throw new Error("the template has no slide type or role to preview");
+    fs.copyFileSync(first, target);
     setTemplateThumbnail(template.id, toStorageRelative(target));
   } catch (err) {
     console.warn(`[thumbnails] ${template.slug} failed: ${(err as Error).message}`);
   }
 }
 
-/** Seeds templates from disk and fills in any missing picker thumbnails. */
+/**
+ * Seeds templates from disk. Renders the previews and the thumbnail of each
+ * template that has none, or whose files changed since the last render.
+ */
 export async function bootstrap({ force = false } = {}): Promise<void> {
   ensureStorage();
   syncTemplates();
 
   for (const template of listTemplates()) {
-    if (!force && template.thumbnail_path && fs.existsSync(thumbnailPath(template.slug))) continue;
+    const fresh =
+      template.thumbnail_path && fs.existsSync(thumbnailPath(template.slug)) && !previewsStale(template);
+    if (!force && fresh) continue;
     await refreshThumbnail(template);
     console.log(`[thumbnails] rendered ${template.slug}`);
   }

@@ -169,6 +169,8 @@ This tells the model what to write. It never describes design.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
 - `group` is optional. It is the heading of the style in the Style dropdown, such as a brand
   or a collection. A style without a group sits under "General".
+- `description` is optional. It is one line about the look, for the Styles library. The model
+  never sees it.
 - `slide_number_pad` is optional. A value of 2 prints the counter as `01 / 08`.
 - `fonts` is optional. See "Fonts" below.
 

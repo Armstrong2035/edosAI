@@ -368,6 +368,56 @@ dialog[open] { animation: dlg var(--dur) var(--ease-out); }
   .ic-spin, .live .pulse, .skel-box::after { animation: none !important; }
 }
 
+/* ---------- History ---------- */
+.filters { display: flex; flex-wrap: wrap; gap: var(--s3); padding: var(--s4); align-items: end; }
+.filters .search { flex: 1 1 260px; position: relative; }
+.filters .search .ic { position: absolute; left: 12px; bottom: 10px; color: var(--muted); }
+.filters .search .input { padding-left: 40px; }
+.filters .field { min-width: 160px; }
+.htable { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
+.htable th { text-align: left; font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 600; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
+.htable td { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); vertical-align: middle; }
+.htable tr:last-child td { border-bottom: 0; }
+.htable tbody tr { cursor: pointer; }
+@media (hover: hover) { .htable tbody tr:hover { background: var(--surface-2); } }
+.htable .runlink { font-family: var(--font-display); font-weight: 600; color: var(--text); text-decoration: none; white-space: nowrap; }
+.htable .snip { max-width: 380px; color: var(--muted); }
+.htable .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+@media (max-width: 860px) {
+  .htable thead { display: none; }
+  .htable, .htable tbody, .htable tr, .htable td { display: block; }
+  .htable tr { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); display: grid; grid-template-columns: auto 1fr auto; gap: 4px var(--s3); align-items: center; }
+  .htable td { padding: 0; border: 0; }
+  .htable td.c-snip { grid-column: 1 / -1; }
+  .htable td.c-style, .htable td.c-arch { grid-column: 1 / -1; color: var(--muted); }
+  .htable td.c-date { grid-column: 3; grid-row: 1; text-align: right; color: var(--muted); }
+  .htable td.c-count { grid-column: 2; grid-row: 1; }
+  .htable .snip { max-width: none; }
+}
+
+/* ---------- Styles library ---------- */
+.group { display: grid; gap: var(--s4); margin-bottom: var(--s7); }
+.group-head { display: flex; align-items: baseline; gap: var(--s3); flex-wrap: wrap; padding-bottom: var(--s2); border-bottom: 1px solid var(--border); }
+.scard { display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+.scard-meta { padding: var(--s5); display: grid; gap: var(--s3); align-content: start; border-right: 1px solid var(--border); }
+.scard-meta dl { margin: 0; display: grid; gap: var(--s1); font-size: var(--fs-sm); }
+.scard-meta dl div { display: flex; gap: var(--s2); }
+.scard-meta dt { color: var(--muted); min-width: 84px; }
+.scard-meta dd { margin: 0; font-weight: 500; }
+.scard-types { padding: var(--s5) 0; display: grid; gap: var(--s3); align-content: start; min-width: 0; }
+.scard-types .pad { padding: 0 var(--s5); }
+.typecard { width: 132px; display: grid; gap: 6px; }
+.typecard.sq-t { width: 152px; }
+.typecard .sl { box-shadow: 0 0 0 1px var(--border); }
+.typecard .nm { font-weight: 600; font-size: var(--fs-sm); }
+.typecard .sub { font-size: var(--fs-xs); color: var(--muted); }
+@media (max-width: 860px) { .scard { grid-template-columns: 1fr; } .scard-meta { border-right: 0; border-bottom: 1px solid var(--border); } }
+
+
+/* Styles library: a real preview image in a type card. */
+.typecard .slimg { box-shadow: 0 0 0 1px var(--border); }
+.group-head h2 { font-size: var(--fs-xl); }
+
 /* ---------- Edos additions ---------- */
 /* A rendered slide (a real PNG). --ar is the canvas ratio of the style. */
 .slimg { display: block; width: 100%; height: auto; aspect-ratio: var(--ar, 4 / 5); object-fit: cover;
@@ -391,3 +441,5 @@ dialog[open] { animation: dlg var(--dur) var(--ease-out); }
 .soon code { white-space: nowrap; }
 .nav a { gap: 10px; }
 .nav a .tag { flex: none; padding: 0 5px; font-size: 11px; line-height: 20px; }
+.typecard { align-content: start; }
+.filters .field { flex: 1 1 160px; }

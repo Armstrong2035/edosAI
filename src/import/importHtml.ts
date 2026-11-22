@@ -40,6 +40,8 @@ export interface ImportMap {
   name: string;
   /** The Style dropdown heading, such as a brand. */
   group?: string;
+  /** One line about the look, for the Styles library. */
+  description?: string;
   min_slides: number;
   max_slides: number;
   slide_number_pad?: number;
@@ -429,6 +431,7 @@ export async function importHtml(options: {
     template_id: map.template_id ?? slug,
     name: map.name,
     ...(map.group ? { group: map.group } : {}),
+    ...(map.description ? { description: map.description } : {}),
     width: canvas.width,
     height: canvas.height,
     min_slides: map.min_slides,

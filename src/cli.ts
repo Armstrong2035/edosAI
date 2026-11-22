@@ -27,7 +27,7 @@ Options
   --variants <n>      Variants per template. Default: 2.
   --archetype <name>  Use this archetype in each selected template that has it.
                       The other templates let the model choose the slide types.
-  --thumbnails-only   Re-render template thumbnails and exit.
+  --thumbnails-only   Re-render template thumbnails and previews, then exit.
   --list              List available templates and exit.
 `;
 

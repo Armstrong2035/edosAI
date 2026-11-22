@@ -233,7 +233,7 @@ function viewRuns() {
           </form>
         </section>
         <section class="card pane" aria-labelledby="rr-h" style="gap:12px">
-          <div class="pane-head"><h2 id="rr-h" style="font-size:20px">Recent runs</h2></div>
+          <div class="pane-head"><h2 id="rr-h" style="font-size:20px">Recent runs</h2><a class="linkbtn" href="#/history">All runs</a></div>
           <ul class="recent" id="recent">${recentList()}</ul>
         </section>
       </div>
@@ -708,17 +708,163 @@ function renderLightbox() {
 })();
 
 /* ======================================================================
+   Screen: Run history
+   ====================================================================== */
+const histDefaults = () => ({ q: "", status: "", template: "", archetype: "" });
+state.hist = histDefaults();
+let histTotal = 0;
+let histTimer = null;
+
+/** Archetype filter values: a key, "auto" (the model chose) or "roles" (older style). */
+function archetypeFilterOptions(sel) {
+  const seen = new Map();
+  for (const t of state.templates) for (const a of t.archetypes || []) if (!seen.has(a.key)) seen.set(a.key, a.name);
+  const opts = [["", "All archetypes"], ["auto", "Let the model choose"], ["roles", "Fixed roles"], ...seen.entries()];
+  return opts.map(([v, l]) => `<option value="${esc(v)}" ${sel === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+}
+
+function viewHistory() {
+  const h = state.hist;
+  const states = [["", "All states"], ["complete", "Complete"], ["failed", "Failed"], ["running", "Running"], ["pending", "Pending"]];
+  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Run history</h1><p>Find a past run by its input text, state, style or archetype, and open it again.</p></div><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New run</a></div>
+    <div class="card">
+      <div class="filters" role="search">
+        <div class="field search"><label class="label" for="h-q">Search input text</label>${ic("search")}<input class="input" id="h-q" type="search" value="${esc(h.q)}" placeholder="Words from the input text"></div>
+        <div class="field"><label class="label" for="h-st">State</label><select class="select" id="h-st">${states.map(([v, l]) => `<option value="${v}" ${h.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        <div class="field"><label class="label" for="h-style">Style</label><select class="select" id="h-style"><option value="">All styles</option>${styleOptions(Number(h.template) || null)}</select></div>
+        <div class="field"><label class="label" for="h-arch">Archetype</label><select class="select" id="h-arch">${archetypeFilterOptions(h.archetype)}</select></div>
+      </div>
+      <p class="small muted" style="padding:0 16px 12px" id="h-count" aria-live="polite">Loading runs…</p>
+      <div id="h-body"></div>
+    </div></div>`;
+}
+
+async function historyRows() {
+  const h = state.hist;
+  const params = new URLSearchParams({ limit: "1000" });
+  if (h.q.trim()) params.set("q", h.q.trim());
+  if (h.status) params.set("status", h.status);
+  if (h.template) params.set("template", h.template);
+  if (h.archetype) params.set("archetype", h.archetype);
+  let list;
+  try {
+    list = await api(`/api/runs?${params}`);
+  } catch (error) {
+    $("#h-count").textContent = "";
+    $("#h-body").innerHTML = `<div class="empty">${ic("alert")}<h2>The runs did not load</h2><p>${esc(error.message)}</p></div>`;
+    return;
+  }
+  if (!$("#h-body")) return; // the screen changed while loading
+  $("#h-count").textContent = `${list.length} of ${histTotal} ${histTotal === 1 ? "run" : "runs"}`;
+  if (!list.length) {
+    $("#h-body").innerHTML = histTotal
+      ? `<div class="empty">${ic("search")}<h2>No runs match these filters</h2><p>Change the search text or the filters.</p><button class="btn" id="h-clear">Clear filters</button></div>`
+      : `<div class="empty">${ic("runs")}<h2>No runs yet</h2><p>Start a run on the Runs screen. It appears here when it starts.</p><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New run</a></div>`;
+    return;
+  }
+  $("#h-body").innerHTML = `<table class="htable"><caption class="sr-only">Past runs, newest first</caption>
+    <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Passed</th><th scope="col">Input text</th><th scope="col">Style</th><th scope="col">Archetype</th><th scope="col">Started</th></tr></thead><tbody>
+    ${list
+      .map(
+        (r) => `<tr data-run="${r.id}"><td><a class="runlink" href="#/runs/${r.id}">Run ${r.id}</a></td><td>${badge(RSTATE, r.status)}</td><td class="num c-count">${r.counts.passed} / ${r.counts.total}</td><td class="c-snip"><span class="snip od-truncate">${esc(r.excerpt)}</span></td><td class="c-style">${esc(r.styles.map((s) => s.name).join(", "))}</td><td class="c-arch">${esc([...new Set(r.styles.map((s) => s.archetype_name))].join(", "))}</td><td class="c-date num">${esc(when(r.created_at))}</td></tr>`,
+      )
+      .join("")}</tbody></table>`;
+}
+
+async function bindHistory() {
+  const h = state.hist;
+  try {
+    histTotal = (await api("/api/runs?limit=1000")).length;
+  } catch {
+    histTotal = 0;
+  }
+  historyRows();
+  $("#h-q").addEventListener("input", (e) => {
+    h.q = e.target.value;
+    clearTimeout(histTimer);
+    histTimer = setTimeout(historyRows, 250);
+  });
+  [["h-st", "status"], ["h-style", "template"], ["h-arch", "archetype"]].forEach(([id, k]) =>
+    $(`#${id}`).addEventListener("change", (e) => {
+      h[k] = e.target.value;
+      historyRows();
+    }),
+  );
+  $("#h-body").addEventListener("click", (e) => {
+    if (e.target.closest("#h-clear")) {
+      state.hist = histDefaults();
+      render();
+      return;
+    }
+    const tr = e.target.closest("tr[data-run]");
+    if (tr && !e.target.closest("a")) location.hash = `#/runs/${tr.dataset.run}`;
+  });
+}
+
+/* ======================================================================
+   Screen: Styles library
+   ====================================================================== */
+function viewStyles() {
+  const groups = new Map();
+  for (const t of state.templates) {
+    if (!groups.has(groupOf(t))) groups.set(groupOf(t), []);
+    groups.get(groupOf(t)).push(t);
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => (a === "General") - (b === "General"));
+  const body = ordered.length
+    ? ordered
+        .map(([g, list], gi) => {
+          const archetypes = new Set(list.flatMap((t) => (t.archetypes || []).map((a) => a.key)));
+          return `<section class="group" aria-labelledby="g-${gi}"><div class="group-head"><h2 id="g-${gi}">${esc(g)}</h2><span class="muted small">${list.length} ${list.length === 1 ? "style" : "styles"}${archetypes.size ? ` · ${archetypes.size} ${archetypes.size === 1 ? "archetype" : "archetypes"}` : ""}</span></div>${list.map(styleCard).join("")}</section>`;
+        })
+        .join("")
+    : `<div class="card empty">${ic("styles")}<h2>No styles yet</h2><p>Add a style to the templates folder, or import a design with <code>npm run import-html</code>.</p></div>`;
+  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Styles library</h1><p>Each style gives a look to a set of slide types. A brand defines its slide types once, and several styles can share them.</p></div><a class="btn" href="#/import">${ic("import", "ic-sm")}Import a design</a></div>${body}</div>`;
+}
+
+function styleCard(s) {
+  const typed = isTypedStyle(s);
+  const ar = ratioOf(s.width, s.height);
+  const previews = s.previews || [];
+  return `<article class="card scard" aria-labelledby="sc-${s.id}">
+    <div class="scard-meta"><h3 id="sc-${s.id}">${esc(s.name)}</h3>${s.description ? `<p class="small muted">${esc(s.description)}</p>` : ""}
+      <dl>
+        <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(s.width, s.height)}</dd></div>
+        <div><dt>Slides</dt><dd>${s.min_slides}–${s.max_slides}</dd></div>
+        <div><dt>Kind</dt><dd>${s.kind === "image" ? "Image style" : "HTML style"}</dd></div>
+        <div><dt>Structure</dt><dd>${typed ? `${s.slide_types.length} slide types` : "Fixed roles"}</dd></div>
+        ${typed ? `<div><dt>Archetypes</dt><dd>${(s.archetypes || []).length || "None"}</dd></div>` : ""}
+      </dl>
+      <div class="od-cluster"><button class="btn btn-sm btn-primary" data-use="${s.id}">Use in a new run</button>${s.kind === "image" ? `<a class="btn btn-sm" href="/editor.html">Edit layout</a>` : ""}</div></div>
+    <div class="scard-types"><p class="pad eyebrow">${typed ? "Slide types" : "Roles"}</p>
+      <div class="od-rail strip" style="--od-rail-pad:24px" role="list" aria-label="${esc(s.name)} ${typed ? "slide types" : "roles"}">${previews
+        .map(
+          (p) => `<div class="typecard" role="listitem">${
+            p.image_url
+              ? `<img class="slimg" src="${esc(p.image_url)}" alt="${esc(s.name)}, ${esc(p.label)}" loading="lazy" style="--ar:${ar}">`
+              : `<div class="slimg skel-box" style="--ar:${ar}" aria-label="Preview not rendered yet"></div>`
+          }<span class="nm">${esc(p.label)}</span><span class="sub">${esc(p.slots.join(" · "))}</span></div>`,
+        )
+        .join("")}</div></div>
+  </article>`;
+}
+
+function bindStyles() {
+  $("#main .page").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-use]");
+    if (!b) return;
+    const s = styleById(b.dataset.use);
+    state.form.styleId = s.id;
+    if (!(s.archetypes || []).some((a) => a.key === state.form.archetype)) state.form.archetype = "";
+    location.hash = "#/runs";
+    toast(`${s.name} is selected for the new run.`);
+  });
+}
+
+/* ======================================================================
    Sections for later stages
    ====================================================================== */
 const LATER = {
-  history: {
-    title: "Run history",
-    body: "Search past runs by their input text, and filter them by state, style and archetype. Until then, the Runs screen lists the most recent runs.",
-  },
-  styles: {
-    title: "Styles library",
-    body: "Browse styles by group, with a preview of every slide type, and start a run from a style.",
-  },
   archetypes: {
     title: "Archetypes",
     body: "Build and edit the archetypes of a brand in the browser. Until then, archetypes live in the brand's <code>slots.map.json</code>. Edit that file, then run <code>npm run import-html</code> again.",
@@ -774,6 +920,12 @@ async function render() {
     main.innerHTML = viewRuns();
     bindRuns();
     if (state.run && !["complete", "failed"].includes(state.run.status)) state.poll = setTimeout(() => poll(id), 1500);
+  } else if (sec === "history") {
+    main.innerHTML = viewHistory();
+    bindHistory();
+  } else if (sec === "styles") {
+    main.innerHTML = viewStyles();
+    bindStyles();
   } else if (LATER[sec]) {
     main.innerHTML = viewLater(sec);
   } else {

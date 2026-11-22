@@ -54,7 +54,7 @@ npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
-npm run thumbs                      # re-render template thumbnails
+npm run thumbs                      # re-render template thumbnails and Styles library previews
 ```
 
 ---
@@ -471,7 +471,8 @@ src/
   config.ts                merges the defaults with the environment
   llm/                     prompts, DeepSeek client, schema validation, mock generator
   templates/               registry (disk → DB) and slot injection
-  render/                  browser pool, auto-fit source, slide renderer, font guard
+  render/                  browser pool, auto-fit source, slide renderer, font guard,
+                           previews (one image per slide type for the Styles library)
   import/                  npm run import-html: strip, measure, wrap, write
   match/                   npm run match: SSIM, heat map, side-by-side
   pipeline/                queue, per-variant job, run orchestration
@@ -481,7 +482,7 @@ src/
     templateRoutes.ts      create / edit / preview / delete templates
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 public/
-  index.html + app.js      dashboard: app shell and the Runs screen (hash routes)
+  index.html + app.js      dashboard: Runs, Run history and Styles library (hash routes)
   app.css                  dashboard styles, from the design handoff
   fonts/                   Geist for the dashboard UI, with its OFL licence
   editor.html + editor.js  template editor: upload, drag boxes, save

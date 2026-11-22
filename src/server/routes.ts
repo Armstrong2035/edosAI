@@ -1,4 +1,6 @@
 import express from "express";
+import path from "node:path";
+import { previewFile, previewKeys } from "../render/previews.js";
 import { allowedCount, describeArchetype, stepsOf } from "../templates/archetype.js";
 import { slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { SlotSchema, TemplateRecord } from "../types.js";
@@ -36,6 +38,7 @@ api.get("/templates", (_req, res) => {
       slug: t.slug,
       name: t.name,
       group: t.slot_schema.group ?? null,
+      description: t.slot_schema.description ?? "",
       kind: t.slot_schema.kind ?? "html",
       width: t.width,
       height: t.height,
@@ -63,28 +66,84 @@ api.get("/templates", (_req, res) => {
         steps: stepsOf(def),
         count: allowedCount(t.slot_schema, def),
       })),
-      thumbnail_url: t.thumbnail_path ? `/storage/${t.thumbnail_path}` : null,
+      thumbnail_url: t.thumbnail_path ? versioned(`/storage/${t.thumbnail_path}`, toAbsolute(t.thumbnail_path)) : null,
+      // One image per slide type, or per role in an older style.
+      previews: previewKeys(t).map((k) => {
+        const file = previewFile(t.slug, k.key);
+        return {
+          key: k.key,
+          label: k.label,
+          slots: k.slots,
+          image_url: fs.existsSync(file)
+            ? versioned(`/storage/thumbnails/${t.slug}/${encodeURIComponent(path.basename(file))}`, file)
+            : null,
+        };
+      }),
     })),
   );
 });
 
-api.get("/runs", (_req, res) => {
-  res.json(
-    listRuns().map((run) => {
-      const variants = listVariantsForRun(run.id);
+/**
+ * Past runs, newest first, with the style and archetype of each.
+ *
+ * Filters, all optional: q (words in the input text), status, template (a
+ * template id) and archetype (a key, "auto" for "Let the model choose", or
+ * "roles" for an older style). limit defaults to 25, and the Run history
+ * screen asks for more.
+ */
+api.get("/runs", (req, res) => {
+  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+  const q = str(req.query.q).toLowerCase();
+  const status = str(req.query.status);
+  const templateId = Number(str(req.query.template)) || null;
+  const archetype = str(req.query.archetype);
+  const limit = Math.min(1000, Math.max(1, Number(str(req.query.limit)) || 25));
+  const filtered = Boolean(q || status || templateId || archetype);
+
+  const rows = listRuns(filtered ? 1000 : limit).map((run) => {
+    const variants = listVariantsForRun(run.id);
+    const styles = [...new Set(variants.map((v) => v.template_id))].map((id) => {
+      const t = getTemplate(id);
+      const key = variants.find((v) => v.template_id === id)?.archetype ?? null;
+      const typed = !!t?.slot_schema.slide_types;
       return {
-        id: run.id,
-        created_at: run.created_at,
-        status: run.status,
-        excerpt: run.input_text.slice(0, 140),
-        variants_per_template: run.variants_per_template,
-        counts: {
-          total: variants.length,
-          passed: variants.filter((v) => v.status === "passed").length,
-          failed: variants.filter((v) => v.status === "failed_validation").length,
-        },
+        id,
+        name: t?.name ?? `Template ${id}`,
+        group: t?.slot_schema.group ?? null,
+        // "roles" and "auto" let the filter find runs with no picked archetype.
+        archetype: typed ? (key ?? "auto") : "roles",
+        archetype_name: !typed
+          ? "Fixed roles"
+          : key
+            ? (t?.slot_schema.archetypes?.[key]?.name ?? key)
+            : "Let the model choose",
       };
-    }),
+    });
+    return { run, variants, styles };
+  });
+
+  const matches = rows.filter(({ run, styles }) => {
+    if (q && !run.input_text.toLowerCase().includes(q)) return false;
+    if (status && run.status !== status) return false;
+    if (templateId && !styles.some((s) => s.id === templateId)) return false;
+    if (archetype && !styles.some((s) => s.archetype === archetype)) return false;
+    return true;
+  });
+
+  res.json(
+    matches.slice(0, limit).map(({ run, variants, styles }) => ({
+      id: run.id,
+      created_at: run.created_at,
+      status: run.status,
+      excerpt: run.input_text.slice(0, 140),
+      variants_per_template: run.variants_per_template,
+      styles,
+      counts: {
+        total: variants.length,
+        passed: variants.filter((v) => v.status === "passed").length,
+        failed: variants.filter((v) => v.status === "failed_validation").length,
+      },
+    })),
   );
 });
 
@@ -192,6 +251,18 @@ api.get("/runs/:id", (req, res) => {
     }),
   });
 });
+
+/**
+ * Adds the file's change time to a storage URL. Storage files are cached for
+ * an hour, so without it a browser shows an old preview after a re-render.
+ */
+function versioned(url: string, file: string): string {
+  try {
+    return `${url}?v=${Math.round(fs.statSync(file).mtimeMs)}`;
+  } catch {
+    return url;
+  }
+}
 
 /** The archetype a run used, in the shape the dashboard shows. */
 function archetypeInfo(template: TemplateRecord | null, key: string | null) {

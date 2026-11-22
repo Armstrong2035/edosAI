@@ -53,6 +53,9 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   if (s.group !== undefined && (typeof s.group !== "string" || s.group.trim() === "")) {
     fail("group must be a non-empty string");
   }
+  if (s.description !== undefined && typeof s.description !== "string") {
+    fail("description must be a string");
+  }
   if (typeof s.width !== "number" || typeof s.height !== "number") {
     fail("width and height must be numbers");
   }

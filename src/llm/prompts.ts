@@ -134,7 +134,7 @@ export function buildUserPrompt(
 
   // The archetypes are a choice for the person who starts the run, not for
   // the model. Only the chosen one reaches the prompt, in its own block.
-  const { archetypes: _all, ...shown } = schema;
+  const { archetypes: _all, description: _look, ...shown } = schema;
 
   const base = `INPUT TEXT:
 ${inputText}

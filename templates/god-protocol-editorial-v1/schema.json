@@ -2,6 +2,7 @@
   "template_id": "god-protocol-editorial-v1",
   "name": "Editorial",
   "group": "The God Protocol",
+  "description": "Navy and cream, Cinzel capitals over EB Garamond, an arch frame for scripture.",
   "width": 1080,
   "height": 1350,
   "min_slides": 3,

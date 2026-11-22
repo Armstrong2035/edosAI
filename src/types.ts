@@ -139,6 +139,8 @@ export interface SlotSchema {
    * or a collection. Styles without one sit under "General".
    */
   group?: string;
+  /** One line about the look, for the Styles library. Never read by the model. */
+  description?: string;
   /** Inferred from the files present when it is absent. */
   kind?: TemplateKind;
   /** Image templates only. A file in the template directory. */
