@@ -331,7 +331,10 @@ api.post("/transcripts", async (req, res) => {
     return;
   }
   try {
-    const ideas = await findIdeas(parsed.segments, max, listArchetypes());
+    // The model suggests only archetypes that the style of the runs can use.
+    const style = settings.templateId ? getTemplate(settings.templateId) : null;
+    const usable = listArchetypes().filter((a) => !style || !fitProblem(style.slot_schema, style.name, a));
+    const ideas = await findIdeas(parsed.segments, max, usable);
     const first = parsed.segments[0]!.text;
     const id = createTranscript({
       text,
