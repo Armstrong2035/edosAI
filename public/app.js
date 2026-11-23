@@ -53,9 +53,11 @@ const state = {
   health: null,
   runs: [],
   run: null, // the open run, from /api/runs/:id
-  form: { text: "", styleId: null, archetype: "", variants: 2, multi: false, maxIdeas: 5 },
-  // Ideas from a long text: { sourceId, list: [{ title, summary, text, archetype, suggested, on }], busy }.
-  ideas: null,
+  // multi: the transcript mode, which splits the text into ideas first.
+  form: { text: "", styleId: null, archetype: "", variants: 2, multi: true, maxIdeas: 5 },
+  splitting: false,
+  txList: [],
+  tx: { id: null, data: null, pending: {}, poll: null }, // the open transcript
   view: "cards",
   cmp: {},
   openText: {},
@@ -204,30 +206,28 @@ function viewRuns() {
   const run = state.run;
   const multi = f.multi;
   return `<div class="page">
-    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste one block of text, pick a style and a narrative archetype, and compare the variants that come back. A long text, such as a transcript, can give several carousels.</p></div></div>
+    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste a transcript. Edos splits it into ideas, and you refine and approve each idea before its carousels are made. A short single text can go straight to a run.</p></div></div>
     <div class="dash ${run ? "has-run" : ""}">
       <div class="od-stack" style="--od-gap:16px">
         <section class="card pane" aria-labelledby="nr-h">
-          <div class="pane-head"><h2 id="nr-h" style="font-size:20px">New run</h2><button type="button" class="linkbtn" id="nr-sample">Use example text</button></div>
+          <div class="pane-head"><h2 id="nr-h" style="font-size:20px">${multi ? "New transcript" : "New run"}</h2>${multi ? "" : `<button type="button" class="linkbtn" id="nr-sample">Use example text</button>`}</div>
+          <div class="seg nr-mode" role="group" aria-label="Input type"><button type="button" data-mode="multi" aria-pressed="${multi}">${ic("text", "ic-sm")}Transcript</button><button type="button" data-mode="single" aria-pressed="${!multi}">${ic("play", "ic-sm")}Single text</button></div>
           <form class="nr-form" id="nr-form" novalidate>
             <div class="field">
-              <div class="label-row"><label class="label" for="nr-text">Input text</label><span class="count" id="nr-count" aria-live="polite"></span></div>
-              <textarea class="textarea" id="nr-text" rows="${multi ? 12 : 7}" placeholder="${multi ? "Paste a full transcript, a long article or a set of notes" : "Paste notes, a transcript extract or an article"}" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
+              <div class="label-row"><label class="label" for="nr-text">${multi ? "Transcript" : "Input text"}</label><span class="count" id="nr-count" aria-live="polite"></span></div>
+              <textarea class="textarea" id="nr-text" rows="${multi ? 12 : 7}" placeholder="${multi ? "Paste a transcript. Timestamps such as [12:30] or SRT and VTT files work." : "Paste notes, a transcript extract or an article"}" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
               <p class="err" id="nr-text-err" hidden></p>
-              <p class="hint" id="nr-text-hint">${multi ? "Edos finds the separate ideas in the text. Each idea you keep starts its own run." : "Edos sets the slide count from how much the text supports."}</p>
+              <p class="hint" id="nr-text-hint">${multi ? "Edos splits the transcript into ideas and keeps the timestamps. Nothing is generated until you approve an idea." : "Edos sets the slide count from how much the text supports."}</p>
             </div>
             <div class="field">
-              <label class="check"><input type="checkbox" id="nr-multi" ${multi ? "checked" : ""}><span><strong>Several ideas</strong> · The text is long and holds more than one idea, such as a transcript.</span></label>
-            </div>
-            <div class="field">
-              <label class="label" for="nr-style">Style</label>
+              <label class="label" for="nr-style">${multi ? "Style for the runs" : "Style"}</label>
               <select class="select" id="nr-style">${state.templates.length ? styleOptions(f.styleId) : "<option>No styles found</option>"}</select>
               <div id="nr-style-prev">${stylePreview(style)}</div>
             </div>
             ${multi ? `<div class="field">
               <label class="label" for="nr-max">Most ideas</label>
               <input class="input" id="nr-max" type="number" inputmode="numeric" min="1" max="10" value="${f.maxIdeas}" aria-describedby="nr-max-hint">
-              <p class="hint" id="nr-max-hint">Edos finds fewer when the text holds fewer strong ideas. You pick an archetype for each idea after.</p>
+              <p class="hint" id="nr-max-hint">Edos finds fewer when the transcript holds fewer strong ideas. You pick an archetype for each idea when you review it.</p>
             </div>` : `<div class="field">
               <label class="label" for="nr-arch">Narrative archetype</label>
               ${archSelect(style)}
@@ -236,10 +236,10 @@ function viewRuns() {
             <div class="field">
               <label class="label" for="nr-var">${multi ? "Variants for each idea" : "Variants"}</label>
               <div class="stepper"><button type="button" class="btn" id="nr-dec" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="nr-var" type="number" inputmode="numeric" min="1" max="10" value="${f.variants}" aria-describedby="nr-jobs"><button type="button" class="btn" id="nr-inc" aria-label="More variants">${ic("plus")}</button></div>
-              <p class="hint" id="nr-jobs">${jobsLine(f.variants)}</p>
+              <p class="hint" id="nr-jobs">${multi ? "You can change the style and the variants on the transcript page." : jobsLine(f.variants)}</p>
             </div>
             <div class="field">
-              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${multi ? `${ic("search")}Find ideas` : `${ic("play")}Generate`}</button>
+              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${multi ? `${ic("text")}Split the transcript` : `${ic("play")}Generate`}</button>
               <div class="form-err" id="nr-err" role="alert"></div>
             </div>
           </form>
@@ -249,7 +249,7 @@ function viewRuns() {
           <ul class="recent" id="recent">${recentList()}</ul>
         </section>
       </div>
-      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : state.ideas ? ideasHTML() : emptyResults()}</section>
+      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : state.splitting ? splittingHTML() : emptyResults()}</section>
     </div></div>`;
 }
 
@@ -301,7 +301,7 @@ function runHead(run) {
   return `<header class="card run-head">
     <div class="od-row run-title"><h2 style="font-size:28px">Run ${run.id}</h2>${badge(RSTATE, run.status)}</div>
     ${run.title ? `<p class="run-idea">${esc(run.title)}</p>` : ""}
-    ${run.source && run.source.runs.length > 1 ? sourceNav(run) : ""}
+    ${run.source ? sourceNav(run) : ""}
     <p class="run-counts"><strong>${c.passed}</strong> passed · <strong>${c.failed}</strong> failed · <strong>${c.prog}</strong> in progress <span class="muted">of ${c.total} ${c.total === 1 ? "variant" : "variants"}</span></p>
     ${live ? `<p class="live"><span class="pulse" aria-hidden="true"></span>Live. The run updates every 1.5 seconds.</p>` : ""}
     ${run.status === "failed" ? `<div class="alert" data-tone="err">${ic("x")}<span>No variant passed. Shorten the input text, or try a style with larger text boxes, then run again.</span></div>` : ""}
@@ -316,13 +316,16 @@ function runHead(run) {
   </header>`;
 }
 
-/** Links to the other runs that came from the same long text. */
+/** Links to the transcript and to the other runs from it. */
 function sourceNav(run) {
   const list = run.source.runs;
-  const k = list.findIndex((r) => r.id === run.id);
-  return `<nav class="idea-nav" aria-label="Runs from the same text"><span class="muted small">Idea ${k + 1} of ${list.length} from one text</span><ol>${list
+  const i = run.idea;
+  const from = run.source.transcript
+    ? `Idea ${i ? i.position : ""} from <a href="#/transcripts/${run.source.id}">the transcript</a>${i && i.time_text ? ` · <span class="mono">${esc(i.time_text)}</span>` : ""}`
+    : "From one long text";
+  return `<nav class="idea-nav" aria-label="Runs from the same transcript"><span class="muted small">${from}</span>${list.length > 1 ? `<ol>${list
     .map((r, i) => `<li><a href="#/runs/${r.id}" ${r.id === run.id ? 'aria-current="true"' : ""} title="${esc(r.title || "")}">${i + 1}. ${esc(r.title || `Run ${r.id}`)}</a></li>`)
-    .join("")}</ol></nav>`;
+    .join("")}</ol>` : ""}</nav>`;
 }
 
 function groupHTML(run, g) {
@@ -449,102 +452,40 @@ function compareHTML(run, g) {
 }
 
 /* ---------------------------------------------------- Runs: behaviour */
-/* ---------------------------------------------------- ideas from a long text */
-function ideasHTML() {
-  const I = state.ideas;
-  if (I.busy) {
-    return `<div class="card empty" aria-busy="true">${ic("spin", "ic-spin")}<h2>Edos reads the text</h2><p>The model looks for the separate ideas. A long transcript can take a minute.</p></div>`;
-  }
-  const on = I.list.filter((i) => i.on).length;
-  return `<header class="card run-head">
-      <div class="od-row run-title"><h2 style="font-size:28px">Ideas</h2><span class="muted small" id="ideas-count">${I.list.length} found · ${on} selected</span></div>
-      <p class="small muted">Clear the ideas that you do not want. You can change the title, the archetype and the text of each idea. Each selected idea starts its own run with the style and the variants on the left.</p>
-      <div class="od-row ideas-actions"><button type="button" class="btn btn-primary" data-idea-go ${on ? "" : "disabled"}>${ic("play")}<span id="ideas-go-label">${goLabel(on)}</span></button><button type="button" class="btn" data-idea-discard>Discard ideas</button></div>
-      <div class="form-err" id="ideas-err" role="alert"></div>
-    </header>
-    <ol class="ideas">${I.list.map(ideaCard).join("")}</ol>`;
+function splittingHTML() {
+  return `<div class="card empty" aria-busy="true">${ic("spin", "ic-spin")}<h2>Edos splits the transcript</h2><p>The model looks for the separate ideas. A long transcript can take a minute. The split opens when it is ready.</p></div>`;
 }
 
-const goLabel = (n) => `Start ${n} ${n === 1 ? "run" : "runs"}`;
-
-function ideaCard(i, k) {
-  const style = styleById(state.form.styleId);
-  const sug = i.suggested ? archByKey(i.suggested) : null;
-  const note = !sug
-    ? ""
-    : fitFor(sug, style)?.ok
-      ? `<p class="hint">The model suggests ${esc(sug.name)}.</p>`
-      : `<p class="hint">The model suggests ${esc(sug.name)}, which this style cannot use.</p>`;
-  return `<li class="card idea ${i.on ? "" : "is-off"}" data-idea="${k}">
-    <label class="check"><input type="checkbox" data-idea-on="${k}" ${i.on ? "checked" : ""}><span><strong>Idea ${k + 1}</strong>${i.summary ? ` · ${esc(i.summary)}` : ""}</span></label>
-    <div class="field"><label class="label" for="idea-t-${k}">Title</label><input class="input" id="idea-t-${k}" data-idea-title="${k}" maxlength="120" value="${esc(i.title)}"></div>
-    <div class="field"><label class="label" for="idea-a-${k}">Narrative archetype</label><select class="select" id="idea-a-${k}" data-idea-arch="${k}" ${style ? "" : "disabled"}>${style ? archOptions(style, i.archetype) : "<option>Pick a style first</option>"}</select>${note}</div>
-    <details class="disc"><summary>Text for this idea · <span data-idea-len="${k}">${i.text.trim().length}</span> characters</summary><textarea class="textarea" id="idea-x-${k}" data-idea-text="${k}" rows="7" aria-label="Text for idea ${k + 1}">${esc(i.text)}</textarea></details>
-  </li>`;
-}
-
-/** Keeps only the archetypes that the selected style can use. */
-function fitIdeasToStyle() {
-  const style = styleById(state.form.styleId);
-  for (const i of state.ideas.list) if (i.archetype && !fitFor(archByKey(i.archetype), style)?.ok) i.archetype = "";
-}
-
-function updateIdeaCount() {
-  const on = state.ideas.list.filter((i) => i.on).length;
-  $("#ideas-count").textContent = `${state.ideas.list.length} found · ${on} selected`;
-  $("#ideas-go-label").textContent = goLabel(on);
-  $("[data-idea-go]").disabled = !on;
-}
-
-async function startIdeaRuns(btn) {
-  const I = state.ideas;
-  const style = styleById(state.form.styleId);
-  const fe = $("#ideas-err");
-  const chosen = I.list.map((i, k) => ({ ...i, k })).filter((i) => i.on);
-  if (!style) {
-    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Pick a style first.</p>`;
-    return;
-  }
-  const short = chosen.find((i) => i.text.trim().length < 40);
-  if (short) {
-    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The text of idea ${short.k + 1} has fewer than 40 characters. Add text or clear the idea.</p>`;
-    return;
-  }
-  fe.innerHTML = "";
+/** Sends the transcript to the server, which splits it, then opens the split. */
+async function splitTranscript(text, style, btn, fe) {
   btn.disabled = true;
-  const ids = [];
-  try {
-    for (const i of chosen) {
-      const { id } = await api("/api/runs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          input_text: i.text,
-          title: i.title,
-          source_id: I.sourceId,
-          template_ids: [style.id],
-          variants_per_template: state.form.variants,
-          archetype: i.archetype || null,
-        }),
-      });
-      ids.push(id);
-    }
-  } catch (error) {
-    const started = ids.length ? ` Runs ${ids.join(", ")} started before the error.` : "";
-    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Not all runs started. ${esc(error.message)}${esc(started)}</p>`;
-    btn.disabled = false;
-    if (!ids.length) return;
-    // Keep the ideas that did not start, so that the person can try again.
-    I.list = I.list.filter((_, k) => !chosen.slice(0, ids.length).some((c) => c.k === k));
-    await loadRuns();
-    $("#recent").innerHTML = recentList();
-    return;
+  const label = btn.innerHTML;
+  btn.innerHTML = `${ic("spin", "ic-spin")}Splitting`;
+  state.splitting = true;
+  if (state.run) {
+    state.run = null;
+    history.replaceState(null, "", "#/runs");
+    lastHash = "#/runs";
+    stopPolling();
   }
-  state.ideas = null;
-  state.view = "cards";
-  await loadRuns();
-  toast(`${ids.length} ${ids.length === 1 ? "run" : "runs"} started, one for each idea.`);
-  location.hash = `#/runs/${ids[0]}`;
+  $("#results").innerHTML = splittingHTML();
+  try {
+    const { id } = await api("/api/transcripts", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input_text: text, max_ideas: state.form.maxIdeas, template_id: style ? style.id : undefined, variants: state.form.variants }),
+    });
+    state.splitting = false;
+    state.form.text = "";
+    toast("The transcript is split. Review each idea.");
+    location.hash = `#/transcripts/${id}`;
+  } catch (error) {
+    state.splitting = false;
+    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Edos did not split the transcript. ${esc(error.message)}</p>`;
+    if ($("#results")) $("#results").innerHTML = emptyResults();
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
 }
 
 function bindRuns() {
@@ -574,15 +515,17 @@ function bindRuns() {
     const min = minChars();
     if (n > 0 && n < min) showErr(`The input text has ${n} characters. Add at least ${min - n} more so that Edos has enough to write from.`);
   });
-  $("#nr-multi").addEventListener("change", (e) => {
-    f.multi = e.target.checked;
-    $("#main").innerHTML = viewRuns();
-    bindRuns();
-    $("#nr-multi").focus();
-  });
   const maxIn = $("#nr-max");
   if (maxIn) maxIn.addEventListener("change", () => (maxIn.value = f.maxIdeas = clamp(Math.round(Number(maxIn.value) || 5), 1, 10)));
-  $("#nr-sample").addEventListener("click", () => {
+  $$("[data-mode]").forEach((b) =>
+    b.addEventListener("click", () => {
+      f.multi = b.dataset.mode === "multi";
+      $("#main").innerHTML = viewRuns();
+      bindRuns();
+      $(`[data-mode="${b.dataset.mode}"]`).focus();
+    }),
+  );
+  if ($("#nr-sample")) $("#nr-sample").addEventListener("click", () => {
     txt.value = f.text = EXAMPLE_TEXT;
     upd();
     showErr("");
@@ -594,10 +537,6 @@ function bindRuns() {
     const s = styleById(f.styleId);
     if (f.archetype && !fitFor(archByKey(f.archetype), s)?.ok) f.archetype = "";
     $("#nr-style-prev").innerHTML = stylePreview(s);
-    if (state.ideas && !state.ideas.busy && !state.run) {
-      fitIdeasToStyle();
-      $("#results").innerHTML = ideasHTML();
-    }
     if (!$("#nr-arch")) return;
     $("#nr-arch").outerHTML = archSelect(s);
     $("#nr-arch").addEventListener("change", onArch);
@@ -639,7 +578,7 @@ function bindRuns() {
     fe.innerHTML = "";
     const btn = $("#nr-submit");
     if (f.multi) {
-      await findIdeasFor(txt.value, btn, fe);
+      await splitTranscript(txt.value, style, btn, fe);
       return;
     }
     btn.disabled = true;
@@ -667,16 +606,6 @@ function bindRuns() {
   const results = $("#results");
   results.addEventListener("click", (e) => {
     const b = e.target.closest("button");
-    if (b && state.ideas && !state.run) {
-      if (b.hasAttribute("data-idea-go")) startIdeaRuns(b);
-      if (b.hasAttribute("data-idea-discard")) {
-        confirmDlg("Discard the ideas?", "The ideas go away. The input text on the left stays.", "Discard", () => {
-          state.ideas = null;
-          results.innerHTML = emptyResults();
-        });
-      }
-      return;
-    }
     if (!b || !state.run) return;
     if (b.dataset.view) {
       state.view = b.dataset.view;
@@ -693,27 +622,7 @@ function bindRuns() {
       refreshCard(b.dataset.text, `[data-text="${b.dataset.text}"]`);
     }
   });
-  results.addEventListener("input", (e) => {
-    if (!state.ideas) return;
-    const t = e.target;
-    if (t.dataset.ideaTitle) state.ideas.list[t.dataset.ideaTitle].title = t.value;
-    if (t.dataset.ideaText) {
-      state.ideas.list[t.dataset.ideaText].text = t.value;
-      $(`[data-idea-len="${t.dataset.ideaText}"]`).textContent = t.value.trim().length;
-    }
-  });
   results.addEventListener("change", (e) => {
-    const t = e.target;
-    if (state.ideas && !state.run && (t.dataset.ideaOn || t.dataset.ideaArch)) {
-      if (t.dataset.ideaOn) {
-        state.ideas.list[t.dataset.ideaOn].on = t.checked;
-        t.closest(".idea").classList.toggle("is-off", !t.checked);
-        updateIdeaCount();
-      } else {
-        state.ideas.list[t.dataset.ideaArch].archetype = t.value;
-      }
-      return;
-    }
     const sel = e.target.closest("select[data-cmp]");
     if (!sel || !state.run) return;
     const gid = Number(sel.dataset.group);
@@ -723,46 +632,6 @@ function bindRuns() {
     body.innerHTML = compareHTML(state.run, g);
     $(`#${sel.id}`).focus();
   });
-}
-
-/** Sends the long text to the idea finder and shows the ideas on the right. */
-async function findIdeasFor(text, btn, fe) {
-  btn.disabled = true;
-  const label = btn.innerHTML;
-  btn.innerHTML = `${ic("spin", "ic-spin")}Finding ideas`;
-  state.ideas = { sourceId: null, list: [], busy: true };
-  if (state.run) {
-    // Leave the open run. The route shows the ideas pane.
-    state.run = null;
-    history.replaceState(null, "", "#/runs");
-    lastHash = "#/runs";
-    stopPolling();
-  }
-  $("#results").innerHTML = ideasHTML();
-  try {
-    const out = await api("/api/ideas", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ input_text: text, max_ideas: state.form.maxIdeas }),
-    });
-    state.ideas = {
-      sourceId: out.source_id,
-      busy: false,
-      list: out.ideas.map((i) => ({ ...i, suggested: i.archetype, on: true })),
-    };
-    fitIdeasToStyle();
-    toast(`Edos found ${out.ideas.length} ${out.ideas.length === 1 ? "idea" : "ideas"}.`);
-  } catch (error) {
-    state.ideas = null;
-    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Edos did not find the ideas. ${esc(error.message)}</p>`;
-  } finally {
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
-  if (!$("#results")) return; // the screen changed while the model worked
-  $("#results").innerHTML = state.ideas ? ideasHTML() : emptyResults();
-  const first = $(".ideas .idea input");
-  if (first) first.focus();
 }
 
 function findVariant(key) {
@@ -1446,6 +1315,436 @@ window.addEventListener("beforeunload", (e) => {
 });
 
 /* ======================================================================
+   Screen: Transcripts
+   A transcript shows its split first. Each idea stays a draft until the
+   person refines and approves it. Approval starts the run for that idea.
+   ====================================================================== */
+const ISTATE = {
+  draft: ["Draft", "neutral", "text"],
+  approved: ["Approved", "ok", "check"],
+  rejected: ["Rejected", "err", "x"],
+};
+const IDEA_COLORS = 6;
+const ideaColor = (pos) => `var(--idea-${((pos - 1) % IDEA_COLORS) + 1})`;
+
+async function loadTranscripts() {
+  try {
+    state.txList = await api("/api/transcripts");
+  } catch {
+    state.txList = [];
+  }
+}
+
+function txCounts(c) {
+  const parts = [`${c.approved} approved`, `${c.draft} to review`];
+  if (c.rejected) parts.push(`${c.rejected} rejected`);
+  return parts.join(" · ");
+}
+
+function txLength(t) {
+  return t.timed ? `${t.duration_text} long` : "No timestamps";
+}
+
+function viewTranscripts() {
+  const list = state.txList;
+  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Transcripts</h1><p>Each transcript shows how Edos split it into ideas. Refine each idea, then approve it to make its carousels.</p></div><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New transcript</a></div>
+    ${
+      list.length
+        ? `<ul class="tx-list">${list
+            .map(
+              (t) => `<li><a class="card tx-row" href="#/transcripts/${t.id}">
+                <span class="tx-row-top"><strong>${esc(t.title)}</strong>${t.counts.draft ? `<span class="badge" data-tone="warn">${ic("text")}${t.counts.draft} to review</span>` : ""}</span>
+                <span class="small muted">${esc(txLength(t))} · ${t.counts.total} ${t.counts.total === 1 ? "idea" : "ideas"} · ${esc(txCounts(t.counts))} · ${esc(when(t.created_at))}</span>
+              </a></li>`,
+            )
+            .join("")}</ul>`
+        : `<div class="card empty">${ic("text")}<h2>No transcripts yet</h2><p>Paste a transcript on the Runs screen. Edos splits it into ideas, and the split appears here.</p><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New transcript</a></div>`
+    }</div>`;
+}
+
+/* ---------------------------------------------------- one transcript */
+const segLabel = (t, i) => {
+  const s = t.segments[i];
+  const words = s.text.length > 48 ? `${s.text.slice(0, 46).trim()}…` : s.text;
+  return `${t.timed ? fmtTime(s.start) : `Part ${i + 1}`} · ${words}`;
+};
+
+function fmtTime(s) {
+  if (s === null || s === undefined) return "";
+  const t = Math.floor(s);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  return h ? `${h}:${pad2(m)}:${pad2(t % 60)}` : `${m}:${pad2(t % 60)}`;
+}
+
+/** The place of an idea in words: its times, or its parts without timestamps. */
+function ideaPlace(t, i) {
+  if (t.timed && i.time_text) return i.time_text;
+  return i.ranges.map(([a, b]) => (a === b ? `part ${a + 1}` : `parts ${a + 1}–${b + 1}`)).join(", ");
+}
+
+function viewTranscript() {
+  const t = state.tx.data;
+  const style = styleById(t.template_id);
+  return `<div class="page tx-page">
+    <a class="linkbtn back" href="#/transcripts">${ic("left", "ic-sm")}All transcripts</a>
+    <div class="page-head"><div><h1 tabindex="-1" class="pfocus" id="tx-title">${esc(t.title)}</h1><p id="tx-meta">${esc(txMeta(t))}</p></div>
+      <div class="od-row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="tx-rename">Rename</button><button type="button" class="btn" id="tx-delete">${ic("trash", "ic-sm")}Delete</button></div></div>
+    <section class="card tx-settings" aria-labelledby="tx-set-h">
+      <h2 id="tx-set-h" class="sr-only">Settings for the runs</h2>
+      <div class="field"><label class="label" for="tx-style">Style for the runs</label><select class="select" id="tx-style">${style ? "" : `<option value="" selected>Pick a style</option>`}${styleOptions(t.template_id)}</select></div>
+      <div class="field"><label class="label" for="tx-var">Variants for each idea</label><input class="input" id="tx-var" type="number" inputmode="numeric" min="1" max="10" value="${t.variants}"></div>
+      <p class="small muted tx-set-hint">An approved idea uses these settings when its run starts.</p>
+    </section>
+    <section class="card tx-split" aria-labelledby="tx-split-h">
+      <div class="pane-head"><h2 id="tx-split-h" style="font-size:20px">The split</h2><span class="small muted" id="tx-counts">${esc(txCounts(t.counts))}</span></div>
+      <div id="tx-timeline">${timelineHTML(t)}</div>
+      <details class="disc"><summary>Full transcript · ${t.segments.length} ${t.segments.length === 1 ? "part" : "parts"}</summary><ol class="tx-segs" id="tx-segs">${segmentsHTML(t)}</ol></details>
+    </section>
+    <h2 class="tx-ideas-h" style="font-size:20px">Ideas</h2>
+    <ol class="tx-ideas" id="tx-ideas">${t.ideas.map((i) => ideaCardHTML(t, i)).join("")}</ol>
+  </div>`;
+}
+
+function txMeta(t) {
+  return `${t.timed ? `${t.duration_text} long` : "No timestamps found, so the split uses parts of the text"} · ${t.segments.length} parts · ${t.counts.total} ${t.counts.total === 1 ? "idea" : "ideas"} · ${when(t.created_at)}`;
+}
+
+/** The ideas as blocks on a bar that stands for the whole transcript. */
+function timelineHTML(t) {
+  const n = t.segments.length;
+  const total = t.timed ? Math.max(1, t.segments[n - 1].end || 1) : n;
+  const pos = (i) => (t.timed ? t.segments[i].start : i);
+  const end = (i) => (t.timed ? t.segments[i].end : i + 1);
+  const blocks = t.ideas
+    .flatMap((idea) =>
+      idea.ranges.map(([a, b]) => {
+        const left = (pos(a) / total) * 100;
+        const width = Math.max(1.2, ((end(b) - pos(a)) / total) * 100);
+        return `<button type="button" class="tl-block" data-status="${idea.status}" data-jump="${idea.id}" style="left:${left}%;width:${width}%;--ic:${ideaColor(idea.position)}" aria-label="Idea ${idea.position}: ${esc(idea.title)}, ${esc(ideaPlace(t, idea))}, ${ISTATE[idea.status][0]}">${idea.position}</button>`;
+      }),
+    )
+    .join("");
+  const ticks = t.timed
+    ? [0, 0.25, 0.5, 0.75, 1].map((f) => `<span style="left:${f * 100}%">${fmtTime(total * f)}</span>`).join("")
+    : `<span style="left:0">Start</span><span style="left:100%">End</span>`;
+  const legend = t.ideas
+    .map(
+      (i) => `<li data-status="${i.status}"><button type="button" class="tl-key" data-jump="${i.id}" style="--ic:${ideaColor(i.position)}"><span class="tl-dot">${i.position}</span><span class="tl-name">${esc(i.title)}</span><span class="mono small muted">${esc(ideaPlace(t, i))}</span>${badge(ISTATE, i.status)}</button></li>`,
+    )
+    .join("");
+  return `<div class="tl" role="group" aria-label="Where each idea is in the transcript"><div class="tl-bar">${blocks}</div><div class="tl-ticks" aria-hidden="true">${ticks}</div></div><ol class="tl-legend">${legend}</ol>`;
+}
+
+function segmentsHTML(t) {
+  const owner = new Map();
+  for (const i of t.ideas) if (i.status !== "rejected") for (const [a, b] of i.ranges) for (let k = a; k <= b; k++) if (!owner.has(k)) owner.set(k, i);
+  return t.segments
+    .map((s, k) => {
+      const i = owner.get(k);
+      return `<li ${i ? `style="--ic:${ideaColor(i.position)}" class="has-idea"` : ""}><span class="mono small muted">${t.timed ? fmtTime(s.start) : k + 1}</span>${i ? `<span class="tl-dot" title="Idea ${i.position}">${i.position}</span>` : `<span class="tl-dot is-none" title="No idea"></span>`}<span>${esc(s.text)}</span></li>`;
+    })
+    .join("");
+}
+
+function segOptions(t, sel) {
+  return t.segments.map((_, k) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(segLabel(t, k))}</option>`).join("");
+}
+
+function ideaCardHTML(t, i) {
+  const head = `<div class="idea-top"><span class="tl-dot">${i.position}</span><span class="mono small">${esc(ideaPlace(t, i))}</span>${badge(ISTATE, i.status)}<span class="od-fill"></span><span class="small muted save-state" aria-live="polite"></span></div>`;
+  const attrs = `class="card idea" id="idea-${i.id}" data-id="${i.id}" data-status="${i.status}" style="--ic:${ideaColor(i.position)}"`;
+
+  if (i.status === "rejected") {
+    return `<li ${attrs}>${head}<p class="idea-title-ro">${esc(i.title)}</p><div class="od-row"><button type="button" class="btn btn-sm" data-act="restore">Restore</button></div></li>`;
+  }
+  if (i.status === "approved") {
+    const r = i.run;
+    return `<li ${attrs}>${head}<p class="idea-title-ro">${esc(i.title)}</p>${i.summary ? `<p class="small muted">${esc(i.summary)}</p>` : ""}
+      ${r ? `<div class="idea-run">${badge(RSTATE, r.status)}<span class="small">${r.passed} / ${r.total} variants passed</span><a class="btn btn-sm" href="#/runs/${r.id}">Open run ${r.id}</a></div>` : ""}
+      <p class="small muted">Archetype: ${esc(i.archetype ? archByKey(i.archetype)?.name || i.archetype : "Let the model choose")}</p></li>`;
+  }
+
+  const style = styleById(t.template_id);
+  const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
+  const sug = i.suggested ? archByKey(i.suggested) : null;
+  const note = !sug ? "" : fitFor(sug, style)?.ok || !style ? `<p class="hint">The model suggests ${esc(sug.name)}.</p>` : `<p class="hint">The model suggests ${esc(sug.name)}, which this style cannot use.</p>`;
+  const k = i.id;
+  return `<li ${attrs}>${head}
+    <div class="field"><label class="label" for="it-${k}">Title</label><input class="input" id="it-${k}" data-f="title" maxlength="120" value="${esc(i.title)}"></div>
+    <div class="field"><label class="label" for="is-${k}">Summary</label><textarea class="textarea idea-sum" id="is-${k}" data-f="summary" rows="2" maxlength="300">${esc(i.summary)}</textarea></div>
+    <div class="idea-range">
+      <div class="field"><label class="label" for="if-${k}">From</label><select class="select" id="if-${k}" data-f="from">${segOptions(t, span[0])}</select></div>
+      <div class="field"><label class="label" for="io-${k}">To</label><select class="select" id="io-${k}" data-f="to">${segOptions(t, span[1])}</select></div>
+    </div>
+    ${i.ranges.length > 1 ? `<p class="hint">This idea has ${i.ranges.length} parts that are apart. A new From or To makes it one part.</p>` : ""}
+    <div class="field"><label class="label" for="ia-${k}">Narrative archetype</label><select class="select" id="ia-${k}" data-f="archetype" ${style ? "" : "disabled"}>${style ? archOptions(style, i.archetype || "") : "<option>Pick a style first</option>"}</select>${note}</div>
+    <details class="disc"><summary>Text for the run · <span data-len>${i.text.length}</span> characters${i.text_edited ? " · changed by hand" : ""}</summary>
+      <textarea class="textarea" id="ix-${k}" data-f="text" rows="8" aria-label="Text for the run of idea ${i.position}">${esc(i.text)}</textarea>
+      ${i.text_edited ? `<button type="button" class="linkbtn" data-act="reset-text">Use the transcript text again</button>` : ""}
+    </details>
+    <div class="field idea-refine"><label class="label" for="ir-${k}">Refine with the model</label><div class="od-row"><input class="input" id="ir-${k}" data-refine placeholder="For example: end before the story about the farmer" maxlength="1000"><button type="button" class="btn" data-act="refine">Refine</button></div></div>
+    <div class="form-err" data-err role="alert"></div>
+    <div class="od-row idea-actions"><button type="button" class="btn btn-primary" data-act="approve">${ic("check")}Approve and generate</button><button type="button" class="btn" data-act="reject">${ic("x", "ic-sm")}Reject</button></div>
+  </li>`;
+}
+
+/** Replaces one idea in the state and redraws the parts that show it. */
+function putIdea(idea, redrawCard = true) {
+  const t = state.tx.data;
+  const k = t.ideas.findIndex((x) => x.id === idea.id);
+  if (k < 0) return;
+  t.ideas[k] = idea;
+  t.counts = {
+    draft: t.ideas.filter((x) => x.status === "draft").length,
+    approved: t.ideas.filter((x) => x.status === "approved").length,
+    rejected: t.ideas.filter((x) => x.status === "rejected").length,
+    total: t.ideas.length,
+  };
+  $("#tx-timeline").innerHTML = timelineHTML(t);
+  $("#tx-segs").innerHTML = segmentsHTML(t);
+  $("#tx-counts").textContent = txCounts(t.counts);
+  if (redrawCard) {
+    const li = $(`#idea-${idea.id}`);
+    if (!li) return;
+    // Keep the open panels and the focus through the redraw.
+    const open = $$("details", li).map((d) => d.open);
+    const focusId = li.contains(document.activeElement) ? document.activeElement.id : "";
+    li.outerHTML = ideaCardHTML(t, idea);
+    const fresh = $(`#idea-${idea.id}`);
+    $$("details", fresh).forEach((d, k) => (d.open = !!open[k]));
+    if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
+  }
+}
+
+function ideaErr(li, msg) {
+  const el = $("[data-err]", li);
+  if (el) el.innerHTML = msg ? `<p class="err">${ic("alert", "ic-sm")}${esc(msg)}</p>` : "";
+}
+
+function saveState(li, text) {
+  const el = $(".save-state", li);
+  if (el) el.textContent = text;
+}
+
+/** Saves one change to an idea. Approval waits for the saves of its idea. */
+function saveIdea(li, body, redraw) {
+  const id = Number(li.dataset.id);
+  const prev = state.tx.pending[id] || Promise.resolve();
+  const p = prev.then(async () => {
+    saveState(li, "Saving…");
+    try {
+      const idea = await api(`/api/ideas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      putIdea(idea, redraw);
+      const cur = $(`#idea-${id}`);
+      if (cur) {
+        ideaErr(cur, "");
+        saveState(cur, "Saved");
+      }
+    } catch (error) {
+      ideaErr(li, `The change is not saved. ${error.message}`);
+      saveState(li, "");
+      throw error;
+    }
+  });
+  state.tx.pending[id] = p.catch(() => {});
+  return p;
+}
+
+async function ideaAction(li, act, btn) {
+  const id = Number(li.dataset.id);
+  const t = state.tx.data;
+  const idea = t.ideas.find((x) => x.id === id);
+  const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
+  ideaErr(li, "");
+  if (act === "reset-text") {
+    await saveIdea(li, { ranges: idea.ranges }, true).catch(() => {});
+    return;
+  }
+  btn.disabled = true;
+  try {
+    await (state.tx.pending[id] || Promise.resolve());
+    if (act === "refine") {
+      const note = $("[data-refine]", li).value.trim();
+      if (note.length < 3) {
+        ideaErr(li, "Write what the model must change first.");
+        return;
+      }
+      btn.innerHTML = `${ic("spin", "ic-spin")}Refining`;
+      putIdea(await post(`/api/ideas/${id}/refine`, { note }));
+      toast(`Idea ${idea.position} is refined. Check the new range and text.`);
+      $(`#idea-${id} [data-f="title"]`)?.focus();
+    } else if (act === "approve") {
+      if (!t.template_id) {
+        ideaErr(li, "Pick a style for the runs at the top of the page first.");
+        $("#tx-style").focus();
+        return;
+      }
+      putIdea(await post(`/api/ideas/${id}/approve`));
+      toast(`Idea ${idea.position} is approved. Its run started.`);
+      schedulePollTx();
+    } else if (act === "reject" || act === "restore") {
+      putIdea(await post(`/api/ideas/${id}/status`, { status: act === "reject" ? "rejected" : "draft" }));
+    }
+  } catch (error) {
+    const cur = $(`#idea-${id}`) || li;
+    ideaErr(cur, error.message);
+  } finally {
+    const cur = $(`#idea-${id} [data-act="${act}"]`);
+    if (cur) {
+      cur.disabled = false;
+      if (act === "refine") cur.textContent = "Refine";
+    }
+  }
+}
+
+function bindTranscript() {
+  const t = state.tx.data;
+  const putTx = async (body) => {
+    try {
+      state.tx.data = { ...(await api(`/api/transcripts/${t.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })), };
+      return true;
+    } catch (error) {
+      toast(`The change is not saved. ${error.message}`);
+      return false;
+    }
+  };
+
+  $("#tx-style").addEventListener("change", async (e) => {
+    if (!(await putTx({ template_id: Number(e.target.value) }))) return;
+    // Clear the archetypes that the new style cannot use.
+    const style = styleById(state.tx.data.template_id);
+    for (const i of state.tx.data.ideas) {
+      if (i.status === "draft" && i.archetype && !fitFor(archByKey(i.archetype), style)?.ok) {
+        const li = $(`#idea-${i.id}`);
+        await saveIdea(li, { archetype: null }, false).catch(() => {});
+      }
+    }
+    $("#tx-ideas").innerHTML = state.tx.data.ideas.map((i) => ideaCardHTML(state.tx.data, i)).join("");
+    toast("The runs of approved ideas from now on use this style.");
+  });
+  $("#tx-var").addEventListener("change", async (e) => {
+    const n = clamp(Math.round(Number(e.target.value) || 2), 1, 10);
+    e.target.value = n;
+    await putTx({ variants: n });
+  });
+  $("#tx-rename").addEventListener("click", () => {
+    const h = $("#tx-title");
+    const input = document.createElement("input");
+    input.className = "input tx-title-input";
+    input.value = state.tx.data.title;
+    input.setAttribute("aria-label", "Transcript title");
+    h.replaceWith(input);
+    input.focus();
+    input.select();
+    const done = async (save) => {
+      const v = input.value.trim();
+      if (save && v && v !== state.tx.data.title) await putTx({ title: v });
+      const nh = document.createElement("h1");
+      nh.id = "tx-title";
+      nh.className = "pfocus";
+      nh.tabIndex = -1;
+      nh.textContent = state.tx.data.title;
+      input.replaceWith(nh);
+      nh.focus();
+    };
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") done(true);
+      if (e.key === "Escape") done(false);
+    });
+    input.addEventListener("blur", () => input.isConnected && done(true));
+  });
+  $("#tx-delete").addEventListener("click", () => {
+    confirmDlg("Delete this transcript?", "The transcript and its ideas go away. The runs that started stay in Run history.", "Delete", async () => {
+      try {
+        await api(`/api/transcripts/${t.id}`, { method: "DELETE" });
+        toast("The transcript is deleted.");
+        location.hash = "#/transcripts";
+      } catch (error) {
+        toast(`The transcript is not deleted. ${error.message}`);
+      }
+    });
+  });
+
+  const page = $(".tx-page");
+  page.addEventListener("click", (e) => {
+    const jump = e.target.closest("[data-jump]");
+    if (jump) {
+      const li = $(`#idea-${jump.dataset.jump}`);
+      if (li) {
+        li.scrollIntoView({ behavior: "smooth", block: "start" });
+        const f = $("input, button, a", li);
+        if (f) f.focus({ preventScroll: true });
+      }
+      return;
+    }
+    const b = e.target.closest("[data-act]");
+    const li = b && b.closest(".idea");
+    if (b && li) ideaAction(li, b.dataset.act, b);
+  });
+  page.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-refine]")) {
+      e.preventDefault();
+      const li = e.target.closest(".idea");
+      ideaAction(li, "refine", $('[data-act="refine"]', li));
+    }
+  });
+  page.addEventListener("input", (e) => {
+    if (e.target.dataset.f === "text") {
+      const n = $("[data-len]", e.target.closest(".idea"));
+      if (n) n.textContent = e.target.value.trim().length;
+    }
+  });
+  page.addEventListener("change", (e) => {
+    const el = e.target;
+    const li = el.closest(".idea");
+    if (!li || !el.dataset.f) return;
+    const f = el.dataset.f;
+    if (f === "from" || f === "to") {
+      let a = Number($('[data-f="from"]', li).value);
+      let b = Number($('[data-f="to"]', li).value);
+      if (b < a) [a, b] = f === "from" ? [a, a] : [b, b];
+      saveIdea(li, { ranges: [[a, b]] }, true).catch(() => {});
+    } else if (f === "archetype") {
+      saveIdea(li, { archetype: el.value || null }, false).catch(() => {});
+    } else if (f === "text") {
+      saveIdea(li, { text: el.value }, true).catch(() => {});
+    } else {
+      saveIdea(li, { [f]: el.value }, f === "title").catch(() => {});
+    }
+  });
+  schedulePollTx();
+}
+
+/** Updates the runs of approved ideas while they work. */
+function schedulePollTx() {
+  clearTimeout(state.tx.poll);
+  const busy = state.tx.data.ideas.some((i) => i.run && (i.run.status === "running" || i.run.status === "pending"));
+  if (!busy && !state.tx.data.ideas.some((i) => i.status === "approved" && !i.run)) return;
+  const id = state.tx.id;
+  state.tx.poll = setTimeout(async () => {
+    if (state.tx.id !== id || !$(".tx-page")) return;
+    let fresh;
+    try {
+      fresh = await api(`/api/transcripts/${id}`);
+    } catch {
+      schedulePollTx();
+      return;
+    }
+    if (state.tx.id !== id || !$(".tx-page")) return;
+    for (const idea of fresh.ideas) {
+      const old = state.tx.data.ideas.find((x) => x.id === idea.id);
+      if (idea.status === "approved" && JSON.stringify(old?.run) !== JSON.stringify(idea.run)) {
+        const li = $(`#idea-${idea.id}`);
+        if (li && !li.contains(document.activeElement)) li.outerHTML = ideaCardHTML(fresh, idea);
+        Object.assign(old, idea);
+      }
+    }
+    schedulePollTx();
+  }, 2000);
+}
+
+/* ======================================================================
    Sections for later stages
    ====================================================================== */
 const LATER = {
@@ -1493,10 +1792,11 @@ async function render() {
     return;
   }
   stopPolling();
+  clearTimeout(state.tx.poll);
   const parts = (location.hash || "#/runs").replace(/^#\//, "").split("/");
   const sec = parts[0] || "runs";
   const main = $("#main");
-  const names = { runs: "Runs", history: "Run history", styles: "Styles library", archetypes: "Archetypes", import: "Import and match" };
+  const names = { runs: "Runs", transcripts: "Transcripts", history: "Run history", styles: "Styles library", archetypes: "Archetypes", import: "Import and match" };
 
   if (sec === "runs") {
     const id = parts[1] ? Number(parts[1]) : null;
@@ -1512,6 +1812,26 @@ async function render() {
     main.innerHTML = viewRuns();
     bindRuns();
     if (state.run && !["complete", "failed"].includes(state.run.status)) state.poll = setTimeout(() => poll(id), 1500);
+  } else if (sec === "transcripts") {
+    const id = parts[1] ? Number(parts[1]) : null;
+    clearTimeout(state.tx.poll);
+    if (id) {
+      try {
+        state.tx = { id, data: await api(`/api/transcripts/${id}`), pending: {}, poll: null };
+      } catch {
+        toast(`Transcript ${id} was not found.`);
+        location.hash = "#/transcripts";
+        return;
+      }
+      if (location.hash !== `#/transcripts/${id}`) return; // the route changed while loading
+      main.innerHTML = viewTranscript();
+      bindTranscript();
+      document.title = `${state.tx.data.title} · Edos`;
+    } else {
+      await loadTranscripts();
+      if (location.hash.replace(/\/$/, "") !== "#/transcripts") return;
+      main.innerHTML = viewTranscripts();
+    }
   } else if (sec === "history") {
     main.innerHTML = viewHistory();
     bindHistory();
@@ -1529,7 +1849,7 @@ async function render() {
   }
 
   $$(".nav a").forEach((a) => (a.dataset.nav === sec ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  document.title = `${names[sec]} · Edos`;
+  if (!(sec === "transcripts" && parts[1])) document.title = `${names[sec]} · Edos`;
   closeNav();
   lastHash = location.hash;
 

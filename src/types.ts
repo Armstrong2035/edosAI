@@ -201,12 +201,12 @@ export interface GenerationRun {
   created_at: string;
 }
 
-/** One idea that the idea finder found in a long text. */
+/** One idea that the idea finder found in a transcript. */
 export interface Idea {
   title: string;
   summary: string;
-  /** The parts of the source that carry the idea. A run uses it as its input text. */
-  text: string;
+  /** Inclusive, 0-based segment ranges, such as [[3, 7]]. */
+  ranges: Array<[number, number]>;
   /** The archetype that the model suggests, or null. */
   archetype: string | null;
 }

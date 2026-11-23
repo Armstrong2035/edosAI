@@ -49,6 +49,20 @@ export function db(): Database.Database {
   }
   handle.exec(`CREATE INDEX IF NOT EXISTS idx_runs_source ON generation_runs(source_id)`);
 
+  // Migration for a sources table from before transcripts had segments.
+  const sourceColumns = handle.prepare(`PRAGMA table_info(sources)`).all() as Array<{ name: string }>;
+  const addSource: Array<[string, string]> = [
+    ["title", "TEXT"],
+    ["timed", "INTEGER NOT NULL DEFAULT 0"],
+    ["segments", "TEXT"],
+    ["template_id", "INTEGER"],
+    ["variants", "INTEGER NOT NULL DEFAULT 2"],
+  ];
+  for (const [name, type] of addSource) {
+    if (!sourceColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE sources ADD COLUMN ${name} ${type}`);
+  }
+  handle.exec(`CREATE INDEX IF NOT EXISTS idx_ideas_source ON ideas(source_id)`);
+
   instance = handle;
   return handle;
 }

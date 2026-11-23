@@ -16,11 +16,34 @@ CREATE TABLE IF NOT EXISTS templates (
   active         INTEGER NOT NULL DEFAULT 1
 );
 
--- A long text, such as a transcript, that the idea finder split into ideas.
+-- A transcript that the idea finder split into ideas.
 CREATE TABLE IF NOT EXISTS sources (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   text        TEXT NOT NULL,
+  title       TEXT,
+  timed       INTEGER NOT NULL DEFAULT 0,  -- 1 when the transcript has timestamps
+  segments    TEXT,                        -- JSON [{start, end, text}]
+  template_id INTEGER,                     -- the style for the runs of its ideas
+  variants    INTEGER NOT NULL DEFAULT 2,
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- An idea in a transcript. Approval starts its run.
+CREATE TABLE IF NOT EXISTS ideas (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_id   INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+  position    INTEGER NOT NULL,
+  title       TEXT NOT NULL,
+  summary     TEXT NOT NULL DEFAULT '',
+  text        TEXT NOT NULL,                -- the input text of the run
+  ranges      TEXT NOT NULL,                -- JSON [[first, last], ...] segment numbers
+  archetype   TEXT,
+  suggested   TEXT,                         -- the archetype that the model suggested
+  status      TEXT NOT NULL DEFAULT 'draft',  -- draft, approved or rejected
+  run_id      INTEGER REFERENCES generation_runs(id),
+  text_edited INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE TABLE IF NOT EXISTS generation_runs (

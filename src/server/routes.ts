@@ -16,7 +16,6 @@ import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import {
-  createSource,
   getRun,
   getTemplate,
   listRunsForSource,
@@ -29,7 +28,22 @@ import {
   listVisionChecksForVariant,
 } from "../db/repo.js";
 import { startRun } from "../pipeline/runner.js";
-import { MAX_IDEAS, MAX_SOURCE_CHARS, findIdeas } from "../llm/ideas.js";
+import { MAX_IDEAS, MAX_SOURCE_CHARS, findIdeas, refineIdea } from "../llm/ideas.js";
+import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
+import {
+  type IdeaRecord,
+  type Transcript,
+  addIdeas,
+  createTranscript,
+  deleteTranscript,
+  getIdea,
+  getTranscript,
+  ideaForRun,
+  listIdeas,
+  listTranscripts,
+  updateIdea,
+  updateTranscript,
+} from "../transcripts/store.js";
 import { toAbsolute } from "../storage/paths.js";
 
 export const api = express.Router();
@@ -212,19 +226,93 @@ api.get("/runs", (req, res) => {
   );
 });
 
+/* ------------------------------------------------------------ transcripts */
+
+/** The idea of a run, with its place in the transcript. Null for a run from one text. */
+function ideaInfo(runId: number) {
+  const idea = ideaForRun(runId);
+  if (!idea) return null;
+  const t = getTranscript(idea.source_id);
+  const times = t ? timesOf(t.segments, idea.ranges) : { start: null, end: null };
+  return { id: idea.id, transcript_id: idea.source_id, position: idea.position, ...times, time_text: timeText(times) };
+}
+
+const timeText = (t: { start: number | null; end: number | null }) =>
+  t.start === null ? "" : `${formatTime(t.start)}–${formatTime(t.end)}`;
+
+function ideaOut(t: Transcript, i: IdeaRecord) {
+  const times = timesOf(t.segments, i.ranges);
+  const run = i.run_id ? getRun(i.run_id) : null;
+  const variants = run ? listVariantsForRun(run.id) : [];
+  return {
+    ...i,
+    ...times,
+    time_text: timeText(times),
+    // The text that the ranges give, so that the browser can show a hand edit.
+    range_text: textOf(t.segments, i.ranges),
+    run: run
+      ? {
+          id: run.id,
+          status: run.status,
+          passed: variants.filter((v) => v.status === "passed").length,
+          total: variants.length,
+        }
+      : null,
+  };
+}
+
+function transcriptOut(t: Transcript, withIdeas: boolean) {
+  const ideas = listIdeas(t.id);
+  const count = (s: string) => ideas.filter((i) => i.status === s).length;
+  const last = t.segments[t.segments.length - 1];
+  return {
+    id: t.id,
+    title: t.title,
+    created_at: t.created_at,
+    timed: t.timed,
+    duration: t.timed && last ? last.end : null,
+    duration_text: t.timed && last ? formatTime(last.end) : "",
+    characters: t.text.length,
+    template_id: t.template_id,
+    variants: t.variants,
+    counts: { draft: count("draft"), approved: count("approved"), rejected: count("rejected"), total: ideas.length },
+    ...(withIdeas ? { segments: t.segments, ideas: ideas.map((i) => ideaOut(t, i)) } : {}),
+  };
+}
+
+/** Reads a style id and a variant count, as the run form sends them. */
+function runSettings(body: { template_id?: unknown; variants?: unknown }): { templateId?: number; variants?: number } | string {
+  const out: { templateId?: number; variants?: number } = {};
+  if (body.template_id !== undefined) {
+    const id = Number(body.template_id);
+    if (!Number.isInteger(id) || !getTemplate(id)) return `unknown template id ${String(body.template_id)}`;
+    out.templateId = id;
+  }
+  if (body.variants !== undefined) {
+    const n = Number(body.variants);
+    if (!Number.isInteger(n) || n < 1 || n > 10) return "variants must be an integer from 1 to 10";
+    out.variants = n;
+  }
+  return out;
+}
+
+api.get("/transcripts", (_req, res) => {
+  res.json(listTranscripts().map((t) => transcriptOut(t, false)));
+});
+
 /**
- * Finds the separate ideas in a long text, such as a transcript. It keeps the
- * text as a source, so that the runs from its ideas stay together.
+ * Cuts a transcript into segments and finds the ideas in it. The ideas are
+ * drafts. Nothing is generated until the person approves an idea.
  */
-api.post("/ideas", async (req, res) => {
-  const body = req.body as { input_text?: unknown; max_ideas?: unknown };
+api.post("/transcripts", async (req, res) => {
+  const body = req.body as { input_text?: unknown; max_ideas?: unknown; template_id?: unknown; variants?: unknown };
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
   if (text.length < 200) {
-    res.status(400).json({ error: "input_text must be at least 200 characters to hold more than one idea" });
+    res.status(400).json({ error: "the transcript must have at least 200 characters" });
     return;
   }
   if (text.length > MAX_SOURCE_CHARS) {
-    res.status(400).json({ error: `input_text must be at most ${MAX_SOURCE_CHARS} characters` });
+    res.status(400).json({ error: `the transcript must have at most ${MAX_SOURCE_CHARS} characters` });
     return;
   }
   const max = body.max_ideas === undefined ? 5 : Number(body.max_ideas);
@@ -232,11 +320,210 @@ api.post("/ideas", async (req, res) => {
     res.status(400).json({ error: `max_ideas must be an integer from 1 to ${MAX_IDEAS}` });
     return;
   }
+  const settings = runSettings(body);
+  if (typeof settings === "string") {
+    res.status(400).json({ error: settings });
+    return;
+  }
+  const parsed = parseTranscript(text);
+  if (parsed.segments.length === 0) {
+    res.status(400).json({ error: "the transcript has no text" });
+    return;
+  }
   try {
-    const ideas = await findIdeas(text, max, listArchetypes());
-    res.json({ source_id: createSource(text), ideas });
+    const ideas = await findIdeas(parsed.segments, max, listArchetypes());
+    const first = parsed.segments[0]!.text;
+    const id = createTranscript({
+      text,
+      title: first.length > 60 ? `${first.slice(0, 57).trim()}…` : first,
+      timed: parsed.timed,
+      segments: parsed.segments,
+      templateId: settings.templateId ?? null,
+      variants: settings.variants ?? 2,
+    });
+    addIdeas(id, ideas, parsed.segments);
+    res.status(201).json({ id });
   } catch (err) {
-    res.status(502).json({ error: `The model did not find the ideas. ${(err as Error).message}` });
+    res.status(502).json({ error: `The model did not split the transcript. ${(err as Error).message}` });
+  }
+});
+
+api.get("/transcripts/:id", (req, res) => {
+  const t = getTranscript(Number(req.params.id));
+  if (!t) {
+    res.status(404).json({ error: "transcript not found" });
+    return;
+  }
+  res.json(transcriptOut(t, true));
+});
+
+api.put("/transcripts/:id", (req, res) => {
+  const t = getTranscript(Number(req.params.id));
+  if (!t) {
+    res.status(404).json({ error: "transcript not found" });
+    return;
+  }
+  const body = req.body as { title?: unknown; template_id?: unknown; variants?: unknown };
+  const settings = runSettings(body);
+  if (typeof settings === "string") {
+    res.status(400).json({ error: settings });
+    return;
+  }
+  const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 120) : undefined;
+  if (title === "") {
+    res.status(400).json({ error: "the title must not be empty" });
+    return;
+  }
+  updateTranscript(t.id, { ...settings, title });
+  res.json(transcriptOut(getTranscript(t.id)!, true));
+});
+
+api.delete("/transcripts/:id", (req, res) => {
+  const t = getTranscript(Number(req.params.id));
+  if (!t) {
+    res.status(404).json({ error: "transcript not found" });
+    return;
+  }
+  deleteTranscript(t.id);
+  res.status(204).end();
+});
+
+/** Finds a draft idea and its transcript, or sends the error. */
+function draftIdea(req: express.Request, res: express.Response): { idea: IdeaRecord; t: Transcript } | null {
+  const idea = getIdea(Number(req.params.id));
+  const t = idea ? getTranscript(idea.source_id) : null;
+  if (!idea || !t) {
+    res.status(404).json({ error: "idea not found" });
+    return null;
+  }
+  if (idea.status === "approved") {
+    res.status(409).json({ error: "this idea is approved and its run started, so it cannot change" });
+    return null;
+  }
+  return { idea, t };
+}
+
+/**
+ * Changes a draft idea. New ranges give new text, unless the same request
+ * sends text. Text without ranges is a hand edit.
+ */
+api.put("/ideas/:id", (req, res) => {
+  const found = draftIdea(req, res);
+  if (!found) return;
+  const { idea, t } = found;
+  const body = req.body as { title?: unknown; summary?: unknown; text?: unknown; ranges?: unknown; archetype?: unknown };
+  const f: Parameters<typeof updateIdea>[1] = {};
+  if (typeof body.title === "string") {
+    f.title = body.title.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!f.title) {
+      res.status(400).json({ error: "the title must not be empty" });
+      return;
+    }
+  }
+  if (typeof body.summary === "string") f.summary = body.summary.replace(/\s+/g, " ").trim().slice(0, 300);
+  if (body.archetype !== undefined) {
+    const key = body.archetype === null || body.archetype === "" ? null : String(body.archetype);
+    if (key && !getArchetype(key)) {
+      res.status(400).json({ error: `there is no archetype "${key}"` });
+      return;
+    }
+    f.archetype = key;
+  }
+  if (body.ranges !== undefined) {
+    try {
+      f.ranges = cleanRanges(body.ranges, t.segments.length);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+      return;
+    }
+    f.text = textOf(t.segments, f.ranges);
+    f.text_edited = false;
+  }
+  if (typeof body.text === "string") {
+    const text = body.text.trim();
+    if (text.length < 40) {
+      res.status(400).json({ error: "the text of an idea must have at least 40 characters" });
+      return;
+    }
+    f.text = text;
+    f.text_edited = text !== textOf(t.segments, f.ranges ?? idea.ranges);
+  }
+  updateIdea(idea.id, f);
+  res.json(ideaOut(t, getIdea(idea.id)!));
+});
+
+/** Asks the model to change a draft idea as the note says. */
+api.post("/ideas/:id/refine", async (req, res) => {
+  const found = draftIdea(req, res);
+  if (!found) return;
+  const { idea, t } = found;
+  const note = typeof (req.body as { note?: unknown }).note === "string" ? (req.body as { note: string }).note.trim() : "";
+  if (note.length < 3 || note.length > 1000) {
+    res.status(400).json({ error: "the note must have 3 to 1000 characters" });
+    return;
+  }
+  const others = listIdeas(t.id)
+    .filter((i) => i.id !== idea.id && i.status !== "rejected")
+    .flatMap((i) => i.ranges);
+  try {
+    const out = await refineIdea(t.segments, idea, others.map((r) => [r]), note, listArchetypes());
+    updateIdea(idea.id, {
+      title: out.title,
+      summary: out.summary,
+      ranges: out.ranges,
+      text: textOf(t.segments, out.ranges),
+      text_edited: false,
+      archetype: out.archetype ?? idea.archetype,
+    });
+    res.json(ideaOut(t, getIdea(idea.id)!));
+  } catch (err) {
+    res.status(502).json({ error: `The model did not refine the idea. ${(err as Error).message}` });
+  }
+});
+
+/** Rejects a draft idea, or brings a rejected idea back as a draft. */
+api.post("/ideas/:id/status", (req, res) => {
+  const found = draftIdea(req, res);
+  if (!found) return;
+  const status = (req.body as { status?: unknown }).status;
+  if (status !== "draft" && status !== "rejected") {
+    res.status(400).json({ error: "status must be draft or rejected" });
+    return;
+  }
+  updateIdea(found.idea.id, { status });
+  res.json(ideaOut(found.t, getIdea(found.idea.id)!));
+});
+
+/** Approves a draft idea and starts its run with the style of the transcript. */
+api.post("/ideas/:id/approve", (req, res) => {
+  const found = draftIdea(req, res);
+  if (!found) return;
+  const { idea, t } = found;
+  if (idea.status !== "draft") {
+    res.status(409).json({ error: "only a draft idea can be approved. Restore it first" });
+    return;
+  }
+  if (!t.template_id || !getTemplate(t.template_id)) {
+    res.status(400).json({ error: "pick a style for this transcript first" });
+    return;
+  }
+  if (idea.text.trim().length < 40) {
+    res.status(400).json({ error: "the text of an idea must have at least 40 characters" });
+    return;
+  }
+  try {
+    const run = startRun({
+      inputText: idea.text,
+      templateIds: [t.template_id],
+      variantsPerTemplate: t.variants,
+      archetype: idea.archetype,
+      title: idea.title,
+      sourceId: t.id,
+    });
+    updateIdea(idea.id, { status: "approved", run_id: run.id });
+    res.status(201).json(ideaOut(t, getIdea(idea.id)!));
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
   }
 });
 
@@ -329,13 +616,15 @@ api.get("/runs/:id", (req, res) => {
     created_at: run.created_at,
     input_text: run.input_text,
     title: run.title,
-    // The other runs from the same long text, for the links between them.
+    // The other runs from the same transcript, for the links between them.
     source: run.source_id
       ? {
           id: run.source_id,
+          transcript: !!getTranscript(run.source_id),
           runs: listRunsForSource(run.source_id).map((r) => ({ id: r.id, title: r.title, status: r.status })),
         }
       : null,
+    idea: ideaInfo(run.id),
     variants_per_template: run.variants_per_template,
     groups: [...byTemplate.entries()].map(([templateId, variants]) => {
       const template = getTemplate(templateId);

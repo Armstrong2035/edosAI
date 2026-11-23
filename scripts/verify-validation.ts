@@ -25,7 +25,8 @@ import { generateMockContent } from "../src/llm/mock.js";
 import { buildUserPrompt } from "../src/llm/prompts.js";
 import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
 import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js";
-import { buildIdeasPrompt, findIdeasMock, parseIdeas } from "../src/llm/ideas.js";
+import { buildIdeasPrompt, findIdeasMock, parseIdeas, parseRefined, refineMock } from "../src/llm/ideas.js";
+import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../src/transcripts/parse.js";
 import Database from "better-sqlite3";
 import type { Archetype, SlotSchema, TemplateRecord } from "../src/types.js";
 
@@ -165,6 +166,7 @@ async function main(): Promise<void> {
   await verifyEmbeddedFonts();
   verifyArchetypes(schema);
   verifyStarters();
+  verifyTranscripts();
   verifyIdeas();
 
   console.log(
@@ -605,36 +607,81 @@ function verifyStarters(): void {
   old.close();
 }
 
+/** The transcript parser: the timestamp forms, the segments and the ranges. */
+function verifyTranscripts(): void {
+  console.log("\nTranscripts");
+  const srt = [
+    "1", "00:00:01,000 --> 00:00:04,000", "Rest is a command.", "",
+    "2", "00:01:05,500 --> 00:01:09,000", "Not a reward.", "",
+  ].join("\n");
+  const s1 = parseTranscript(srt);
+  check(
+    "reads SRT cues with their times",
+    s1.timed && s1.segments.length === 1 && s1.segments[0]!.start === 1 && s1.segments[0]!.end === 69 &&
+      s1.segments[0]!.text === "Rest is a command. Not a reward.",
+    JSON.stringify(s1.segments[0]),
+  );
+  const vtt = parseTranscript("WEBVTT\n\n00:00:02.000 --> 00:00:05.000\n<v Ann>One.\n\n00:00:05.000 --> 00:00:07.000\nTwo.");
+  check("reads WebVTT cues and drops tags", vtt.timed && vtt.segments[0]!.text === "One. Two.", vtt.segments[0]?.text);
+
+  const yt = parseTranscript("0:00\nWelcome.\n1:05\nRest is a command.\n1:02:03\nThe end.");
+  check("reads timestamps alone on a line", yt.timed && yt.segments[0]!.start === 0 && yt.segments[0]!.end === 3723);
+  const big = parseTranscript(`[00:10] ${"a".repeat(400)}\n[00:50] ${"b".repeat(400)}\n[01:30] end`);
+  check("cuts long timed text into segments", big.segments.length === 2 && big.segments[1]!.start === 50, `${big.segments.length}`);
+  const speaker = parseTranscript(`Pastor James  0:03\n${"x".repeat(300)}\nAnn  2:10\n${"y".repeat(300)}`);
+  check("reads speaker lines with a timestamp", speaker.timed && speaker.segments[1]?.start === 130);
+
+  const verse = parseTranscript(`John 3:16 says that God so loved the world.\n\nRomans 8:28\n\n${"Then we pray. ".repeat(10)}`);
+  check("does not read a Bible reference as a timestamp", !verse.timed);
+  const plain = parseTranscript(["First idea here. ".repeat(40), "Second idea. ".repeat(5)].join("\n\n"));
+  check("cuts untimed text into segments without times", !plain.timed && plain.segments.length >= 2 && plain.segments[0]!.start === null);
+
+  check("formats times", formatTime(65) === "1:05" && formatTime(3723) === "1:02:03" && formatTime(null) === "");
+  const segs = [
+    { start: 0, end: 10, text: "A." },
+    { start: 10, end: 20, text: "B." },
+    { start: 20, end: 30, text: "C." },
+  ];
+  check("joins ranges that touch", JSON.stringify(cleanRanges([[2, 2], [0, 1]], 3)) === "[[0,2]]");
+  expectThrow("refuses a range outside the transcript", () => cleanRanges([[1, 3]], 3));
+  expectThrow("refuses a range with first after last", () => cleanRanges([[2, 1]], 3));
+  check("gives the text of the ranges", textOf(segs, [[0, 0], [2, 2]]) === "A. … C.");
+  check("gives the times of the ranges", JSON.stringify(timesOf(segs, [[1, 2]])) === '{"start":10,"end":30}');
+}
+
 /** The idea finder: the reply rules, the mock and the prompt. */
 function verifyIdeas(): void {
-  console.log("\nIdeas from a long text");
-  const long = "x".repeat(60);
+  console.log("\nIdeas from a transcript");
+  const segs = Array.from({ length: 9 }, (_, i) => ({ start: i * 30, end: i * 30 + 30, text: `Segment ${i}. More.` }));
   const ideas = parseIdeas(
     {
       ideas: [
-        { title: "One", summary: "S", text: long, archetype: "myth_buster" },
-        { title: "Short", text: "too short" },
-        { title: "", text: long, archetype: "no_such_key" },
+        { title: "One", summary: "S", ranges: [[0, 2]], archetype: "myth_buster" },
+        { title: "Bad", ranges: [[5, 20]] },
+        { title: "", ranges: [[4, 4], [6, 7]], archetype: "no_such_key" },
       ],
     },
     10,
     ["myth_buster"],
+    segs,
   );
-  check("drops an idea with too little text", ideas.length === 2);
+  check("drops an idea with ranges outside the transcript", ideas.length === 2);
   check("keeps a known archetype key", ideas[0]!.archetype === "myth_buster");
   check("sets an unknown archetype key to null", ideas[1]!.archetype === null);
-  check("gives an idea with no title a title from its text", ideas[1]!.title.length > 0);
-  expectViolation("rejects a reply with no ideas array", () => parseIdeas({}, 5, []));
-  expectViolation("rejects a reply with no usable idea", () => parseIdeas({ ideas: [{ text: "a" }] }, 5, []));
-  check("keeps at most the asked number of ideas", parseIdeas({ ideas: [{ text: long }, { text: long }] }, 1, []).length === 1);
+  check("gives an idea with no title a title from its text", ideas[1]!.title.startsWith("Segment 4"));
+  expectViolation("rejects a reply with no ideas array", () => parseIdeas({}, 5, [], segs));
+  expectViolation("rejects a reply with no good ranges", () => parseIdeas({ ideas: [{ ranges: "0-2" }] }, 5, [], segs));
+  expectViolation("rejects a refine reply with no good ranges", () => parseRefined({ title: "x" }, [], segs));
+  check("keeps at most the asked number of ideas", parseIdeas({ ideas: [{ ranges: [[0, 0]] }, { ranges: [[1, 1]] }] }, 1, [], segs).length === 1);
 
-  const paras = ["First idea. ".repeat(10), "Second idea. ".repeat(10), "Third idea. ".repeat(10)].join("\n\n");
-  check("the mock gives one idea for each paragraph", findIdeasMock(paras, 5).length === 3);
-  check("the mock keeps the most ideas", findIdeasMock(paras, 2).length === 2);
-  check("the mock cuts one long paragraph into parts", findIdeasMock("A sentence here. ".repeat(100), 5).length > 1);
-  const prompt = buildIdeasPrompt("Some text.", 4, [
+  const mock = findIdeasMock(segs, 3);
+  check("the mock covers the transcript in order", mock.length === 3 && JSON.stringify(mock.map((i) => i.ranges)) === "[[[0,2]],[[3,5]],[[6,8]]]");
+  check("the mock gives one idea for each segment when there are few", findIdeasMock(segs.slice(0, 2), 5).length === 2);
+  check("the mock refine follows shorter", JSON.stringify(refineMock(segs, mock[0]!, "make it shorter").ranges) === "[[0,1]]");
+  const prompt = buildIdeasPrompt(segs, 4, [
     { key: "k1", name: "Name", description: "D", instruction: "I", min_slides: null, max_slides: null, steps: null },
   ]);
+  check("the ideas prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
   check("the ideas prompt lists the archetypes and the limit", prompt.includes("- k1: Name") && prompt.includes("at most 4"));
 }
 

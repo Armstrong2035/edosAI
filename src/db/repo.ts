@@ -150,10 +150,6 @@ export function listRunsForSource(sourceId: number): GenerationRun[] {
 
 /* -------------------------------------------------------------------- sources */
 
-export function createSource(text: string): number {
-  return Number(db().prepare(`INSERT INTO sources (text) VALUES (?)`).run(text).lastInsertRowid);
-}
-
 export function sourceExists(id: number): boolean {
   return !!db().prepare(`SELECT 1 FROM sources WHERE id = ?`).get(id);
 }

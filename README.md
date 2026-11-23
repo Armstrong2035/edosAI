@@ -431,29 +431,71 @@ that the selected style cannot use is disabled. The default is "Let the model ch
 terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
 start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
 
-## Several carousels from one long text
+## From a transcript to carousels
 
-A long text, such as a transcript, can hold more than one idea. Edos can find the separate
-ideas and start one run for each idea.
+The main input is a transcript. Edos splits it into ideas, and you review each idea before
+Edos makes its carousels. Nothing is generated until you approve an idea.
 
-1. On the Runs screen, paste the long text. The text must have at least 200 characters.
-2. Select "Several ideas".
-3. Pick a style, the most ideas, and the variants for each idea.
-4. Click "Find ideas".
-5. Clear the ideas that you do not want.
-6. Change the title, the narrative archetype or the text of an idea, if necessary.
-7. Click "Start runs".
+### 1. Split the transcript
 
-The model reads the text and gives each idea a title, a summary and the parts of the text that
-carry the idea. It skips greetings and announcements. It also suggests an archetype for each
-idea. When the selected style cannot use the suggestion, the idea uses "Let the model choose".
+1. On the Runs screen, select "Transcript". It is the default mode.
+2. Paste the transcript. It must have at least 200 characters.
+3. Pick the style for the runs, the most ideas and the variants for each idea.
+4. Click "Split the transcript".
 
-Each idea starts a normal run, with the text of the idea as its input text. The runs from one
-text stay together. Each run shows its idea title and links to the other runs from the same
-text. Run history shows the title, and the search finds it.
+The transcript page opens when the split is ready. The Transcripts screen lists every
+transcript and shows how many ideas wait for review.
 
-The database keeps the long text in the `sources` table. Without a DeepSeek key, the mock makes
-one idea from each paragraph.
+### 2. Read the split
+
+The transcript page shows the split first:
+
+- A timeline of the whole transcript, with a block for each idea.
+- A list of the ideas with their timestamps and their state.
+- The full transcript, with each part marked by the idea that uses it.
+
+Edos reads these timestamp forms:
+
+- SRT and WebVTT cues, such as `00:01:02,500 --> 00:01:05,000`.
+- A timestamp at the start of a line, such as `[12:30] text`, or alone on its line, as in a
+  YouTube copy.
+- A speaker line that ends with a timestamp, such as `Pastor James  1:02`.
+
+A form counts only when two or more lines use it and the times go up. Thus a Bible reference
+such as "John 3:16" is not a timestamp. A transcript without timestamps is cut into parts of
+the text, and the ideas show part numbers instead of times.
+
+Edos cuts the transcript into numbered segments. The model names each idea by segment ranges
+and does not copy text. Thus the text and the timestamps of an idea come from the transcript
+exactly.
+
+### 3. Refine and approve each idea
+
+Each idea is a draft. You can change these items, and each change saves at once:
+
+- The title and the summary.
+- The range, with "From" and "To". A new range gives new text and new timestamps.
+- The narrative archetype. The model suggests one.
+- The text for the run. A hand edit shows as "changed by hand". "Use the transcript text
+  again" removes the hand edit.
+
+To let the model change an idea, write a note under "Refine with the model" and click
+"Refine". For example, write "end before the story about the farmer".
+
+When an idea is ready, click "Approve and generate". Edos starts the run for that idea with
+the style and the variants at the top of the page. An approved idea cannot change. Click
+"Reject" to put an idea aside. "Restore" makes it a draft again.
+
+The run of an idea shows its title, its timestamps and a link back to the transcript. Run
+history shows the title, and the search finds it.
+
+Without a DeepSeek key, the mock cuts the segments into groups of about the same size. Its
+refine follows the words "shorter" and "longer".
+
+### Single text
+
+Select "Single text" on the Runs screen to make one run from a short text, as before. You pick
+the archetype in the form, and the run starts at once.
 
 ## Validation layers
 
@@ -570,7 +612,15 @@ scripts/
 | `GET /api/health` | Which content source and vision setting are live |
 | `GET /api/templates` | Templates with slot schemas and thumbnails |
 | `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
-| `POST /api/ideas` | `{ input_text, max_ideas? }` → `{ source_id, ideas[] }`. Each idea has `title`, `summary`, `text` and `archetype` |
+| `GET /api/transcripts` | The transcripts, with the count of draft, approved and rejected ideas |
+| `POST /api/transcripts` | `{ input_text, max_ideas?, template_id?, variants? }`: split a transcript into draft ideas → `{ id }` |
+| `GET /api/transcripts/:id` | The transcript, its segments and its ideas, with times and runs |
+| `PUT /api/transcripts/:id` | Change `title`, `template_id` or `variants` |
+| `DELETE /api/transcripts/:id` | Delete a transcript and its ideas. The runs stay |
+| `PUT /api/ideas/:id` | Change a draft idea: `title`, `summary`, `ranges`, `archetype` or `text` |
+| `POST /api/ideas/:id/refine` | `{ note }`: the model changes the idea as the note says |
+| `POST /api/ideas/:id/status` | `{ status: "rejected" \| "draft" }`: reject or restore an idea |
+| `POST /api/ideas/:id/approve` | Approve a draft idea and start its run |
 | `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype?, title?, source_id? }` → `{ id }` |
 | `GET /api/runs/:id` | Run status with variants grouped by template |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
