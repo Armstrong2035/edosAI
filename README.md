@@ -396,10 +396,18 @@ An archetype has these fields:
   rejects a reply that does not follow the order. Only a style with each of those slide types
   can use a locked archetype.
 
-The archetypes live in the `archetypes` table of the database. A new database starts with the
-four starters in `archetypes/starters.json`: Verse study, Myth buster, Quote card and Full set.
-The server copies them once, when it makes the table. After that, the table is the source, so
-a deleted starter does not come back.
+The archetypes live in the `archetypes` table of the database. The default archetypes are the
+starters in `archetypes/starters.json`:
+
+- Verse study, Myth buster, Quote card and Full set. They have no locked order, so every style
+  can use them.
+- Scripture walkthrough, Myth and truth, Quote spotlight and Editorial tour. They lock an order
+  of the editorial slide types, such as `scripture` and `myth_truth`. Only a style with those
+  types can use them.
+
+The server adds each starter to the database once. The `archetype_seeds` table records the
+starters that the database got. Thus a deleted starter does not come back, and a starter that
+a later version adds reaches an old database at the next start.
 
 ### Editing archetypes in the dashboard
 

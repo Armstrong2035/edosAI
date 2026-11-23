@@ -21,12 +21,9 @@ export function db(): Database.Database {
     .get();
   handle.exec(fs.readFileSync(path.join(here, "schema.sql"), "utf8"));
 
-  // A new archetypes table starts with the starter archetypes, once. After
-  // that the table is the source, so a deleted starter does not come back.
-  if (!hadArchetypes) {
-    const n = seedArchetypes(handle);
-    if (n) console.log(`[archetypes] added ${n} starter archetypes`);
-  }
+  // Each starter archetype goes in once. A deleted starter does not come back.
+  const n = seedArchetypes(handle, hadArchetypes);
+  if (n) console.log(`[archetypes] added ${n} starter archetypes`);
 
   // Migration for databases created before templates.active existed.
   const columns = handle.prepare(`PRAGMA table_info(templates)`).all() as Array<{ name: string }>;

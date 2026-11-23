@@ -1,5 +1,5 @@
 {
-  "$comment": "The archetypes that a new database starts with. The server copies them into the archetypes table once, when it makes the table. After that, edit archetypes on the Archetypes screen.",
+  "$comment": "The default archetypes. The server adds each starter to the archetypes table once. A deleted starter does not come back. After that, edit archetypes on the Archetypes screen.",
   "archetypes": [
     {
       "key": "verse_study",
@@ -36,6 +36,171 @@
       "min_slides": null,
       "max_slides": null,
       "steps": null
+    },
+    {
+      "key": "scripture_walkthrough",
+      "name": "Scripture walkthrough",
+      "description": "A passage, the points it makes, and a reflection. Locked order.",
+      "instruction": "Open with a cover that says what the passage changes for the reader. Give the passage on the scripture slide, word for word from the input text. Then give one to three points from the passage, one point per slide. Add a teaching slide only when the text explains the passage in more depth. End with a reflection question, then a close.",
+      "min_slides": null,
+      "max_slides": null,
+      "steps": [
+        {
+          "type": "cover",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "scripture",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "point",
+          "min": 1,
+          "max": 3
+        },
+        {
+          "type": "teaching",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "type": "reflection",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "close",
+          "min": 1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "key": "myth_and_truth",
+      "name": "Myth and truth",
+      "description": "A common belief, corrected from scripture. Locked order.",
+      "instruction": "Open with a cover that names a common belief about the topic. On each myth and truth slide, state the belief in the words people use, then the correction from the input text. Use one or two of these slides. Support the correction with a passage on the scripture slide. Add a teaching slide only when the text explains the correction in more depth. End with a reflection question, then a close.",
+      "min_slides": null,
+      "max_slides": null,
+      "steps": [
+        {
+          "type": "cover",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "myth_truth",
+          "min": 1,
+          "max": 2
+        },
+        {
+          "type": "scripture",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "teaching",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "type": "reflection",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "close",
+          "min": 1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "key": "quote_spotlight",
+      "name": "Quote spotlight",
+      "description": "One strong line, with its passage. Locked order.",
+      "instruction": "Find the strongest single line in the input text and put it on the quote slide. Open with a cover that makes the reader want the line. Add the passage behind the line on a scripture slide when the text gives one. End with a reflection question, then a close.",
+      "min_slides": null,
+      "max_slides": null,
+      "steps": [
+        {
+          "type": "cover",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "quote",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "scripture",
+          "min": 0,
+          "max": 1
+        },
+        {
+          "type": "reflection",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "close",
+          "min": 1,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "key": "editorial_tour",
+      "name": "Editorial tour",
+      "description": "Each of the eight editorial slide types once. Locked order.",
+      "instruction": "Use each slide type once, in the locked order. Give the cover a hook, the scripture slide a passage from the input text, the point slide one claim, and the teaching slide the explanation. Use the myth and truth slide for a belief that the text corrects. Put the strongest line on the quote slide. End with a reflection question, then a close.",
+      "min_slides": null,
+      "max_slides": null,
+      "steps": [
+        {
+          "type": "cover",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "scripture",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "point",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "teaching",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "myth_truth",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "quote",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "reflection",
+          "min": 1,
+          "max": 1
+        },
+        {
+          "type": "close",
+          "min": 1,
+          "max": 1
+        }
+      ]
     }
   ]
 }
