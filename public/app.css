@@ -443,3 +443,42 @@ dialog[open] { animation: dlg var(--dur) var(--ease-out); }
 .nav a .tag { flex: none; padding: 0 5px; font-size: 11px; line-height: 20px; }
 .typecard { align-content: start; }
 .filters .field { flex: 1 1 160px; }
+
+/* ---------- Archetype editor (from the design) ---------- */
+.arch-layout { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 1100px) { .arch-layout { grid-template-columns: 280px minmax(0, 1fr); } }
+.alist { padding: var(--s4); display: grid; gap: var(--s3); }
+.alist ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.alist button.item { width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: var(--s2) var(--s3); border-radius: var(--r-ctl); cursor: pointer; display: grid; gap: 2px; min-height: 44px; }
+.alist button.item[aria-current="true"] { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--text); }
+@media (hover: hover) { .alist button.item:hover { background: var(--surface-2); } }
+.alist .item .nm { font-weight: 600; font-size: var(--fs-sm); }
+.alist .item .sub { font-size: var(--fs-xs); color: var(--muted); }
+.aedit { padding: var(--s5); display: grid; gap: var(--s5); }
+.aedit-top { display: grid; gap: var(--s4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 860px) { .aedit-top { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.step-row { display: grid; grid-template-columns: 32px minmax(160px, 1fr) auto auto; gap: var(--s3); align-items: center; padding: var(--s2) var(--s3); border: 1px solid var(--border); border-radius: var(--r-ctl); background: var(--surface); }
+.step-n { font-family: var(--font-mono); color: var(--muted); text-align: center; }
+.rep { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-sm); color: var(--muted); }
+.rep .input { width: 64px; text-align: center; }
+.step-actions { display: flex; gap: 2px; }
+@media (max-width: 640px) { .step-row { grid-template-columns: 28px minmax(0, 1fr); } .rep, .step-actions { grid-column: 2; } }
+.summary { display: grid; gap: var(--s3); padding: var(--s4); border-radius: var(--r-ctl); background: var(--surface-2); }
+.fit { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s1); font-size: var(--fs-sm); }
+.fit li { display: flex; gap: var(--s2); align-items: flex-start; }
+.fit .ok { color: var(--ok); } .fit .no { color: var(--err); }
+.mini-strip { --od-rail-pad: 0px; --od-gap: var(--s2); }
+.mini { width: 76px; display: grid; gap: 4px; }
+.mini .slimg { box-shadow: 0 0 0 1px var(--border); }
+.mini .cap { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.bar-actions { display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; }
+.dirty { font-size: var(--fs-sm); color: var(--warn); display: inline-flex; align-items: center; gap: 4px; }
+.kpi { display: grid; gap: 2px; }
+.kpi .v { font-family: var(--font-display); font-size: clamp(24px, 3vw, 32px); font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.kpi .l { font-size: var(--fs-sm); color: var(--muted); }
+/* Edos: the file paths are long, so let them break at phone width. */
+.save-note { overflow-wrap: anywhere; margin: 0; }
+/* Edos: grid items keep their content width by default. The rail of slides must scroll inside the card. */
+.alist, .aedit, .aedit > *, .summary > * { min-width: 0; }
+.aedit-top .field { align-content: start; }

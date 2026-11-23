@@ -304,14 +304,36 @@ file is. An element is named by its exact text:
 
 The mapping for the editorial set is `design-sources/god-protocol/editorial/slots.map.json`.
 It has four starter archetypes: Verse study, Myth buster, Quote card and Full set. Edit them
-there, then import again.
+on the Archetypes screen of the dashboard, or in the mapping file, then import again.
+
+### Editing archetypes in the dashboard
+
+The Archetypes screen lists the archetypes of each style that has slide types.
+
+1. Select the style.
+2. Select an archetype, or click "New archetype".
+3. Change the name, the description and the steps. Each step has a slide type and a repeat range.
+4. Click "Save archetype".
+
+The summary shows the slide range, the type order and the shortest set, with the style's
+preview images. It also shows the errors that stop a save. The server checks the archetypes
+again with the same rules as a template sync.
+
+A save writes the `archetypes` block of `templates/<slug>/schema.json`. When a
+`slots.map.json` in `design-sources/` has the same `template_id`, the save writes that file
+too, so a new import keeps the change. The save changes only the `archetypes` block. The rest
+of each file stays as it is.
+
+The key of a new archetype comes from its name, for example `short_set`. A new name does not
+change the key, so past runs keep their link to the archetype. A deleted archetype does not
+change past runs.
 
 ### Picking an archetype
 
-In the dashboard, a typed template with archetypes shows an "Archetype" dropdown on its card.
-The default is "Let the model choose". When you pick an archetype, the card shows its type
-order, and every variant of that template follows it. In the terminal, use
-`--archetype <name>`. It applies to each selected template that has that archetype.
+On the Runs screen, the "Narrative archetype" dropdown lists the archetypes of the selected
+style. The default is "Let the model choose". When you pick an archetype, the form shows its
+type order, and every variant follows it. In the terminal, use `--archetype <name>`. It
+applies to each selected template that has that archetype.
 
 ### 2. The import
 

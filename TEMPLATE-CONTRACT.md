@@ -235,6 +235,9 @@ who starts a run picks one archetype for the template, or lets the model choose 
 - Each step type must exist in `slide_types`.
 - The slide range of the archetype must overlap `min_slides` to `max_slides`.
 
+You can also edit archetypes on the Archetypes screen of the dashboard. A save there writes
+this block, and the matching `slots.map.json` of an imported template.
+
 When a run uses an archetype, the prompt gives the model the order and the ranges.
 Validation rejects a reply whose types do not follow the order. The other archetypes do not
 reach the prompt.

@@ -2,6 +2,7 @@ import express from "express";
 import path from "node:path";
 import { previewFile, previewKeys } from "../render/previews.js";
 import { allowedCount, describeArchetype, stepsOf } from "../templates/archetype.js";
+import { ArchetypeInputError, archetypeFiles, parseArchetypes, saveArchetypes } from "../templates/archetypeStore.js";
 import { slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
@@ -66,6 +67,8 @@ api.get("/templates", (_req, res) => {
         steps: stepsOf(def),
         count: allowedCount(t.slot_schema, def),
       })),
+      // Where the Archetypes screen saves. Null for a style with fixed roles.
+      archetype_files: t.slot_schema.slide_types ? archetypeFiles(t) : null,
       thumbnail_url: t.thumbnail_path ? versioned(`/storage/${t.thumbnail_path}`, toAbsolute(t.thumbnail_path)) : null,
       // One image per slide type, or per role in an older style.
       previews: previewKeys(t).map((k) => {
@@ -81,6 +84,42 @@ api.get("/templates", (_req, res) => {
       }),
     })),
   );
+});
+
+/**
+ * Replaces the archetypes of a typed template. The body is
+ * { archetypes: { <key>: { name, description?, steps: [{ type, min, max }] } } }.
+ * The whole block is sent, so a missing key deletes that archetype.
+ */
+api.put("/templates/:id/archetypes", (req, res) => {
+  const template = getTemplate(Number(req.params.id));
+  if (!template) {
+    res.status(404).json({ error: "template not found" });
+    return;
+  }
+  try {
+    const files = saveArchetypes(template, parseArchetypes(req.body?.archetypes));
+    const fresh = getTemplate(template.id)!;
+    res.json({
+      ok: true,
+      files,
+      archetypes: Object.entries(fresh.slot_schema.archetypes ?? {}).map(([key, def]) => ({
+        key,
+        name: def.name ?? key,
+        description: def.description ?? "",
+        sequence: describeArchetype(def),
+        steps: stepsOf(def),
+        count: allowedCount(fresh.slot_schema, def),
+      })),
+    });
+  } catch (err) {
+    if (err instanceof ArchetypeInputError) {
+      res.status(400).json({ error: err.message });
+      return;
+    }
+    console.error(`[archetypes] save failed for ${template.slug}:`, err);
+    res.status(500).json({ error: (err as Error).message });
+  }
 });
 
 /**

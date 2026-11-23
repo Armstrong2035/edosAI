@@ -42,6 +42,9 @@
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10Z"/></symbol>
     <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
     <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 14.5 6-6 6 6"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9.5 6 6 6-6"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 12.5h9l1-12.5"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l11-7Z"/></symbol>
   </defs>
 </svg>
@@ -64,7 +67,7 @@
       <a href="#/history" data-nav="history"><svg class="ic"><use href="#i-history"/></svg>Run history</a>
       <span class="eyebrow nav-label" style="margin-top:12px">Design</span>
       <a href="#/styles" data-nav="styles"><svg class="ic"><use href="#i-styles"/></svg>Styles library</a>
-      <a href="#/archetypes" data-nav="archetypes"><svg class="ic"><use href="#i-arch"/></svg>Archetypes<span class="tag">Soon</span></a>
+      <a href="#/archetypes" data-nav="archetypes"><svg class="ic"><use href="#i-arch"/></svg>Archetypes</a>
       <a href="/editor.html" data-nav="editor"><svg class="ic"><use href="#i-editor"/></svg>Template editor</a>
       <a href="#/import" data-nav="import"><svg class="ic"><use href="#i-import"/></svg>Import and match<span class="tag">Soon</span></a>
     </nav>
@@ -82,6 +85,7 @@
 </div>
 
 <dialog class="lb" id="lightbox" aria-labelledby="lb-title"></dialog>
+<dialog class="cfm" id="confirm" aria-labelledby="cfm-title"></dialog>
 <div class="toasts" id="toasts" aria-live="polite" role="status"></div>
 
 <script src="/app.js" type="module"></script>
