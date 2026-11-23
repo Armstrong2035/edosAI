@@ -21,6 +21,10 @@ export interface StartRunInput {
   variantsPerTemplate: number;
   /** The key of a shared archetype, for every template. Null lets the model choose. */
   archetype?: string | null;
+  /** The idea name, when the run comes from a long text. */
+  title?: string | null;
+  /** The long text that the idea came from. */
+  sourceId?: number | null;
 }
 
 /**
@@ -52,6 +56,7 @@ export function startRun(input: StartRunInput): GenerationRun {
     input.inputText,
     templates.map((t) => t.id),
     input.variantsPerTemplate,
+    { title: input.title || null, sourceId: input.sourceId ?? null },
   );
 
   for (const template of templates) {

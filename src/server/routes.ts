@@ -16,8 +16,11 @@ import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import {
+  createSource,
   getRun,
   getTemplate,
+  listRunsForSource,
+  sourceExists,
   getVariant,
   listRuns,
   listSlidesForVariant,
@@ -26,6 +29,7 @@ import {
   listVisionChecksForVariant,
 } from "../db/repo.js";
 import { startRun } from "../pipeline/runner.js";
+import { MAX_IDEAS, MAX_SOURCE_CHARS, findIdeas } from "../llm/ideas.js";
 import { toAbsolute } from "../storage/paths.js";
 
 export const api = express.Router();
@@ -182,7 +186,7 @@ api.get("/runs", (req, res) => {
   });
 
   const matches = rows.filter(({ run, styles }) => {
-    if (q && !run.input_text.toLowerCase().includes(q)) return false;
+    if (q && !`${run.title ?? ""}\n${run.input_text}`.toLowerCase().includes(q)) return false;
     if (status && run.status !== status) return false;
     if (templateId && !styles.some((s) => s.id === templateId)) return false;
     if (archetype && !styles.some((s) => s.archetype === archetype)) return false;
@@ -195,6 +199,8 @@ api.get("/runs", (req, res) => {
       created_at: run.created_at,
       status: run.status,
       excerpt: run.input_text.slice(0, 140),
+      title: run.title,
+      source_id: run.source_id,
       variants_per_template: run.variants_per_template,
       styles,
       counts: {
@@ -206,12 +212,42 @@ api.get("/runs", (req, res) => {
   );
 });
 
+/**
+ * Finds the separate ideas in a long text, such as a transcript. It keeps the
+ * text as a source, so that the runs from its ideas stay together.
+ */
+api.post("/ideas", async (req, res) => {
+  const body = req.body as { input_text?: unknown; max_ideas?: unknown };
+  const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
+  if (text.length < 200) {
+    res.status(400).json({ error: "input_text must be at least 200 characters to hold more than one idea" });
+    return;
+  }
+  if (text.length > MAX_SOURCE_CHARS) {
+    res.status(400).json({ error: `input_text must be at most ${MAX_SOURCE_CHARS} characters` });
+    return;
+  }
+  const max = body.max_ideas === undefined ? 5 : Number(body.max_ideas);
+  if (!Number.isInteger(max) || max < 1 || max > MAX_IDEAS) {
+    res.status(400).json({ error: `max_ideas must be an integer from 1 to ${MAX_IDEAS}` });
+    return;
+  }
+  try {
+    const ideas = await findIdeas(text, max, listArchetypes());
+    res.json({ source_id: createSource(text), ideas });
+  } catch (err) {
+    res.status(502).json({ error: `The model did not find the ideas. ${(err as Error).message}` });
+  }
+});
+
 api.post("/runs", (req, res) => {
   const body = req.body as {
     input_text?: unknown;
     template_ids?: unknown;
     variants_per_template?: unknown;
     archetype?: unknown;
+    title?: unknown;
+    source_id?: unknown;
   };
 
   const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -247,8 +283,19 @@ api.post("/runs", (req, res) => {
   }
   const archetype = (body.archetype as string | null | undefined) || null;
 
+  // A run from an idea names the idea and the long text it came from.
+  const title = typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 120) || null : null;
+  let sourceId: number | null = null;
+  if (body.source_id !== undefined && body.source_id !== null) {
+    sourceId = Number(body.source_id);
+    if (!Number.isInteger(sourceId) || !sourceExists(sourceId)) {
+      res.status(400).json({ error: `unknown source id ${String(body.source_id)}` });
+      return;
+    }
+  }
+
   try {
-    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetype });
+    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetype, title, sourceId });
     res.status(201).json({ id: run.id });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -281,6 +328,14 @@ api.get("/runs/:id", (req, res) => {
     status: run.status,
     created_at: run.created_at,
     input_text: run.input_text,
+    title: run.title,
+    // The other runs from the same long text, for the links between them.
+    source: run.source_id
+      ? {
+          id: run.source_id,
+          runs: listRunsForSource(run.source_id).map((r) => ({ id: r.id, title: r.title, status: r.status })),
+        }
+      : null,
     variants_per_template: run.variants_per_template,
     groups: [...byTemplate.entries()].map(([templateId, variants]) => {
       const template = getTemplate(templateId);

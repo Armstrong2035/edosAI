@@ -39,6 +39,16 @@ export function db(): Database.Database {
     handle.exec(`ALTER TABLE carousel_variants ADD COLUMN archetype TEXT`);
   }
 
+  // Migration for databases created before runs could come from a long text.
+  const runColumns = handle.prepare(`PRAGMA table_info(generation_runs)`).all() as Array<{ name: string }>;
+  if (!runColumns.some((c) => c.name === "title")) {
+    handle.exec(`ALTER TABLE generation_runs ADD COLUMN title TEXT`);
+  }
+  if (!runColumns.some((c) => c.name === "source_id")) {
+    handle.exec(`ALTER TABLE generation_runs ADD COLUMN source_id INTEGER REFERENCES sources(id)`);
+  }
+  handle.exec(`CREATE INDEX IF NOT EXISTS idx_runs_source ON generation_runs(source_id)`);
+
   instance = handle;
   return handle;
 }

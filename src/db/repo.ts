@@ -99,6 +99,8 @@ export function setTemplateThumbnail(id: number, thumbnailPath: string): void {
 interface RunRow {
   id: number;
   input_text: string;
+  title: string | null;
+  source_id: number | null;
   selected_template_ids: string;
   variants_per_template: number;
   status: RunStatus;
@@ -113,13 +115,14 @@ export function createRun(
   inputText: string,
   templateIds: number[],
   variantsPerTemplate: number,
+  idea: { title: string | null; sourceId: number | null } = { title: null, sourceId: null },
 ): GenerationRun {
   const info = db()
     .prepare(
-      `INSERT INTO generation_runs (input_text, selected_template_ids, variants_per_template, status)
-       VALUES (?, ?, ?, 'pending')`,
+      `INSERT INTO generation_runs (input_text, selected_template_ids, variants_per_template, status, title, source_id)
+       VALUES (?, ?, ?, 'pending', ?, ?)`,
     )
-    .run(inputText, JSON.stringify(templateIds), variantsPerTemplate);
+    .run(inputText, JSON.stringify(templateIds), variantsPerTemplate, idea.title, idea.sourceId);
   return getRun(Number(info.lastInsertRowid))!;
 }
 
@@ -135,6 +138,24 @@ export function listRuns(limit = 25): GenerationRun[] {
     .prepare(`SELECT * FROM generation_runs ORDER BY id DESC LIMIT ?`)
     .all(limit) as RunRow[];
   return rows.map(toRun);
+}
+
+/** The runs that came from one long text, in the order they started. */
+export function listRunsForSource(sourceId: number): GenerationRun[] {
+  const rows = db()
+    .prepare(`SELECT * FROM generation_runs WHERE source_id = ? ORDER BY id`)
+    .all(sourceId) as RunRow[];
+  return rows.map(toRun);
+}
+
+/* -------------------------------------------------------------------- sources */
+
+export function createSource(text: string): number {
+  return Number(db().prepare(`INSERT INTO sources (text) VALUES (?)`).run(text).lastInsertRowid);
+}
+
+export function sourceExists(id: number): boolean {
+  return !!db().prepare(`SELECT 1 FROM sources WHERE id = ?`).get(id);
 }
 
 export function setRunStatus(id: number, status: RunStatus): void {

@@ -487,3 +487,17 @@ dialog[open] { animation: dlg var(--dur) var(--ease-out); }
 .check input { margin-top: 3px; width: 18px; height: 18px; flex: none; accent-color: var(--text); }
 #a-lockbox { display: grid; gap: var(--s2); margin-top: var(--s2); }
 #a-lockbox[hidden] { display: none; }
+
+/* Ideas from a long text */
+.ideas { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s4); }
+.idea { padding: var(--s5); display: grid; gap: var(--s3); min-width: 0; }
+.idea > * { min-width: 0; }
+.idea.is-off { opacity: .6; }
+.idea .disc .textarea { margin-top: var(--s2); min-height: 140px; }
+.ideas-actions { flex-wrap: wrap; gap: var(--s2); }
+.run-idea { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: var(--fs-lg, 18px); }
+.idea-nav { display: grid; gap: var(--s2); }
+.idea-nav ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.idea-nav a { display: inline-block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); padding: 2px 10px; border-radius: 999px; border: 1px solid var(--border); color: var(--text); text-decoration: none; }
+.idea-nav a:hover { background: var(--surface-2); }
+.idea-nav a[aria-current="true"] { background: var(--text); border-color: var(--text); color: var(--surface); }

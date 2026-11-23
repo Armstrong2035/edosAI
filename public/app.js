@@ -53,7 +53,9 @@ const state = {
   health: null,
   runs: [],
   run: null, // the open run, from /api/runs/:id
-  form: { text: "", styleId: null, archetype: "", variants: 2 },
+  form: { text: "", styleId: null, archetype: "", variants: 2, multi: false, maxIdeas: 5 },
+  // Ideas from a long text: { sourceId, list: [{ title, summary, text, archetype, suggested, on }], busy }.
+  ideas: null,
   view: "cards",
   cmp: {},
   openText: {},
@@ -194,12 +196,15 @@ const EXAMPLE_TEXT =
   "Track it where you can see it. When you miss a day, do not try to make up for it; simply start again the next day. " +
   "After a few weeks the small habit becomes automatic, and only then is it time to make it bigger.";
 
+const minChars = () => (state.form.multi ? 200 : 40);
+
 function viewRuns() {
   const f = state.form;
   const style = styleById(f.styleId);
   const run = state.run;
+  const multi = f.multi;
   return `<div class="page">
-    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste one block of text, pick a style and a narrative archetype, and compare the variants that come back.</p></div></div>
+    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste one block of text, pick a style and a narrative archetype, and compare the variants that come back. A long text, such as a transcript, can give several carousels.</p></div></div>
     <div class="dash ${run ? "has-run" : ""}">
       <div class="od-stack" style="--od-gap:16px">
         <section class="card pane" aria-labelledby="nr-h">
@@ -207,27 +212,34 @@ function viewRuns() {
           <form class="nr-form" id="nr-form" novalidate>
             <div class="field">
               <div class="label-row"><label class="label" for="nr-text">Input text</label><span class="count" id="nr-count" aria-live="polite"></span></div>
-              <textarea class="textarea" id="nr-text" rows="7" placeholder="Paste notes, a transcript extract or an article" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
+              <textarea class="textarea" id="nr-text" rows="${multi ? 12 : 7}" placeholder="${multi ? "Paste a full transcript, a long article or a set of notes" : "Paste notes, a transcript extract or an article"}" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
               <p class="err" id="nr-text-err" hidden></p>
-              <p class="hint" id="nr-text-hint">Edos sets the slide count from how much the text supports.</p>
+              <p class="hint" id="nr-text-hint">${multi ? "Edos finds the separate ideas in the text. Each idea you keep starts its own run." : "Edos sets the slide count from how much the text supports."}</p>
+            </div>
+            <div class="field">
+              <label class="check"><input type="checkbox" id="nr-multi" ${multi ? "checked" : ""}><span><strong>Several ideas</strong> · The text is long and holds more than one idea, such as a transcript.</span></label>
             </div>
             <div class="field">
               <label class="label" for="nr-style">Style</label>
               <select class="select" id="nr-style">${state.templates.length ? styleOptions(f.styleId) : "<option>No styles found</option>"}</select>
               <div id="nr-style-prev">${stylePreview(style)}</div>
             </div>
-            <div class="field">
+            ${multi ? `<div class="field">
+              <label class="label" for="nr-max">Most ideas</label>
+              <input class="input" id="nr-max" type="number" inputmode="numeric" min="1" max="10" value="${f.maxIdeas}" aria-describedby="nr-max-hint">
+              <p class="hint" id="nr-max-hint">Edos finds fewer when the text holds fewer strong ideas. You pick an archetype for each idea after.</p>
+            </div>` : `<div class="field">
               <label class="label" for="nr-arch">Narrative archetype</label>
               ${archSelect(style)}
               <div id="nr-arch-hint">${archHint(style, f.archetype)}</div>
-            </div>
+            </div>`}
             <div class="field">
-              <label class="label" for="nr-var">Variants</label>
+              <label class="label" for="nr-var">${multi ? "Variants for each idea" : "Variants"}</label>
               <div class="stepper"><button type="button" class="btn" id="nr-dec" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="nr-var" type="number" inputmode="numeric" min="1" max="10" value="${f.variants}" aria-describedby="nr-jobs"><button type="button" class="btn" id="nr-inc" aria-label="More variants">${ic("plus")}</button></div>
               <p class="hint" id="nr-jobs">${jobsLine(f.variants)}</p>
             </div>
             <div class="field">
-              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${ic("play")}Generate</button>
+              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${multi ? `${ic("search")}Find ideas` : `${ic("play")}Generate`}</button>
               <div class="form-err" id="nr-err" role="alert"></div>
             </div>
           </form>
@@ -237,7 +249,7 @@ function viewRuns() {
           <ul class="recent" id="recent">${recentList()}</ul>
         </section>
       </div>
-      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : emptyResults()}</section>
+      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : state.ideas ? ideasHTML() : emptyResults()}</section>
     </div></div>`;
 }
 
@@ -254,7 +266,7 @@ function recentList() {
     .map(
       (r) => `<li><a href="#/runs/${r.id}" ${cur === r.id ? 'aria-current="true"' : ""}>
         <span class="top"><strong>Run ${r.id}</strong>${badge(RSTATE, r.status)}<span class="od-fill">${r.counts.passed} / ${r.counts.total} passed</span></span>
-        <span class="snip od-truncate">${esc(r.excerpt)}</span></a></li>`,
+        <span class="snip od-truncate">${r.title ? `<strong>${esc(r.title)}</strong> · ` : ""}${esc(r.excerpt)}</span></a></li>`,
     )
     .join("");
 }
@@ -288,6 +300,8 @@ function runHead(run) {
   const live = run.status === "running" || run.status === "pending";
   return `<header class="card run-head">
     <div class="od-row run-title"><h2 style="font-size:28px">Run ${run.id}</h2>${badge(RSTATE, run.status)}</div>
+    ${run.title ? `<p class="run-idea">${esc(run.title)}</p>` : ""}
+    ${run.source && run.source.runs.length > 1 ? sourceNav(run) : ""}
     <p class="run-counts"><strong>${c.passed}</strong> passed · <strong>${c.failed}</strong> failed · <strong>${c.prog}</strong> in progress <span class="muted">of ${c.total} ${c.total === 1 ? "variant" : "variants"}</span></p>
     ${live ? `<p class="live"><span class="pulse" aria-hidden="true"></span>Live. The run updates every 1.5 seconds.</p>` : ""}
     ${run.status === "failed" ? `<div class="alert" data-tone="err">${ic("x")}<span>No variant passed. Shorten the input text, or try a style with larger text boxes, then run again.</span></div>` : ""}
@@ -300,6 +314,15 @@ function runHead(run) {
     ${g && g.archetype && g.archetype.steps ? orderChips(g.archetype.steps) : ""}
     <details class="disc"><summary>Input text · ${run.input_text.length} characters</summary><p class="input-text">${esc(run.input_text)}</p></details>
   </header>`;
+}
+
+/** Links to the other runs that came from the same long text. */
+function sourceNav(run) {
+  const list = run.source.runs;
+  const k = list.findIndex((r) => r.id === run.id);
+  return `<nav class="idea-nav" aria-label="Runs from the same text"><span class="muted small">Idea ${k + 1} of ${list.length} from one text</span><ol>${list
+    .map((r, i) => `<li><a href="#/runs/${r.id}" ${r.id === run.id ? 'aria-current="true"' : ""} title="${esc(r.title || "")}">${i + 1}. ${esc(r.title || `Run ${r.id}`)}</a></li>`)
+    .join("")}</ol></nav>`;
 }
 
 function groupHTML(run, g) {
@@ -426,6 +449,104 @@ function compareHTML(run, g) {
 }
 
 /* ---------------------------------------------------- Runs: behaviour */
+/* ---------------------------------------------------- ideas from a long text */
+function ideasHTML() {
+  const I = state.ideas;
+  if (I.busy) {
+    return `<div class="card empty" aria-busy="true">${ic("spin", "ic-spin")}<h2>Edos reads the text</h2><p>The model looks for the separate ideas. A long transcript can take a minute.</p></div>`;
+  }
+  const on = I.list.filter((i) => i.on).length;
+  return `<header class="card run-head">
+      <div class="od-row run-title"><h2 style="font-size:28px">Ideas</h2><span class="muted small" id="ideas-count">${I.list.length} found · ${on} selected</span></div>
+      <p class="small muted">Clear the ideas that you do not want. You can change the title, the archetype and the text of each idea. Each selected idea starts its own run with the style and the variants on the left.</p>
+      <div class="od-row ideas-actions"><button type="button" class="btn btn-primary" data-idea-go ${on ? "" : "disabled"}>${ic("play")}<span id="ideas-go-label">${goLabel(on)}</span></button><button type="button" class="btn" data-idea-discard>Discard ideas</button></div>
+      <div class="form-err" id="ideas-err" role="alert"></div>
+    </header>
+    <ol class="ideas">${I.list.map(ideaCard).join("")}</ol>`;
+}
+
+const goLabel = (n) => `Start ${n} ${n === 1 ? "run" : "runs"}`;
+
+function ideaCard(i, k) {
+  const style = styleById(state.form.styleId);
+  const sug = i.suggested ? archByKey(i.suggested) : null;
+  const note = !sug
+    ? ""
+    : fitFor(sug, style)?.ok
+      ? `<p class="hint">The model suggests ${esc(sug.name)}.</p>`
+      : `<p class="hint">The model suggests ${esc(sug.name)}, which this style cannot use.</p>`;
+  return `<li class="card idea ${i.on ? "" : "is-off"}" data-idea="${k}">
+    <label class="check"><input type="checkbox" data-idea-on="${k}" ${i.on ? "checked" : ""}><span><strong>Idea ${k + 1}</strong>${i.summary ? ` · ${esc(i.summary)}` : ""}</span></label>
+    <div class="field"><label class="label" for="idea-t-${k}">Title</label><input class="input" id="idea-t-${k}" data-idea-title="${k}" maxlength="120" value="${esc(i.title)}"></div>
+    <div class="field"><label class="label" for="idea-a-${k}">Narrative archetype</label><select class="select" id="idea-a-${k}" data-idea-arch="${k}" ${style ? "" : "disabled"}>${style ? archOptions(style, i.archetype) : "<option>Pick a style first</option>"}</select>${note}</div>
+    <details class="disc"><summary>Text for this idea · <span data-idea-len="${k}">${i.text.trim().length}</span> characters</summary><textarea class="textarea" id="idea-x-${k}" data-idea-text="${k}" rows="7" aria-label="Text for idea ${k + 1}">${esc(i.text)}</textarea></details>
+  </li>`;
+}
+
+/** Keeps only the archetypes that the selected style can use. */
+function fitIdeasToStyle() {
+  const style = styleById(state.form.styleId);
+  for (const i of state.ideas.list) if (i.archetype && !fitFor(archByKey(i.archetype), style)?.ok) i.archetype = "";
+}
+
+function updateIdeaCount() {
+  const on = state.ideas.list.filter((i) => i.on).length;
+  $("#ideas-count").textContent = `${state.ideas.list.length} found · ${on} selected`;
+  $("#ideas-go-label").textContent = goLabel(on);
+  $("[data-idea-go]").disabled = !on;
+}
+
+async function startIdeaRuns(btn) {
+  const I = state.ideas;
+  const style = styleById(state.form.styleId);
+  const fe = $("#ideas-err");
+  const chosen = I.list.map((i, k) => ({ ...i, k })).filter((i) => i.on);
+  if (!style) {
+    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Pick a style first.</p>`;
+    return;
+  }
+  const short = chosen.find((i) => i.text.trim().length < 40);
+  if (short) {
+    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The text of idea ${short.k + 1} has fewer than 40 characters. Add text or clear the idea.</p>`;
+    return;
+  }
+  fe.innerHTML = "";
+  btn.disabled = true;
+  const ids = [];
+  try {
+    for (const i of chosen) {
+      const { id } = await api("/api/runs", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          input_text: i.text,
+          title: i.title,
+          source_id: I.sourceId,
+          template_ids: [style.id],
+          variants_per_template: state.form.variants,
+          archetype: i.archetype || null,
+        }),
+      });
+      ids.push(id);
+    }
+  } catch (error) {
+    const started = ids.length ? ` Runs ${ids.join(", ")} started before the error.` : "";
+    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Not all runs started. ${esc(error.message)}${esc(started)}</p>`;
+    btn.disabled = false;
+    if (!ids.length) return;
+    // Keep the ideas that did not start, so that the person can try again.
+    I.list = I.list.filter((_, k) => !chosen.slice(0, ids.length).some((c) => c.k === k));
+    await loadRuns();
+    $("#recent").innerHTML = recentList();
+    return;
+  }
+  state.ideas = null;
+  state.view = "cards";
+  await loadRuns();
+  toast(`${ids.length} ${ids.length === 1 ? "run" : "runs"} started, one for each idea.`);
+  location.hash = `#/runs/${ids[0]}`;
+}
+
 function bindRuns() {
   const f = state.form;
   const txt = $("#nr-text");
@@ -433,8 +554,9 @@ function bindRuns() {
   const err = $("#nr-text-err");
   const upd = () => {
     const n = txt.value.trim().length;
-    cnt.textContent = n < 40 ? `${n} characters · ${40 - n} more to reach 40` : `${n} characters`;
-    cnt.className = "count " + (n === 0 ? "" : n < 40 ? "is-low" : "is-ok");
+    const min = minChars();
+    cnt.textContent = n < min ? `${n} characters · ${min - n} more to reach ${min}` : `${n} characters`;
+    cnt.className = "count " + (n === 0 ? "" : n < min ? "is-low" : "is-ok");
   };
   const showErr = (msg) => {
     err.hidden = !msg;
@@ -445,12 +567,21 @@ function bindRuns() {
   txt.addEventListener("input", () => {
     f.text = txt.value;
     upd();
-    if (txt.value.trim().length >= 40) showErr("");
+    if (txt.value.trim().length >= minChars()) showErr("");
   });
   txt.addEventListener("blur", () => {
     const n = txt.value.trim().length;
-    if (n > 0 && n < 40) showErr(`The input text has ${n} characters. Add at least ${40 - n} more so that Edos has enough to write from.`);
+    const min = minChars();
+    if (n > 0 && n < min) showErr(`The input text has ${n} characters. Add at least ${min - n} more so that Edos has enough to write from.`);
   });
+  $("#nr-multi").addEventListener("change", (e) => {
+    f.multi = e.target.checked;
+    $("#main").innerHTML = viewRuns();
+    bindRuns();
+    $("#nr-multi").focus();
+  });
+  const maxIn = $("#nr-max");
+  if (maxIn) maxIn.addEventListener("change", () => (maxIn.value = f.maxIdeas = clamp(Math.round(Number(maxIn.value) || 5), 1, 10)));
   $("#nr-sample").addEventListener("click", () => {
     txt.value = f.text = EXAMPLE_TEXT;
     upd();
@@ -463,6 +594,11 @@ function bindRuns() {
     const s = styleById(f.styleId);
     if (f.archetype && !fitFor(archByKey(f.archetype), s)?.ok) f.archetype = "";
     $("#nr-style-prev").innerHTML = stylePreview(s);
+    if (state.ideas && !state.ideas.busy && !state.run) {
+      fitIdeasToStyle();
+      $("#results").innerHTML = ideasHTML();
+    }
+    if (!$("#nr-arch")) return;
     $("#nr-arch").outerHTML = archSelect(s);
     $("#nr-arch").addEventListener("change", onArch);
     $("#nr-arch-hint").innerHTML = archHint(s, f.archetype);
@@ -471,7 +607,7 @@ function bindRuns() {
     f.archetype = e.target.value;
     $("#nr-arch-hint").innerHTML = archHint(styleById(f.styleId), f.archetype);
   };
-  $("#nr-arch").addEventListener("change", onArch);
+  if ($("#nr-arch")) $("#nr-arch").addEventListener("change", onArch);
 
   const vin = $("#nr-var");
   const setV = (n) => {
@@ -488,8 +624,9 @@ function bindRuns() {
     e.preventDefault();
     const n = txt.value.trim().length;
     const fe = $("#nr-err");
-    if (n < 40) {
-      showErr(n === 0 ? "Paste the input text first. Edos needs at least 40 characters." : `The input text has ${n} characters. Add at least ${40 - n} more.`);
+    const min = minChars();
+    if (n < min) {
+      showErr(n === 0 ? `Paste the input text first. Edos needs at least ${min} characters.` : `The input text has ${n} characters. Add at least ${min - n} more.`);
       fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The run did not start. Fix the input text above.</p>`;
       txt.focus();
       return;
@@ -501,6 +638,10 @@ function bindRuns() {
     }
     fe.innerHTML = "";
     const btn = $("#nr-submit");
+    if (f.multi) {
+      await findIdeasFor(txt.value, btn, fe);
+      return;
+    }
     btn.disabled = true;
     try {
       const { id } = await api("/api/runs", {
@@ -526,6 +667,16 @@ function bindRuns() {
   const results = $("#results");
   results.addEventListener("click", (e) => {
     const b = e.target.closest("button");
+    if (b && state.ideas && !state.run) {
+      if (b.hasAttribute("data-idea-go")) startIdeaRuns(b);
+      if (b.hasAttribute("data-idea-discard")) {
+        confirmDlg("Discard the ideas?", "The ideas go away. The input text on the left stays.", "Discard", () => {
+          state.ideas = null;
+          results.innerHTML = emptyResults();
+        });
+      }
+      return;
+    }
     if (!b || !state.run) return;
     if (b.dataset.view) {
       state.view = b.dataset.view;
@@ -542,7 +693,27 @@ function bindRuns() {
       refreshCard(b.dataset.text, `[data-text="${b.dataset.text}"]`);
     }
   });
+  results.addEventListener("input", (e) => {
+    if (!state.ideas) return;
+    const t = e.target;
+    if (t.dataset.ideaTitle) state.ideas.list[t.dataset.ideaTitle].title = t.value;
+    if (t.dataset.ideaText) {
+      state.ideas.list[t.dataset.ideaText].text = t.value;
+      $(`[data-idea-len="${t.dataset.ideaText}"]`).textContent = t.value.trim().length;
+    }
+  });
   results.addEventListener("change", (e) => {
+    const t = e.target;
+    if (state.ideas && !state.run && (t.dataset.ideaOn || t.dataset.ideaArch)) {
+      if (t.dataset.ideaOn) {
+        state.ideas.list[t.dataset.ideaOn].on = t.checked;
+        t.closest(".idea").classList.toggle("is-off", !t.checked);
+        updateIdeaCount();
+      } else {
+        state.ideas.list[t.dataset.ideaArch].archetype = t.value;
+      }
+      return;
+    }
     const sel = e.target.closest("select[data-cmp]");
     if (!sel || !state.run) return;
     const gid = Number(sel.dataset.group);
@@ -552,6 +723,46 @@ function bindRuns() {
     body.innerHTML = compareHTML(state.run, g);
     $(`#${sel.id}`).focus();
   });
+}
+
+/** Sends the long text to the idea finder and shows the ideas on the right. */
+async function findIdeasFor(text, btn, fe) {
+  btn.disabled = true;
+  const label = btn.innerHTML;
+  btn.innerHTML = `${ic("spin", "ic-spin")}Finding ideas`;
+  state.ideas = { sourceId: null, list: [], busy: true };
+  if (state.run) {
+    // Leave the open run. The route shows the ideas pane.
+    state.run = null;
+    history.replaceState(null, "", "#/runs");
+    lastHash = "#/runs";
+    stopPolling();
+  }
+  $("#results").innerHTML = ideasHTML();
+  try {
+    const out = await api("/api/ideas", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ input_text: text, max_ideas: state.form.maxIdeas }),
+    });
+    state.ideas = {
+      sourceId: out.source_id,
+      busy: false,
+      list: out.ideas.map((i) => ({ ...i, suggested: i.archetype, on: true })),
+    };
+    fitIdeasToStyle();
+    toast(`Edos found ${out.ideas.length} ${out.ideas.length === 1 ? "idea" : "ideas"}.`);
+  } catch (error) {
+    state.ideas = null;
+    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Edos did not find the ideas. ${esc(error.message)}</p>`;
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = label;
+  }
+  if (!$("#results")) return; // the screen changed while the model worked
+  $("#results").innerHTML = state.ideas ? ideasHTML() : emptyResults();
+  const first = $(".ideas .idea input");
+  if (first) first.focus();
 }
 
 function findVariant(key) {
@@ -759,7 +970,7 @@ async function historyRows() {
     <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Passed</th><th scope="col">Input text</th><th scope="col">Style</th><th scope="col">Archetype</th><th scope="col">Started</th></tr></thead><tbody>
     ${list
       .map(
-        (r) => `<tr data-run="${r.id}"><td><a class="runlink" href="#/runs/${r.id}">Run ${r.id}</a></td><td>${badge(RSTATE, r.status)}</td><td class="num c-count">${r.counts.passed} / ${r.counts.total}</td><td class="c-snip"><span class="snip od-truncate">${esc(r.excerpt)}</span></td><td class="c-style">${esc(r.styles.map((s) => s.name).join(", "))}</td><td class="c-arch">${esc([...new Set(r.styles.map((s) => s.archetype_name))].join(", "))}</td><td class="c-date num">${esc(when(r.created_at))}</td></tr>`,
+        (r) => `<tr data-run="${r.id}"><td><a class="runlink" href="#/runs/${r.id}">Run ${r.id}</a></td><td>${badge(RSTATE, r.status)}</td><td class="num c-count">${r.counts.passed} / ${r.counts.total}</td><td class="c-snip"><span class="snip od-truncate">${r.title ? `<strong>${esc(r.title)}</strong> · ` : ""}${esc(r.excerpt)}</span></td><td class="c-style">${esc(r.styles.map((s) => s.name).join(", "))}</td><td class="c-arch">${esc([...new Set(r.styles.map((s) => s.archetype_name))].join(", "))}</td><td class="c-date num">${esc(when(r.created_at))}</td></tr>`,
       )
       .join("")}</tbody></table>`;
 }

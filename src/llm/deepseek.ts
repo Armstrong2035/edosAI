@@ -17,7 +17,8 @@ interface DeepSeekResponse {
   error?: { message?: string };
 }
 
-async function chat(messages: ChatMessage[], jsonMode: boolean): Promise<string> {
+/** One chat call. `maxTokens` raises the output limit for a long reply. */
+export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens?: number): Promise<string> {
   const res = await fetch(`${config.deepseek.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -29,8 +30,9 @@ async function chat(messages: ChatMessage[], jsonMode: boolean): Promise<string>
       messages,
       temperature: config.deepseek.temperature,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
     }),
-    signal: AbortSignal.timeout(120_000),
+    signal: AbortSignal.timeout(maxTokens ? 300_000 : 120_000),
   });
 
   if (!res.ok) {

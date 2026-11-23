@@ -24,7 +24,9 @@ import { injectSlide } from "../src/templates/inject.js";
 import { generateMockContent } from "../src/llm/mock.js";
 import { buildUserPrompt } from "../src/llm/prompts.js";
 import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
-import { parseArchetypeInput } from "../src/archetypes/store.js";
+import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js";
+import { buildIdeasPrompt, findIdeasMock, parseIdeas } from "../src/llm/ideas.js";
+import Database from "better-sqlite3";
 import type { Archetype, SlotSchema, TemplateRecord } from "../src/types.js";
 
 const OUT = path.join(config.storageDir, "_verify");
@@ -162,6 +164,8 @@ async function main(): Promise<void> {
   await verifyTypedSlides(schema);
   await verifyEmbeddedFonts();
   verifyArchetypes(schema);
+  verifyStarters();
+  verifyIdeas();
 
   console.log(
     failures === 0
@@ -552,6 +556,86 @@ function verifyArchetypes(roleSchema: SlotSchema): void {
     }
   }
   check("mock content follows the archetype", mockOk);
+}
+
+/**
+ * Starter archetypes: each one is valid, the locked ones fit the editorial
+ * style, and the seed adds each starter once.
+ */
+function verifyStarters(): void {
+  console.log("\nStarter archetypes");
+  const file = path.join(config.root, "archetypes", "starters.json");
+  const list = (JSON.parse(fs.readFileSync(file, "utf8")) as { archetypes: Array<{ key: string }> }).archetypes;
+  const editorial = getTemplateBySlug("god-protocol-editorial-v1");
+  let valid = true;
+  let lockedFit = true;
+  for (const raw of list) {
+    try {
+      const a = { key: raw.key, ...parseArchetypeInput(raw) };
+      if (a.steps && editorial && fitProblem(editorial.slot_schema, editorial.name, a)) lockedFit = false;
+    } catch {
+      valid = false;
+    }
+  }
+  check("every starter archetype is valid", valid, `${list.length} starters`);
+  check("the locked starters fit the editorial style", !!editorial && lockedFit);
+
+  const schemaSql = fs.readFileSync(path.join(config.root, "src", "db", "schema.sql"), "utf8");
+  const fresh = new Database(":memory:");
+  fresh.exec(schemaSql);
+  const first = seedArchetypes(fresh, false);
+  fresh.prepare(`DELETE FROM archetypes WHERE key = ?`).run(list[0]!.key);
+  const again = seedArchetypes(fresh, true);
+  check("a new database gets every starter once", first === list.length && again === 0, `${first}, then ${again}`);
+
+  // A database from before archetype_seeds, with one first starter deleted.
+  const old = new Database(":memory:");
+  old.exec(schemaSql);
+  old.prepare(
+    `INSERT INTO archetypes (key, name, instruction, position) VALUES ('myth_buster', 'Myth buster', 'x', 1)`,
+  ).run();
+  const added = seedArchetypes(old, true);
+  const keys = (old.prepare(`SELECT key FROM archetypes`).all() as Array<{ key: string }>).map((r) => r.key);
+  check(
+    "an old database gets only the new starters",
+    !keys.includes("verse_study") && keys.includes("scripture_walkthrough"),
+    `${added} added`,
+  );
+  fresh.close();
+  old.close();
+}
+
+/** The idea finder: the reply rules, the mock and the prompt. */
+function verifyIdeas(): void {
+  console.log("\nIdeas from a long text");
+  const long = "x".repeat(60);
+  const ideas = parseIdeas(
+    {
+      ideas: [
+        { title: "One", summary: "S", text: long, archetype: "myth_buster" },
+        { title: "Short", text: "too short" },
+        { title: "", text: long, archetype: "no_such_key" },
+      ],
+    },
+    10,
+    ["myth_buster"],
+  );
+  check("drops an idea with too little text", ideas.length === 2);
+  check("keeps a known archetype key", ideas[0]!.archetype === "myth_buster");
+  check("sets an unknown archetype key to null", ideas[1]!.archetype === null);
+  check("gives an idea with no title a title from its text", ideas[1]!.title.length > 0);
+  expectViolation("rejects a reply with no ideas array", () => parseIdeas({}, 5, []));
+  expectViolation("rejects a reply with no usable idea", () => parseIdeas({ ideas: [{ text: "a" }] }, 5, []));
+  check("keeps at most the asked number of ideas", parseIdeas({ ideas: [{ text: long }, { text: long }] }, 1, []).length === 1);
+
+  const paras = ["First idea. ".repeat(10), "Second idea. ".repeat(10), "Third idea. ".repeat(10)].join("\n\n");
+  check("the mock gives one idea for each paragraph", findIdeasMock(paras, 5).length === 3);
+  check("the mock keeps the most ideas", findIdeasMock(paras, 2).length === 2);
+  check("the mock cuts one long paragraph into parts", findIdeasMock("A sentence here. ".repeat(100), 5).length > 1);
+  const prompt = buildIdeasPrompt("Some text.", 4, [
+    { key: "k1", name: "Name", description: "D", instruction: "I", min_slides: null, max_slides: null, steps: null },
+  ]);
+  check("the ideas prompt lists the archetypes and the limit", prompt.includes("- k1: Name") && prompt.includes("at most 4"));
 }
 
 main()

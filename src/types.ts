@@ -191,10 +191,24 @@ export type VariantStatus =
 export interface GenerationRun {
   id: number;
   input_text: string;
+  /** The name of the idea, when the run came from a long text. Null otherwise. */
+  title: string | null;
+  /** The long text that the idea came from. Null for a run from one text. */
+  source_id: number | null;
   selected_template_ids: number[];
   variants_per_template: number;
   status: RunStatus;
   created_at: string;
+}
+
+/** One idea that the idea finder found in a long text. */
+export interface Idea {
+  title: string;
+  summary: string;
+  /** The parts of the source that carry the idea. A run uses it as its input text. */
+  text: string;
+  /** The archetype that the model suggests, or null. */
+  archetype: string | null;
 }
 
 export interface CarouselVariant {

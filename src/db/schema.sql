@@ -16,9 +16,18 @@ CREATE TABLE IF NOT EXISTS templates (
   active         INTEGER NOT NULL DEFAULT 1
 );
 
+-- A long text, such as a transcript, that the idea finder split into ideas.
+CREATE TABLE IF NOT EXISTS sources (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  text        TEXT NOT NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS generation_runs (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,
   input_text            TEXT NOT NULL,
+  title                 TEXT,            -- the idea name, or NULL
+  source_id             INTEGER REFERENCES sources(id),  -- the long text, or NULL
   selected_template_ids TEXT NOT NULL,   -- JSON array
   variants_per_template INTEGER NOT NULL,
   status                TEXT NOT NULL DEFAULT 'pending',

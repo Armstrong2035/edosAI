@@ -431,6 +431,30 @@ that the selected style cannot use is disabled. The default is "Let the model ch
 terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
 start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
 
+## Several carousels from one long text
+
+A long text, such as a transcript, can hold more than one idea. Edos can find the separate
+ideas and start one run for each idea.
+
+1. On the Runs screen, paste the long text. The text must have at least 200 characters.
+2. Select "Several ideas".
+3. Pick a style, the most ideas, and the variants for each idea.
+4. Click "Find ideas".
+5. Clear the ideas that you do not want.
+6. Change the title, the narrative archetype or the text of an idea, if necessary.
+7. Click "Start runs".
+
+The model reads the text and gives each idea a title, a summary and the parts of the text that
+carry the idea. It skips greetings and announcements. It also suggests an archetype for each
+idea. When the selected style cannot use the suggestion, the idea uses "Let the model choose".
+
+Each idea starts a normal run, with the text of the idea as its input text. The runs from one
+text stay together. Each run shows its idea title and links to the other runs from the same
+text. Run history shows the title, and the search finds it.
+
+The database keeps the long text in the `sources` table. Without a DeepSeek key, the mock makes
+one idea from each paragraph.
+
 ## Validation layers
 
 | Layer | Catches | Cost |
@@ -546,7 +570,8 @@ scripts/
 | `GET /api/health` | Which content source and vision setting are live |
 | `GET /api/templates` | Templates with slot schemas and thumbnails |
 | `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
-| `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype? }` → `{ id }` |
+| `POST /api/ideas` | `{ input_text, max_ideas? }` → `{ source_id, ideas[] }`. Each idea has `title`, `summary`, `text` and `archetype` |
+| `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype?, title?, source_id? }` → `{ id }` |
 | `GET /api/runs/:id` | Run status with variants grouped by template |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
 
