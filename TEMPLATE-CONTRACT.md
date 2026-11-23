@@ -216,31 +216,17 @@ belong to its type, or a missing slot of its type.
 
 ### Archetypes
 
-A typed template can declare archetypes. An archetype is an order of slide types. The person
-who starts a run picks one archetype for the template, or lets the model choose the types.
+Archetypes are not part of a template. They are shared narrative instructions, and every
+template can use them. See "Narrative archetypes" in `README.md`. Do not put an `archetypes`
+block in `schema.json` or in `slots.map.json`. The registry ignores it and prints a warning.
 
-```json
-"archetypes": {
-  "verse_study": {
-    "name": "Verse study",
-    "description": "One passage, the points it makes, and a question.",
-    "steps": ["cover", "scripture", { "type": "point", "min": 1, "max": 3 }, "reflection", "close"]
-  }
-}
-```
+A template affects archetypes in two ways:
 
-- A step that is a string means exactly one slide of that type.
-- A step with `min` and `max` repeats. The model picks the count from the input text.
-- `min: 0` makes a step optional.
-- Each step type must exist in `slide_types`.
-- The slide range of the archetype must overlap `min_slides` to `max_slides`.
-
-You can also edit archetypes on the Archetypes screen of the dashboard. A save there writes
-this block, and the matching `slots.map.json` of an imported template.
-
-When a run uses an archetype, the prompt gives the model the order and the ranges.
-Validation rejects a reply whose types do not follow the order. The other archetypes do not
-reach the prompt.
+- A run uses the part of the archetype's slide range that is inside `min_slides` to
+  `max_slides`. When the two ranges do not overlap, the template cannot use the archetype.
+- An archetype with a locked order names slide types. Only a typed template with each of
+  those types can use it. Give a slide type a name that says its job, such as `scripture` or
+  `close`, so that an author can find it.
 
 ### Fonts
 

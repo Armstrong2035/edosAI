@@ -4,7 +4,6 @@ import { config } from "../config.js";
 import { deactivateMissingTemplates, listTemplates, upsertTemplate } from "../db/repo.js";
 import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.js";
 import { embedFonts, fontListProblem } from "./fonts.js";
-import { archetypeProblem } from "./archetype.js";
 import type { SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
@@ -73,8 +72,10 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   const typed = s.slide_types !== undefined;
   if (typed) validateSlideTypes(s, fail);
 
-  const archetypeError = archetypeProblem(s);
-  if (archetypeError) fail(archetypeError);
+  if ((s as { archetypes?: unknown }).archetypes !== undefined) {
+    // Archetypes are shared now, in the archetypes table. Ignore the old block.
+    console.warn(`[templates] ${slug}: schema.json has "archetypes", which is not used. Edit archetypes on the Archetypes screen.`);
+  }
 
   if (s.slide_number_pad !== undefined) {
     const pad = s.slide_number_pad;

@@ -1,7 +1,7 @@
 import { config } from "../config.js";
 import { SYSTEM_PROMPT, buildRetryPrompt, buildUserPrompt } from "./prompts.js";
 import { SchemaViolation, parseJsonLoose, validateResponse } from "./validate.js";
-import type { LLMSlideResponse, SlotSchema } from "../types.js";
+import type { Archetype, LLMSlideResponse, SlotSchema } from "../types.js";
 
 interface ChatMessage {
   role: "system" | "user" | "assistant";
@@ -57,7 +57,7 @@ export async function generateContent(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
-  archetype?: string | null,
+  archetype?: Archetype | null,
 ): Promise<{ validated: LLMSlideResponse; raw: unknown }> {
   const userPrompt = buildUserPrompt(inputText, schema, variantIndex, archetype);
   let lastError: unknown;
@@ -97,7 +97,7 @@ export async function rewriteSlot(
   slotName: string,
   currentText: string,
   targetCharCount: number,
-  archetype?: string | null,
+  archetype?: Archetype | null,
 ): Promise<string> {
   const text = await chat(
     [

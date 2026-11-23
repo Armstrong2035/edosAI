@@ -59,7 +59,8 @@ const state = {
   openText: {},
   poll: null,
   announced: new Set(),
-  arch: { styleId: null, key: null, draft: null, dirty: false },
+  archetypes: [], // shared, from /api/archetypes
+  arch: { key: null, draft: null, dirty: false },
 };
 
 /* -------------------------------------------------------------- badges */
@@ -119,14 +120,19 @@ function styleOptions(sel, list = state.templates) {
     .join("");
 }
 
+/** How an archetype fits a style, from the server: { ok, problem, count }. */
+const fitFor = (a, style) => (a && style ? a.fits.find((f) => f.template_id === style.id) : null) || null;
+
 function archOptions(style, sel) {
-  const list = style.archetypes || [];
+  const list = state.archetypes;
   return (
     `<optgroup label="Automatic"><option value="" ${sel ? "" : "selected"}>Let the model choose</option></optgroup>` +
     (list.length
-      ? `<optgroup label="${esc(groupOf(style))}">${list
+      ? `<optgroup label="Archetypes">${list
           .map((a) => {
-            const c = a.count.min === a.count.max ? a.count.min : `${a.count.min}–${a.count.max}`;
+            const fit = fitFor(a, style);
+            if (!fit || !fit.ok) return `<option value="${esc(a.key)}" disabled>${esc(a.name)} · not for this style</option>`;
+            const c = fit.count.min === fit.count.max ? fit.count.min : `${fit.count.min}–${fit.count.max}`;
             return `<option value="${esc(a.key)}" ${a.key === sel ? "selected" : ""}>${esc(a.name)} · ${c} slides</option>`;
           })
           .join("")}</optgroup>`
@@ -162,18 +168,12 @@ function stylePreview(s) {
 
 function archHint(s, key) {
   if (!s) return "";
-  if (!isTypedStyle(s)) {
-    return `<div class="alert" data-tone="info">${ic("alert")}<span><strong>${esc(s.name)}</strong> is an older style with fixed roles (first, middle and last slide), so it does not use archetypes.</span></div>`;
-  }
-  if (!s.archetypes || s.archetypes.length === 0) {
-    return `<div class="arch-hint"><p class="small">This style has no archetypes yet. The model picks the slide types. <a href="#/archetypes/${s.id}">Make an archetype</a></p></div>`;
-  }
   if (!key) {
-    return `<div class="arch-hint"><p class="small">The model picks the slide types that suit the text. Each variant shows the types it used.</p></div>`;
+    return `<div class="arch-hint"><p class="small">The model chooses the narrative${isTypedStyle(s) ? " and the slide types" : ""} that suit the text. <a href="#/archetypes">Edit archetypes</a></p></div>`;
   }
-  const a = s.archetypes.find((x) => x.key === key);
+  const a = archByKey(key);
   if (!a) return "";
-  return `<div class="arch-hint">${orderChips(a.steps)}${a.description ? `<p class="small muted">${esc(a.description)}</p>` : ""}</div>`;
+  return `<div class="arch-hint">${a.description ? `<p class="small">${esc(a.description)}</p>` : ""}${a.steps ? orderChips(a.steps) : ""}<details class="disc"><summary>Instruction for the model</summary><p class="small muted" style="white-space:pre-wrap">${esc(a.instruction)}</p></details></div>`;
 }
 
 function jobsLine(n) {
@@ -242,13 +242,8 @@ function viewRuns() {
 }
 
 function archSelect(style) {
-  const disabled = !isTypedStyle(style) || !(style.archetypes || []).length;
-  const options = !style
-    ? "<option>Pick a style first</option>"
-    : !isTypedStyle(style)
-      ? "<option>Not available for this style</option>"
-      : archOptions(style, state.form.archetype);
-  return `<select class="select" id="nr-arch" aria-describedby="nr-arch-hint" ${disabled ? "disabled" : ""}>${options}</select>`;
+  const options = style ? archOptions(style, state.form.archetype) : "<option>Pick a style first</option>";
+  return `<select class="select" id="nr-arch" aria-describedby="nr-arch-hint" ${style ? "" : "disabled"}>${options}</select>`;
 }
 
 function recentList() {
@@ -283,8 +278,8 @@ function resultsHTML(run) {
 }
 
 function archetypeLabel(g) {
-  if (!g.typed) return "Fixed roles";
-  return g.archetype ? g.archetype.name : "Let the model choose";
+  if (!g.archetype) return "Let the model choose";
+  return g.archetype.deleted ? `${g.archetype.name} (deleted)` : g.archetype.name;
 }
 
 function runHead(run) {
@@ -302,7 +297,7 @@ function runHead(run) {
       <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(g.width, g.height)}</dd></div>
       <div><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></div>
     </dl>` : ""}
-    ${g && g.archetype ? orderChips(g.archetype.steps) : ""}
+    ${g && g.archetype && g.archetype.steps ? orderChips(g.archetype.steps) : ""}
     <details class="disc"><summary>Input text · ${run.input_text.length} characters</summary><p class="input-text">${esc(run.input_text)}</p></details>
   </header>`;
 }
@@ -466,7 +461,7 @@ function bindRuns() {
   $("#nr-style").addEventListener("change", (e) => {
     f.styleId = Number(e.target.value);
     const s = styleById(f.styleId);
-    if (!(s.archetypes || []).some((a) => a.key === f.archetype)) f.archetype = "";
+    if (f.archetype && !fitFor(archByKey(f.archetype), s)?.ok) f.archetype = "";
     $("#nr-style-prev").innerHTML = stylePreview(s);
     $("#nr-arch").outerHTML = archSelect(s);
     $("#nr-arch").addEventListener("change", onArch);
@@ -515,7 +510,7 @@ function bindRuns() {
           input_text: txt.value,
           template_ids: [style.id],
           variants_per_template: f.variants,
-          archetypes: f.archetype && isTypedStyle(style) ? { [style.id]: f.archetype } : {},
+          archetype: f.archetype || null,
         }),
       });
       state.view = "cards";
@@ -715,11 +710,9 @@ state.hist = histDefaults();
 let histTotal = 0;
 let histTimer = null;
 
-/** Archetype filter values: a key, "auto" (the model chose) or "roles" (older style). */
+/** Archetype filter values: a key, or "auto" when the model chose. */
 function archetypeFilterOptions(sel) {
-  const seen = new Map();
-  for (const t of state.templates) for (const a of t.archetypes || []) if (!seen.has(a.key)) seen.set(a.key, a.name);
-  const opts = [["", "All archetypes"], ["auto", "Let the model choose"], ["roles", "Fixed roles"], ...seen.entries()];
+  const opts = [["", "All archetypes"], ["auto", "Let the model choose"], ...state.archetypes.map((a) => [a.key, a.name])];
   return opts.map(([v, l]) => `<option value="${esc(v)}" ${sel === v ? "selected" : ""}>${esc(l)}</option>`).join("");
 }
 
@@ -814,8 +807,7 @@ function viewStyles() {
   const body = ordered.length
     ? ordered
         .map(([g, list], gi) => {
-          const archetypes = new Set(list.flatMap((t) => (t.archetypes || []).map((a) => a.key)));
-          return `<section class="group" aria-labelledby="g-${gi}"><div class="group-head"><h2 id="g-${gi}">${esc(g)}</h2><span class="muted small">${list.length} ${list.length === 1 ? "style" : "styles"}${archetypes.size ? ` · ${archetypes.size} ${archetypes.size === 1 ? "archetype" : "archetypes"}` : ""}</span></div>${list.map(styleCard).join("")}</section>`;
+          return `<section class="group" aria-labelledby="g-${gi}"><div class="group-head"><h2 id="g-${gi}">${esc(g)}</h2><span class="muted small">${list.length} ${list.length === 1 ? "style" : "styles"}</span></div>${list.map(styleCard).join("")}</section>`;
         })
         .join("")
     : `<div class="card empty">${ic("styles")}<h2>No styles yet</h2><p>Add a style to the templates folder, or import a design with <code>npm run import-html</code>.</p></div>`;
@@ -833,9 +825,8 @@ function styleCard(s) {
         <div><dt>Slides</dt><dd>${s.min_slides}–${s.max_slides}</dd></div>
         <div><dt>Kind</dt><dd>${s.kind === "image" ? "Image style" : "HTML style"}</dd></div>
         <div><dt>Structure</dt><dd>${typed ? `${s.slide_types.length} slide types` : "Fixed roles"}</dd></div>
-        ${typed ? `<div><dt>Archetypes</dt><dd>${(s.archetypes || []).length || "None"}</dd></div>` : ""}
       </dl>
-      <div class="od-cluster"><button class="btn btn-sm btn-primary" data-use="${s.id}">Use in a new run</button>${typed ? `<a class="btn btn-sm" href="#/archetypes/${s.id}">Edit archetypes</a>` : ""}${s.kind === "image" ? `<a class="btn btn-sm" href="/editor.html">Edit layout</a>` : ""}</div></div>
+      <div class="od-cluster"><button class="btn btn-sm btn-primary" data-use="${s.id}">Use in a new run</button>${s.kind === "image" ? `<a class="btn btn-sm" href="/editor.html">Edit layout</a>` : ""}</div></div>
     <div class="scard-types"><p class="pad eyebrow">${typed ? "Slide types" : "Roles"}</p>
       <div class="od-rail strip" style="--od-rail-pad:24px" role="list" aria-label="${esc(s.name)} ${typed ? "slide types" : "roles"}">${previews
         .map(
@@ -855,115 +846,126 @@ function bindStyles() {
     if (!b) return;
     const s = styleById(b.dataset.use);
     state.form.styleId = s.id;
-    if (!(s.archetypes || []).some((a) => a.key === state.form.archetype)) state.form.archetype = "";
+    if (state.form.archetype && !fitFor(archByKey(state.form.archetype), s)?.ok) state.form.archetype = "";
     location.hash = "#/runs";
     toast(`${s.name} is selected for the new run.`);
   });
 }
 
 /* ======================================================================
-   Screen: Archetypes
+   Screen: Archetypes (shared by every style)
    ====================================================================== */
-const typedStyles = () => state.templates.filter(isTypedStyle);
-const archRange = (d) => [d.steps.reduce((n, s) => n + s.min, 0), d.steps.reduce((n, s) => n + s.max, 0)];
-const stepCountText = (d) => {
-  const [lo, hi] = archRange(d);
-  return `${lo === hi ? lo : `${lo}–${hi}`} slides · ${d.steps.length} ${d.steps.length === 1 ? "step" : "steps"}`;
-};
+const archByKey = (key) => state.archetypes.find((a) => a.key === key) || null;
+/** Every slide type name of every style, in first-seen order. Locked steps pick from these. */
+const allTypeNames = () => [...new Set(state.templates.filter(isTypedStyle).flatMap((t) => t.slide_types.map((x) => x.name)))];
+const numOrNull = (v) => (v === "" || v === null || v === undefined ? null : clamp(Math.round(Number(v)) || 1, 1, 30));
 
-/** The style on screen. Only a style with slide types can have archetypes. */
-function archStyle() {
-  const a = state.arch;
-  let s = styleById(a.styleId);
-  if (!isTypedStyle(s)) {
-    s = typedStyles()[0] || null;
-    a.styleId = s ? s.id : null;
-    a.key = null;
-    a.draft = null;
+/** The slide range of a draft in words, from its range and its locked steps. */
+function draftRange(d) {
+  let lo = d.min ?? 1;
+  let hi = d.max ?? Infinity;
+  if (d.locked) {
+    lo = Math.max(lo, d.steps.reduce((n, s) => n + s.min, 0));
+    hi = Math.min(hi, d.steps.reduce((n, s) => n + s.max, 0));
   }
-  return s;
+  return [lo, hi];
+}
+const rangeText = ([lo, hi]) => (hi === Infinity ? `${lo}+` : lo === hi ? String(lo) : `${lo}–${hi}`);
+
+/** The same rule as the server's fitProblem. Returns a reason, or null when the style can use the draft. */
+function draftFit(t, d) {
+  if (d.locked) {
+    if (!isTypedStyle(t)) return "It has fixed roles, not slide types, so it cannot follow a locked order.";
+    const names = new Set(t.slide_types.map((x) => x.name));
+    const missing = [...new Set(d.steps.map((s) => s.type))].filter((x) => !names.has(x));
+    if (missing.length) return `It has no ${missing.map((m) => `“${typeLabel(m)}”`).join(", ")} slide ${missing.length === 1 ? "type" : "types"}.`;
+  }
+  const [lo, hi] = draftRange(d);
+  if (Math.max(lo, t.min_slides) > Math.min(hi, t.max_slides)) return `It allows ${t.min_slides}–${t.max_slides} slides.`;
+  return null;
 }
 
-/** The archetype in the editor. Edits go to this copy until a save. */
-function archDraft(s) {
+function archToDraft(a) {
+  return {
+    key: a.key,
+    name: a.name,
+    desc: a.description || "",
+    instruction: a.instruction || "",
+    min: a.min_slides,
+    max: a.max_slides,
+    locked: !!a.steps,
+    steps: a.steps ? a.steps.map((s) => ({ ...s })) : defaultSteps(),
+    isNew: false,
+  };
+}
+function defaultSteps() {
+  const types = allTypeNames();
+  if (!types.length) return [];
+  const steps = [{ type: types[0], min: 1, max: 1 }];
+  if (types.length > 2) steps.push({ type: types[1], min: 1, max: 3 });
+  steps.push({ type: types[types.length - 1], min: 1, max: 1 });
+  return steps;
+}
+
+function archDraft() {
   const a = state.arch;
-  if (!a.draft && s) {
-    const list = s.archetypes || [];
-    const src = list.find((x) => x.key === a.key) || list[0];
+  if (!a.draft) {
+    const src = archByKey(a.key) || state.archetypes[0];
     if (src) {
       a.key = src.key;
-      a.draft = { key: src.key, name: src.name, desc: src.description || "", steps: src.steps.map((x) => ({ ...x })), isNew: false };
+      a.draft = archToDraft(src);
     }
   }
   return a.draft;
 }
 
-/** The same plan as the server's planTypes: each step at its minimum, then extra slides in order. */
-function planOrder(d, wanted) {
-  const counts = d.steps.map((s) => s.min);
-  let extra = wanted - counts.reduce((x, y) => x + y, 0);
-  while (extra > 0) {
-    let added = false;
-    d.steps.forEach((s, i) => {
-      if (extra > 0 && counts[i] < s.max) { counts[i]++; extra--; added = true; }
-    });
-    if (!added) break;
-  }
-  return d.steps.flatMap((s, i) => Array(counts[i]).fill(s.type));
-}
-
-/** A key for a new archetype, from its name: "Verse study" → "verse_study". */
-function newArchKey(name, list) {
-  let base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "archetype";
-  if (!/^[a-z]/.test(base)) base = `a_${base}`;
-  let key = base;
-  for (let n = 2; list.some((x) => x.key === key); n++) key = `${base}_${n}`;
-  return key;
-}
-
 function viewArch() {
-  const s = archStyle();
-  const head = (extra = "") => `<div class="page-head"><div><h1 tabindex="-1" class="pfocus">Archetypes</h1><p>An archetype is an order of slide types. A step can repeat inside a range. Runs can also let the model choose.</p></div>${extra}</div>`;
-  if (!s) {
-    return `<div class="page">${head()}<div class="card empty">${ic("arch")}<h2>No style has slide types yet</h2><p>Archetypes need a style with slide types. Import a design with <code>npm run import-html</code>, or add <code>slide_types</code> to a style's <code>schema.json</code>.</p><a class="btn" href="#/styles">${ic("styles", "ic-sm")}Open the Styles library</a></div></div>`;
-  }
   const a = state.arch;
-  const d = archDraft(s);
-  const list = s.archetypes || [];
-  const picker = `<div class="field" style="min-width:240px"><label class="label" for="a-style">Style</label><select class="select" id="a-style">${styleOptions(s.id, typedStyles())}</select></div>`;
-  const items = list.map(
-    (x) => `<li><button class="item" data-pick="${esc(x.key)}" ${d && !d.isNew && x.key === d.key ? 'aria-current="true"' : ""}><span class="nm">${esc(x.name)}</span><span class="sub">${stepCountText(x)}</span></button></li>`,
-  );
+  const d = archDraft();
+  const items = state.archetypes.map((x) => {
+    const fits = x.fits.filter((f) => f.ok).length;
+    return `<li><button class="item" data-pick="${esc(x.key)}" ${d && !d.isNew && x.key === d.key ? 'aria-current="true"' : ""}><span class="nm">${esc(x.name)}</span><span class="sub">${x.min_slides === null && x.max_slides === null && !x.steps ? "Each style's range" : `${esc(x.range_text)} slides`} · fits ${fits} of ${x.fits.length} styles${x.steps ? " · locked order" : ""}</span></button></li>`;
+  });
   if (d && d.isNew) items.push(`<li><button class="item" aria-current="true"><span class="nm">${esc(d.name || "Untitled archetype")}</span><span class="sub">New · not saved</span></button></li>`);
-  const files = s.archetype_files;
-  const filesNote = files
-    ? `<p class="hint save-note">A save writes <code>${esc(files.schema)}</code>${files.map ? ` and <code>${esc(files.map)}</code>, so a new import keeps the change` : ""}.</p>`
-    : "";
 
-  return `<div class="page">${head(picker)}
+  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Archetypes</h1><p>An archetype tells the model how to tell the story. Every style can use every archetype. The style gives the look, and the archetype gives the narrative.</p></div></div>
     <div class="arch-layout">
-      <nav class="card alist" aria-label="Archetypes of ${esc(s.name)}"><span class="eyebrow">${esc(groupOf(s))} · ${esc(s.name)}</span>
+      <nav class="card alist" aria-label="Archetypes"><span class="eyebrow">All archetypes</span>
         ${items.length ? `<ul>${items.join("")}</ul>` : `<p class="small muted">No archetypes yet.</p>`}
         <button class="btn btn-sm" id="a-new">${ic("plus", "ic-sm")}New archetype</button></nav>
       ${d ? `<section class="card aedit" aria-labelledby="a-h">
         <div class="od-row" style="flex-wrap:wrap"><h2 id="a-h" class="od-fill">${esc(d.name || "Untitled archetype")}</h2><span id="a-dirty"></span></div>
         <div class="aedit-top">
           <div class="field"><label class="label" for="a-name">Name</label><input class="input" id="a-name" maxlength="60" value="${esc(d.name)}" aria-describedby="a-name-err"><p class="err" id="a-name-err" hidden></p></div>
-          <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><p class="hint">The run form shows this text under the archetype. The model does not see it.</p></div>
+          <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><p class="hint">The run form shows this text. The model does not see it.</p></div>
         </div>
-        <div class="field"><div class="label-row"><span class="label" id="steps-lbl">Steps</span><span class="hint">Set the repeat range for each step. A minimum of 0 makes the step optional.</span></div>
-          <ol class="steps" id="a-steps" aria-labelledby="steps-lbl">${stepRows(d, s)}</ol>
-          <div><button class="btn btn-sm" id="a-add">${ic("plus", "ic-sm")}Add step</button></div></div>
-        <div class="summary" id="a-sum">${archSummary(d, s)}</div>
+        <div class="field">
+          <div class="label-row"><label class="label" for="a-ins">Instruction for the model</label><span class="count" id="a-ins-count"></span></div>
+          <textarea class="textarea" id="a-ins" rows="6" maxlength="2000" aria-describedby="a-ins-hint a-ins-err">${esc(d.instruction)}</textarea>
+          <p class="err" id="a-ins-err" hidden></p>
+          <p class="hint" id="a-ins-hint">Say how to tell the story: what to open with, what comes next, and how to end. Describe the job of each part, for example “a slide that gives the passage”. Each style maps the job to its own slide types.</p>
+        </div>
+        <div class="field">
+          <span class="label" id="a-range-lbl">Slide range <span class="muted" style="font-weight:400">(optional)</span></span>
+          <div class="rep" role="group" aria-labelledby="a-range-lbl"><label for="a-min">From</label><input class="input" type="number" min="1" max="30" id="a-min" value="${d.min ?? ""}" placeholder="—"><label for="a-max">to</label><input class="input" type="number" min="1" max="30" id="a-max" value="${d.max ?? ""}" placeholder="—"><span>slides</span></div>
+          <p class="hint">Leave a box empty to use the range of each style.</p>
+        </div>
+        <div class="field">
+          <label class="check"><input type="checkbox" id="a-lock" ${d.locked ? "checked" : ""}> <span><strong>Lock the order of slide types</strong><br><span class="hint">Only styles with each of these slide types can use the archetype. Without a lock, the model picks the slide types that suit the instruction.</span></span></label>
+          <div id="a-lockbox" ${d.locked ? "" : "hidden"}>
+            <ol class="steps" id="a-steps" aria-label="Locked steps">${stepRows(d)}</ol>
+            <div><button class="btn btn-sm" id="a-add">${ic("plus", "ic-sm")}Add step</button></div>
+          </div>
+        </div>
+        <div class="summary" id="a-sum">${archSummary(d)}</div>
         <div id="a-err" role="alert"></div>
         <div class="bar-actions"><button class="btn btn-primary" id="a-save">Save archetype</button><button class="btn" id="a-discard">Discard changes</button><span class="od-fill"></span><button class="btn btn-ghost btn-danger" id="a-del">${ic("trash", "ic-sm")}Delete</button></div>
-        ${filesNote}
-      </section>` : `<div class="card empty">${ic("arch")}<h2>No archetypes yet</h2><p>Make the first archetype for ${esc(s.name)}. Until then, runs in this style let the model choose the slide types.</p></div>`}
+      </section>` : `<div class="card empty">${ic("arch")}<h2>No archetypes yet</h2><p>Make the first archetype. Until then, the model chooses the narrative of each run.</p></div>`}
     </div></div>`;
 }
 
-function stepRows(d, s) {
-  const types = s.slide_types.map((t) => t.name);
+function stepRows(d) {
+  const types = allTypeNames();
   return d.steps
     .map(
       (st, i) => `<li class="step-row" data-i="${i}">
@@ -977,44 +979,60 @@ function stepRows(d, s) {
 }
 
 /** The problems that stop a save, in words. An empty list means the draft can be saved. */
-function archProblems(d, s) {
+function archProblems(d) {
   const out = [];
-  const bad = d.steps.findIndex((x) => x.min > x.max);
-  if (bad >= 0) out.push(`Step ${bad + 1}: the minimum is larger than the maximum. Make the minimum equal to or smaller than the maximum.`);
-  const [lo, hi] = archRange(d);
-  if (bad < 0 && hi === 0) out.push("Every step has a maximum of 0. Give one step or more a maximum of 1 or more.");
-  else if (bad < 0 && (lo > s.max_slides || hi < s.min_slides)) out.push(`${s.name} allows ${s.min_slides}–${s.max_slides} slides. This archetype gives ${lo}–${hi}.`);
+  if (d.min !== null && d.max !== null && d.min > d.max) out.push("The slide range starts above its end. Make the first number equal to or smaller than the second.");
+  if (d.locked) {
+    if (!d.steps.length) out.push("A locked order needs one step or more.");
+    const bad = d.steps.findIndex((x) => x.min > x.max);
+    if (bad >= 0) out.push(`Step ${bad + 1}: the minimum is larger than the maximum. Make the minimum equal to or smaller than the maximum.`);
+  }
+  if (!out.length && state.templates.length && state.templates.every((t) => draftFit(t, d))) {
+    out.push("No style can use this archetype. Change the slide range or the locked steps.");
+  }
   return out;
 }
 
-function archSummary(d, s) {
-  const problems = archProblems(d, s);
-  const [lo, hi] = archRange(d);
-  const cLo = Math.max(lo, s.min_slides);
-  const cHi = Math.min(hi, s.max_slides);
-  const clipped = !problems.length && (lo < s.min_slides || hi > s.max_slides);
-  const range = problems.length ? "—" : cLo === cHi ? String(cLo) : `${cLo}–${cHi}`;
-  const fit = problems.length
-    ? ""
-    : `<ul class="fit" aria-label="Style fit"><li><span class="ok">${ic("check", "ic-sm")}</span><span>${
-        clipped
-          ? `Fits ${esc(s.name)}. The steps allow ${lo}–${hi} slides. Runs use ${cLo}–${cHi}, the part inside the style's ${s.min_slides}–${s.max_slides}.`
-          : `Fits ${esc(s.name)} (${s.min_slides}–${s.max_slides} slides)`
-      }</span></li></ul>`;
-  const order = problems.length ? [] : planOrder(d, s.min_slides);
-  const ar = ratioOf(s.width, s.height);
-  const previews = new Map((s.previews || []).map((p) => [p.key, p.image_url]));
-  const strip = order.length
-    ? `<div class="od-stack"><span class="eyebrow">Shortest set, in ${esc(s.name)}</span><div class="od-rail mini-strip" role="list">${order
-        .map((t, i) => {
-          const url = previews.get(t);
-          return `<div class="mini" role="listitem">${url ? `<img class="slimg" src="${esc(url)}" alt="" loading="lazy" style="--ar:${ar}">` : `<div class="slimg skel-box" style="--ar:${ar}"></div>`}<span class="cap">${pad2(i + 1)} ${esc(typeLabel(t))}</span></div>`;
-        })
-        .join("")}</div></div>`
-    : "";
-  return `<div class="od-row" style="flex-wrap:wrap;gap:16px"><div class="kpi"><span class="v">${range}</span><span class="l">slides per variant</span></div>${orderChips(d.steps)}</div>
+function archSummary(d) {
+  const problems = archProblems(d);
+  const fits = state.templates.map((t) => ({ t, why: draftFit(t, d) }));
+  const fitList = `<ul class="fit" aria-label="Style fit">${fits
+    .map(({ t, why }) => `<li><span class="${why ? "no" : "ok"}">${ic(why ? "x" : "check", "ic-sm")}</span><span>${why ? `${esc(t.name)} cannot use it. ${esc(why)}` : `${esc(t.name)} can use it`}</span></li>`)
+    .join("")}</ul>`;
+
+  // With a locked order, show the shortest set in the first style that can use it.
+  let strip = "";
+  const style = d.locked && !problems.length ? fits.find((f) => !f.why && isTypedStyle(f.t))?.t : null;
+  if (style) {
+    const [lo] = draftRange(d);
+    const order = planOrder(d.steps, Math.max(lo, style.min_slides));
+    const ar = ratioOf(style.width, style.height);
+    const previews = new Map((style.previews || []).map((p) => [p.key, p.image_url]));
+    strip = `<div class="od-stack"><span class="eyebrow">Shortest set, in ${esc(style.name)}</span><div class="od-rail mini-strip" role="list">${order
+      .map((t, i) => {
+        const url = previews.get(t);
+        return `<div class="mini" role="listitem">${url ? `<img class="slimg" src="${esc(url)}" alt="" loading="lazy" style="--ar:${ar}">` : `<div class="slimg skel-box" style="--ar:${ar}"></div>`}<span class="cap">${pad2(i + 1)} ${esc(typeLabel(t))}</span></div>`;
+      })
+      .join("")}</div></div>`;
+  }
+  const range = draftRange(d);
+  return `<div class="od-row" style="flex-wrap:wrap;gap:16px"><div class="kpi"><span class="v">${problems.length ? "—" : rangeText(range)}</span><span class="l">${range[1] === Infinity && range[0] === 1 && !problems.length ? "slides: each style's range" : "slides per variant"}</span></div>${d.locked && d.steps.length ? orderChips(d.steps) : ""}</div>
     ${problems.map((p) => `<div class="alert" data-tone="err">${ic("x")}<span>${esc(p)}</span></div>`).join("")}
-    ${fit}${strip}`;
+    ${fitList}${strip}`;
+}
+
+/** The same plan as the server's planTypes: each step at its minimum, then extra slides in order. */
+function planOrder(steps, wanted) {
+  const counts = steps.map((s) => s.min);
+  let extra = wanted - counts.reduce((x, y) => x + y, 0);
+  while (extra > 0) {
+    let added = false;
+    steps.forEach((s, i) => {
+      if (extra > 0 && counts[i] < s.max) { counts[i]++; extra--; added = true; }
+    });
+    if (!added) break;
+  }
+  return steps.flatMap((s, i) => Array(counts[i]).fill(s.type));
 }
 
 function confirmDlg(title, body, okLabel, onOk) {
@@ -1032,22 +1050,16 @@ function confirmDlg(title, body, okLabel, onOk) {
   d.onclose = () => { if (opener && document.contains(opener)) opener.focus(); };
 }
 
-/** Sends the full archetypes block of a style to the server. */
-async function putArchetypes(s, block) {
-  const r = await api(`/api/templates/${s.id}/archetypes`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ archetypes: block }),
-  });
-  s.archetypes = r.archetypes;
+async function loadArchetypes() {
+  try {
+    state.archetypes = await api("/api/archetypes");
+  } catch {
+    state.archetypes = [];
+  }
 }
-const archBlock = (list) =>
-  Object.fromEntries(list.map((x) => [x.key, { name: x.name, description: x.description || "", steps: x.steps }]));
 
 function bindArch() {
   const a = state.arch;
-  const s = archStyle();
-  if (!s) return;
   const d = a.draft;
   const dirty = (v) => {
     a.dirty = v;
@@ -1061,12 +1073,6 @@ function bindArch() {
     if (el) el.innerHTML = msg ? `<div class="alert" data-tone="err">${ic("x")}<span>${esc(msg)}</span></div>` : "";
   };
 
-  // The route guard asks about unsaved changes, so the select only changes the route.
-  $("#a-style").addEventListener("change", (e) => {
-    const v = e.target.value;
-    e.target.value = String(s.id);
-    location.hash = `#/archetypes/${v}`;
-  });
   $$("[data-pick]").forEach((b) =>
     b.addEventListener("click", () =>
       guard(() => {
@@ -1079,37 +1085,52 @@ function bindArch() {
   );
   $("#a-new").addEventListener("click", () =>
     guard(() => {
-      const types = s.slide_types.map((t) => t.name);
-      const steps = [{ type: types[0], min: 1, max: 1 }];
-      if (types.length > 2) steps.push({ type: types[1], min: 1, max: 2 });
-      steps.push({ type: types[types.length - 1], min: 1, max: 1 });
-      // Fill to the style's minimum, so the new archetype can be saved at once.
-      while (steps.reduce((n, x) => n + x.min, 0) < s.min_slides) steps[Math.min(1, steps.length - 1)].min++;
-      steps.forEach((x) => { x.max = Math.max(x.max, x.min); });
-      a.draft = { key: null, name: "Untitled archetype", desc: "", steps, isNew: true };
+      a.draft = { key: null, name: "Untitled archetype", desc: "", instruction: "", min: null, max: null, locked: false, steps: defaultSteps(), isNew: true };
       a.dirty = true;
       render().then(() => $("#a-name") && $("#a-name").select());
     }),
   );
   if (!d) return;
 
-  const sum = () => { $("#a-sum").innerHTML = archSummary(d, s); };
+  const sum = () => { $("#a-sum").innerHTML = archSummary(d); };
+  const changed = () => { sum(); dirty(true); };
   const relist = (focusSel) => {
-    $("#a-steps").innerHTML = stepRows(d, s);
-    sum();
-    dirty(true);
+    $("#a-steps").innerHTML = stepRows(d);
+    changed();
     if (focusSel) { const f = $(focusSel); if (f) f.focus(); }
   };
+  const insCount = () => { $("#a-ins-count").textContent = `${d.instruction.length} / 2000`; };
+  insCount();
+
   $("#a-name").addEventListener("input", (e) => { d.name = e.target.value; $("#a-h").textContent = d.name || "Untitled archetype"; dirty(true); });
   $("#a-desc").addEventListener("input", (e) => { d.desc = e.target.value; dirty(true); });
+  $("#a-ins").addEventListener("input", (e) => {
+    d.instruction = e.target.value;
+    insCount();
+    if (d.instruction.trim()) $("#a-ins-err").hidden = true;
+    dirty(true);
+  });
+  for (const id of ["a-min", "a-max"]) {
+    $(`#${id}`).addEventListener("change", (e) => {
+      const v = numOrNull(e.target.value);
+      d[id === "a-min" ? "min" : "max"] = v;
+      e.target.value = v ?? "";
+      changed();
+    });
+  }
+  $("#a-lock").addEventListener("change", (e) => {
+    d.locked = e.target.checked;
+    if (d.locked && !d.steps.length) d.steps = defaultSteps();
+    $("#a-lockbox").hidden = !d.locked;
+    relist();
+  });
   $("#a-steps").addEventListener("change", (e) => {
     const f = e.target.dataset.f;
     if (!f) return;
     const i = Number(e.target.closest(".step-row").dataset.i);
     d.steps[i][f] = f === "type" ? e.target.value : clamp(Math.round(Number(e.target.value) || 0), f === "max" ? 1 : 0, 10);
     if (f !== "type") e.target.value = d.steps[i][f];
-    sum();
-    dirty(true);
+    changed();
   });
   $("#a-steps").addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -1125,7 +1146,7 @@ function bindArch() {
     }
   });
   $("#a-add").addEventListener("click", () => {
-    const types = s.slide_types.map((t) => t.name);
+    const types = allTypeNames();
     const at = Math.max(0, d.steps.length - 1); // before the last step, which is often the close
     d.steps.splice(at, 0, { type: types[1] || types[0], min: 1, max: 1 });
     relist(`#st-t-${at}`);
@@ -1133,35 +1154,44 @@ function bindArch() {
 
   $("#a-save").addEventListener("click", async (e) => {
     const btn = e.currentTarget;
-    const ne = $("#a-name-err");
     showErr("");
-    if (!d.name.trim()) {
-      ne.hidden = false;
-      ne.innerHTML = ic("alert", "ic-sm") + "Give the archetype a name. The run form lists archetypes by name.";
-      $("#a-name").setAttribute("aria-invalid", "true");
-      $("#a-name").focus();
-      return;
-    }
-    ne.hidden = true;
-    $("#a-name").removeAttribute("aria-invalid");
-    if (archProblems(d, s).length) {
+    const fieldErr = (id, msg) => {
+      const el = $(`#${id}-err`);
+      el.hidden = !msg;
+      el.innerHTML = msg ? ic("alert", "ic-sm") + esc(msg) : "";
+      $(`#${id}`).setAttribute("aria-invalid", msg ? "true" : "false");
+    };
+    fieldErr("a-name", d.name.trim() ? "" : "Give the archetype a name. The run form lists archetypes by name.");
+    fieldErr("a-ins", d.instruction.trim() ? "" : "Write the instruction. The model follows it to tell the story.");
+    if (!d.name.trim()) return $("#a-name").focus();
+    if (!d.instruction.trim()) return $("#a-ins").focus();
+    if (archProblems(d).length) {
       toast("The archetype is not saved. Fix the errors in the summary first.");
       $("#a-sum").scrollIntoView({ block: "nearest" });
       return;
     }
-    const list = s.archetypes || [];
-    const key = d.isNew ? newArchKey(d.name, list) : d.key;
-    const block = archBlock(list);
-    block[key] = { name: d.name.trim(), description: d.desc.trim(), steps: d.steps };
+    const body = {
+      name: d.name.trim(),
+      description: d.desc.trim(),
+      instruction: d.instruction.trim(),
+      min_slides: d.min,
+      max_slides: d.max,
+      steps: d.locked ? d.steps : null,
+    };
     btn.disabled = true;
     btn.innerHTML = `${ic("spin", "ic-spin")}Saving`;
     try {
-      await putArchetypes(s, block);
-      a.key = key;
+      const saved = await api(d.isNew ? "/api/archetypes" : `/api/archetypes/${encodeURIComponent(d.key)}`, {
+        method: d.isNew ? "POST" : "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      await loadArchetypes();
+      a.key = saved.key;
       a.draft = null;
       a.dirty = false;
       await render();
-      toast(`Saved “${d.name.trim()}”.`);
+      toast(`Saved “${saved.name}”.`);
     } catch (err) {
       btn.disabled = false;
       btn.textContent = "Save archetype";
@@ -1181,10 +1211,10 @@ function bindArch() {
       return;
     }
     confirmDlg(`Delete “${d.name}”?`, "Past runs keep their slides. New runs cannot use this archetype.", "Delete archetype", async () => {
-      const list = (s.archetypes || []).filter((x) => x.key !== d.key);
       try {
-        await putArchetypes(s, archBlock(list));
-        if (state.form.styleId === s.id && state.form.archetype === d.key) state.form.archetype = "";
+        await api(`/api/archetypes/${encodeURIComponent(d.key)}`, { method: "DELETE" });
+        await loadArchetypes();
+        if (state.form.archetype === d.key) state.form.archetype = "";
         a.key = null;
         a.draft = null;
         a.dirty = false;
@@ -1278,8 +1308,6 @@ async function render() {
     main.innerHTML = viewStyles();
     bindStyles();
   } else if (sec === "archetypes") {
-    const id = parts[1] ? Number(parts[1]) : null;
-    if (id && id !== state.arch.styleId) Object.assign(state.arch, { styleId: id, key: null, draft: null, dirty: false });
     main.innerHTML = viewArch();
     bindArch();
   } else if (LATER[sec]) {
@@ -1368,12 +1396,13 @@ function showHealth() {
     api("/api/templates").catch(() => []),
     api("/api/health").catch(() => null),
     loadRuns(),
+    loadArchetypes(),
   ]);
   state.templates = templates;
   state.health = health;
   showHealth();
-  // Start on a style that has archetypes, because that is the main use.
-  const first = templates.find((t) => (t.archetypes || []).length) || templates[0];
+  // Start on a style with slide types, because that is the main use.
+  const first = templates.find(isTypedStyle) || templates[0];
   state.form.styleId = first ? first.id : null;
   if (!location.hash) {
     history.replaceState(null, "", state.runs[0] ? `#/runs/${state.runs[0].id}` : "#/runs");

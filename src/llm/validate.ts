@@ -1,6 +1,6 @@
-import { describeArchetype, followsArchetype } from "../templates/archetype.js";
+import { describeSteps, effectiveRange, followsSteps } from "../templates/archetype.js";
 import { isTyped, slotsForSlide } from "../templates/inject.js";
-import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
+import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
 export class SchemaViolation extends Error {}
 
@@ -12,13 +12,8 @@ export class SchemaViolation extends Error {}
 export function validateResponse(
   raw: unknown,
   schema: SlotSchema,
-  archetype?: string | null,
+  archetype?: Archetype | null,
 ): LLMSlideResponse {
-  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
-  if (archetype && !archetypeDef) {
-    // A configuration fault, not a model fault, so it is not a SchemaViolation.
-    throw new Error(`template ${schema.template_id} has no archetype "${archetype}"`);
-  }
 
   if (typeof raw !== "object" || raw === null) {
     throw new SchemaViolation("response was not a JSON object");
@@ -33,6 +28,15 @@ export function validateResponse(
     throw new SchemaViolation(
       `slide_count ${r.slide_count} outside allowed range ${schema.min_slides}-${schema.max_slides}`,
     );
+  }
+  // An archetype can narrow the range.
+  if (archetype) {
+    const range = effectiveRange(schema, archetype);
+    if (r.slide_count < range.min || r.slide_count > range.max) {
+      throw new SchemaViolation(
+        `slide_count ${r.slide_count} outside the range ${range.min}-${range.max} of archetype "${archetype.key}"`,
+      );
+    }
   }
   if (!Array.isArray(r.slides)) {
     throw new SchemaViolation("slides missing or not an array");
@@ -80,13 +84,13 @@ export function validateResponse(
     normalized.push(out);
   }
 
-  // An archetype fixes the order of the types. The model picks the counts.
-  if (archetypeDef) {
+  // Locked steps fix the order of the types. The model picks the counts.
+  if (archetype?.steps && isTyped(schema)) {
     const types = normalized.map((s) => s.type ?? "");
-    if (!followsArchetype(types, archetypeDef)) {
+    if (!followsSteps(types, archetype.steps)) {
       throw new SchemaViolation(
-        `the slide types (${types.join(", ")}) do not follow archetype "${archetype}" ` +
-          `(${describeArchetype(archetypeDef)})`,
+        `the slide types (${types.join(", ")}) do not follow archetype "${archetype.key}" ` +
+          `(${describeSteps(archetype.steps)})`,
       );
     }
   }

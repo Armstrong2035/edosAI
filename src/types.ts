@@ -107,27 +107,31 @@ export interface SlideTypeDef {
   soft_char_limits?: Record<string, number>;
 }
 
-/**
- * One step of an archetype: a slide type that repeats from `min` to `max`
- * times. A plain string in schema.json means exactly one slide of that type.
- */
+/** One locked step of an archetype: a slide type that repeats from `min` to `max` times. */
 export interface ArchetypeStep {
   type: string;
-  /** Default 1. A value of 0 makes the step optional. */
-  min?: number;
-  /** Default `min`, or 1 when `min` is 0. */
-  max?: number;
+  /** A value of 0 makes the step optional. */
+  min: number;
+  max: number;
 }
 
 /**
- * An archetype is a slide-type sequence, such as "cover, scripture, 1 to 3
- * points, reflection, close". A person picks one when a run starts, and the
- * model must follow its order. Typed templates only.
+ * A narrative archetype. It is shared: every style can use it. The model
+ * gets the instruction. The slide range and the locked steps are optional.
+ * See src/templates/archetype.ts.
  */
-export interface ArchetypeDef {
-  name?: string;
-  description?: string;
-  steps: Array<string | ArchetypeStep>;
+export interface Archetype {
+  /** Lowercase letters, digits and "_". Runs store it. It does not change. */
+  key: string;
+  name: string;
+  /** For the run form. The model does not see it. */
+  description: string;
+  /** For the model: how to tell the story. */
+  instruction: string;
+  min_slides: number | null;
+  max_slides: number | null;
+  /** A locked order of slide types, or null to let the model choose the types. */
+  steps: ArchetypeStep[] | null;
 }
 
 /** templates/<slug>/schema.json — tells the LLM what to fill. Never describes design. */
@@ -163,8 +167,6 @@ export interface SlotSchema {
    * width. A value of 2 prints "01 / 08". The default prints "1 / 8".
    */
   slide_number_pad?: number;
-  /** Typed templates only. Named slide-type sequences that a run can pick. */
-  archetypes?: Record<string, ArchetypeDef>;
 }
 
 export interface TemplateRecord {
@@ -205,7 +207,7 @@ export interface CarouselVariant {
   status: VariantStatus;
   zip_path: string | null;
   error: string | null;
-  /** The archetype the run picked for this template, or null for "model chooses". */
+  /** The key of the archetype the run picked, or null for "Let the model choose". */
   archetype: string | null;
 }
 

@@ -1,6 +1,6 @@
-import { allowedCount, planTypes } from "../templates/archetype.js";
+import { effectiveRange, planTypes } from "../templates/archetype.js";
 import { isTyped, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import type { LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
+import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
 
 /**
  * Offline stand-in for the DeepSeek call.
@@ -59,22 +59,21 @@ export function generateMockContent(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
-  archetype?: string | null,
+  archetype?: Archetype | null,
 ): { validated: LLMSlideResponse; raw: unknown } {
   const pool = sentences(inputText);
-  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
 
   // Slide count scales with how much the input actually supports, then is
   // clamped into the template's range — same contract the real model gets.
   // An archetype narrows the range further.
   const suggested = Math.round(pool.length / 1.6) + 2 + (variantIndex % 2);
-  const range = archetypeDef
-    ? allowedCount(schema, archetypeDef)
+  const range = archetype
+    ? effectiveRange(schema, archetype)
     : { min: schema.min_slides, max: schema.max_slides };
   let slideCount = Math.min(range.max, Math.max(range.min, suggested));
 
-  // With an archetype, the type of every slide is planned up front.
-  const planned = archetypeDef ? planTypes(archetypeDef, slideCount) : null;
+  // With locked steps, the type of every slide is planned up front.
+  const planned = archetype?.steps && isTyped(schema) ? planTypes(archetype.steps, slideCount) : null;
   if (planned) slideCount = planned.length;
 
   const slides: SlideContent[] = [];

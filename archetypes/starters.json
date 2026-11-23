@@ -1,0 +1,41 @@
+{
+  "$comment": "The archetypes that a new database starts with. The server copies them into the archetypes table once, when it makes the table. After that, edit archetypes on the Archetypes screen.",
+  "archetypes": [
+    {
+      "key": "verse_study",
+      "name": "Verse study",
+      "description": "One passage, the points it makes, and a question.",
+      "instruction": "Build the set around one passage from the input text. Open with a hook that says what the passage changes for the reader. Give the passage early, on its own slide when the style allows it. Then draw out one to three points from the passage, one point per slide. End with a question for the reader to think about, then a close.",
+      "min_slides": 5,
+      "max_slides": 8,
+      "steps": null
+    },
+    {
+      "key": "myth_buster",
+      "name": "Myth buster",
+      "description": "A common belief, corrected from the source.",
+      "instruction": "Open with a common belief about the topic, in the words people use for it. Correct the belief with what the input text shows. Use one or two pairs of belief and correction. Support the correction with the strongest line from the source. End with a question that asks the reader to check their own view, then a close.",
+      "min_slides": 5,
+      "max_slides": 7,
+      "steps": null
+    },
+    {
+      "key": "quote_card",
+      "name": "Quote card",
+      "description": "One strong line, with its context.",
+      "instruction": "Build the set around the strongest single line in the input text. Open with a hook, then give the line on its own slide. Add the context that the reader needs to understand the line, in one or two slides. End with a question and a close.",
+      "min_slides": 4,
+      "max_slides": 5,
+      "steps": null
+    },
+    {
+      "key": "full_set",
+      "name": "Full set",
+      "description": "Every slide type of the style, once each.",
+      "instruction": "Use each slide type of the style once, in the order that the style lists them. When the style has fixed roles instead of slide types, write a hook, then one idea for each middle slide, then a close.",
+      "min_slides": null,
+      "max_slides": null,
+      "steps": null
+    }
+  ]
+}

@@ -52,7 +52,8 @@ export const config = {
   templatesDir: path.join(ROOT, "templates"),
   publicDir: path.join(ROOT, "public"),
   storageDir: path.join(ROOT, "storage"),
-  dbPath: path.join(ROOT, "storage", "carousel.db"),
+  // DB_PATH lets a test use its own database.
+  dbPath: process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.join(ROOT, "storage", "carousel.db"),
 
   port: num("PORT", appConfig.pipeline.port),
   jobConcurrency: Math.max(1, num("JOB_CONCURRENCY", appConfig.pipeline.jobConcurrency)),

@@ -14,13 +14,14 @@ import { renderSlide, renderSlides, type RenderedSlide } from "../render/rendere
 import { toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
 import { sampleSlideIndices, visionCheckSlide } from "../vision/check.js";
-import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
+import { getArchetype } from "../archetypes/store.js";
+import type { Archetype, CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
 
 function generate(
   inputText: string,
   template: TemplateRecord,
   variantIndex: number,
-  archetype: string | null,
+  archetype: Archetype | null,
 ) {
   return usingMockLLM
     ? Promise.resolve(generateMockContent(inputText, template.slot_schema, variantIndex, archetype))
@@ -34,7 +35,7 @@ function rewrite(
   slot: string,
   current: string,
   target: number,
-  archetype: string | null,
+  archetype: Archetype | null,
 ): Promise<string> {
   return usingMockLLM
     ? Promise.resolve(mockRewriteSlot(current, target))
@@ -58,13 +59,15 @@ export async function runVariantJob(
 ): Promise<void> {
   const templateHtml = readTemplateHtml(template);
   const outDir = variantDir(variant.run_id, template.slug, variant.variant_index);
+  // A deleted archetype leaves the key on the variant. The model then chooses.
+  const archetype = variant.archetype ? getArchetype(variant.archetype) : null;
 
   // --- 1. content -----------------------------------------------------------
   const { validated, raw } = await generate(
     inputText,
     template,
     variant.variant_index,
-    variant.archetype,
+    archetype,
   );
 
   updateVariant(variant.id, {
@@ -105,7 +108,7 @@ export async function runVariantJob(
             offender.slot,
             current,
             offender.suggestedCharTarget,
-            variant.archetype,
+            archetype,
           );
           if (shorter && shorter.length < current.length) {
             content[offender.slot] = shorter;

@@ -1,6 +1,6 @@
-import { allowedCount, stepsOf } from "../templates/archetype.js";
+import { effectiveRange } from "../templates/archetype.js";
 import { isTyped, softLimitFor } from "../templates/inject.js";
-import type { SlotSchema } from "../types.js";
+import type { Archetype, SlotSchema } from "../types.js";
 
 /** Fixed across every template — spec section 9, with slide-writing craft added. */
 export const SYSTEM_PROMPT = `You are a content editor. You take one input text and turn it
@@ -65,27 +65,37 @@ no other slot. The types are listed in their usual order.
 ${lines.join("\n")}`;
 }
 
-/** The archetype the person picked: the type order, the ranges and the count. */
-function archetypeBlock(schema: SlotSchema, name: string): string {
-  const def = schema.archetypes![name]!;
-  const steps = stepsOf(def).map((s, i) => {
-    const count =
-      s.min === s.max
-        ? s.min === 1
-          ? "1 slide"
-          : `${s.min} slides`
-        : `${s.min} to ${s.max} slides${s.min === 0 ? " (optional)" : ""}`;
-    return `${i + 1}. ${s.type}: ${count}`;
-  });
-  const range = allowedCount(schema, def);
+/**
+ * The narrative archetype the person picked: its instruction, the slide
+ * count, and the locked order of slide types when it has one.
+ */
+function archetypeBlock(schema: SlotSchema, a: Archetype): string {
+  const range = effectiveRange(schema, a);
+  const count = range.min === range.max ? String(range.min) : `${range.min} to ${range.max}`;
+  let out = `
 
-  return `
+NARRATIVE ARCHETYPE: ${a.name}
+The person who started this run picked this narrative. Follow it. When it
+names a kind of slide, use the slide type or the slot that does that job.
+${a.instruction}
+The set has ${count} slides.`;
 
-ARCHETYPE: ${def.name ?? name}${def.description ? ` — ${def.description}` : ""}
+  if (a.steps && isTyped(schema)) {
+    const steps = a.steps.map((s, i) => {
+      const n =
+        s.min === s.max
+          ? s.min === 1
+            ? "1 slide"
+            : `${s.min} slides`
+          : `${s.min} to ${s.max} slides${s.min === 0 ? " (optional)" : ""}`;
+      return `${i + 1}. ${s.type}: ${n}`;
+    });
+    out += `
 Use the slide types in exactly this order. Where a step allows a range,
 choose the count from how much the input text supports.
-${steps.join("\n")}
-The set has ${range.min === range.max ? range.min : `${range.min} to ${range.max}`} slides.`;
+${steps.join("\n")}`;
+  }
+  return out;
 }
 
 const ROLE_SHAPE = `{
@@ -122,26 +132,24 @@ export function buildUserPrompt(
   inputText: string,
   schema: SlotSchema,
   variantIndex: number,
-  archetype?: string | null,
+  archetype?: Archetype | null,
 ): string {
   const typed = isTyped(schema);
-  const archetypeDef = archetype ? schema.archetypes?.[archetype] : undefined;
-  const fillRule = archetypeDef
+  const fillRule = archetype?.steps && typed
     ? "Use the slide types in\nthe order of the archetype, then fill every slot of each type."
     : typed
       ? "Choose a type for\neach slide, then fill every slot of that type."
       : "Fill each\nslot for each slide per the schema.";
 
-  // The archetypes are a choice for the person who starts the run, not for
-  // the model. Only the chosen one reaches the prompt, in its own block.
-  const { archetypes: _all, description: _look, ...shown } = schema;
+  // The description is for the person, not for the model.
+  const { description: _look, ...shown } = schema;
 
   const base = `INPUT TEXT:
 ${inputText}
 
 TEMPLATE SLOT SCHEMA:
 ${JSON.stringify(shown, null, 2)}${typed ? slideTypesBlock(schema) : ""}${
-    archetypeDef ? archetypeBlock(schema, archetype!) : ""
+    archetype ? archetypeBlock(schema, archetype) : ""
   }${guidanceBlock(schema)}
 
 Decide the slide count within the given min/max range. Base

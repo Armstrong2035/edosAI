@@ -1,10 +1,18 @@
 import express from "express";
 import path from "node:path";
 import { previewFile, previewKeys } from "../render/previews.js";
-import { allowedCount, describeArchetype, stepsOf } from "../templates/archetype.js";
-import { ArchetypeInputError, archetypeFiles, parseArchetypes, saveArchetypes } from "../templates/archetypeStore.js";
+import { describeSteps, effectiveRange, fitProblem, slideRangeText } from "../templates/archetype.js";
+import {
+  ArchetypeInputError,
+  createArchetype,
+  deleteArchetype,
+  getArchetype,
+  listArchetypes,
+  parseArchetypeInput,
+  updateArchetype,
+} from "../archetypes/store.js";
 import { slotsForSlide, softLimitFor } from "../templates/inject.js";
-import type { SlotSchema, TemplateRecord } from "../types.js";
+import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import {
@@ -57,18 +65,6 @@ api.get("/templates", (_req, res) => {
             slots: def.slots,
           }))
         : null,
-      // The run form offers these. "count" is the slide range the archetype
-      // allows inside this template's own range.
-      archetypes: Object.entries(t.slot_schema.archetypes ?? {}).map(([key, def]) => ({
-        key,
-        name: def.name ?? key,
-        description: def.description ?? "",
-        sequence: describeArchetype(def),
-        steps: stepsOf(def),
-        count: allowedCount(t.slot_schema, def),
-      })),
-      // Where the Archetypes screen saves. Null for a style with fixed roles.
-      archetype_files: t.slot_schema.slide_types ? archetypeFiles(t) : null,
       thumbnail_url: t.thumbnail_path ? versioned(`/storage/${t.thumbnail_path}`, toAbsolute(t.thumbnail_path)) : null,
       // One image per slide type, or per role in an older style.
       previews: previewKeys(t).map((k) => {
@@ -86,49 +82,77 @@ api.get("/templates", (_req, res) => {
   );
 });
 
-/**
- * Replaces the archetypes of a typed template. The body is
- * { archetypes: { <key>: { name, description?, steps: [{ type, min, max }] } } }.
- * The whole block is sent, so a missing key deletes that archetype.
- */
-api.put("/templates/:id/archetypes", (req, res) => {
-  const template = getTemplate(Number(req.params.id));
-  if (!template) {
-    res.status(404).json({ error: "template not found" });
-    return;
-  }
-  try {
-    const files = saveArchetypes(template, parseArchetypes(req.body?.archetypes));
-    const fresh = getTemplate(template.id)!;
-    res.json({
-      ok: true,
-      files,
-      archetypes: Object.entries(fresh.slot_schema.archetypes ?? {}).map(([key, def]) => ({
-        key,
-        name: def.name ?? key,
-        description: def.description ?? "",
-        sequence: describeArchetype(def),
-        steps: stepsOf(def),
-        count: allowedCount(fresh.slot_schema, def),
-      })),
-    });
-  } catch (err) {
-    if (err instanceof ArchetypeInputError) {
-      res.status(400).json({ error: err.message });
-      return;
-    }
-    console.error(`[archetypes] save failed for ${template.slug}:`, err);
-    res.status(500).json({ error: (err as Error).message });
-  }
+/* ------------------------------------------------------------ archetypes */
+
+/** An archetype as the dashboard shows it, with its fit to each active style. */
+function archetypeOut(a: Archetype, templates: TemplateRecord[]) {
+  return {
+    ...a,
+    range_text: slideRangeText(a),
+    sequence: a.steps ? describeSteps(a.steps) : null,
+    fits: templates.map((t) => {
+      const problem = fitProblem(t.slot_schema, t.name, a);
+      return { template_id: t.id, ok: !problem, problem, count: problem ? null : effectiveRange(t.slot_schema, a) };
+    }),
+  };
+}
+
+api.get("/archetypes", (_req, res) => {
+  const templates = listTemplates();
+  res.json(listArchetypes().map((a) => archetypeOut(a, templates)));
 });
 
 /**
- * Past runs, newest first, with the style and archetype of each.
+ * Checks the body of a create or a change. Sends a 400 and returns null when
+ * it is not valid, or when the archetype fits none of the styles.
+ */
+function archetypeBody(req: express.Request, res: express.Response): Omit<Archetype, "key"> | null {
+  try {
+    const fields = parseArchetypeInput(req.body);
+    const templates = listTemplates();
+    const probe = { key: "", ...fields };
+    if (templates.length && templates.every((t) => fitProblem(t.slot_schema, t.name, probe))) {
+      res.status(400).json({ error: `"${fields.name}" fits none of the styles. ${fitProblem(templates[0]!.slot_schema, templates[0]!.name, probe)}` });
+      return null;
+    }
+    return fields;
+  } catch (err) {
+    res.status(err instanceof ArchetypeInputError ? 400 : 500).json({ error: (err as Error).message });
+    return null;
+  }
+}
+
+api.post("/archetypes", (req, res) => {
+  const fields = archetypeBody(req, res);
+  if (!fields) return;
+  res.status(201).json(archetypeOut(createArchetype(fields), listTemplates()));
+});
+
+api.put("/archetypes/:key", (req, res) => {
+  if (!getArchetype(req.params.key)) {
+    res.status(404).json({ error: "archetype not found" });
+    return;
+  }
+  const fields = archetypeBody(req, res);
+  if (!fields) return;
+  res.json(archetypeOut(updateArchetype(req.params.key, fields)!, listTemplates()));
+});
+
+/** Past runs keep the key. They show it as a deleted archetype. */
+api.delete("/archetypes/:key", (req, res) => {
+  if (!deleteArchetype(req.params.key)) {
+    res.status(404).json({ error: "archetype not found" });
+    return;
+  }
+  res.json({ ok: true });
+});
+
+/**
+ * Past runs, newest first, with the styles and the archetype of each.
  *
  * Filters, all optional: q (words in the input text), status, template (a
- * template id) and archetype (a key, "auto" for "Let the model choose", or
- * "roles" for an older style). limit defaults to 25, and the Run history
- * screen asks for more.
+ * template id) and archetype (a key, or "auto" for "Let the model choose").
+ * limit defaults to 25, and the Run history screen asks for more.
  */
 api.get("/runs", (req, res) => {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -139,23 +163,19 @@ api.get("/runs", (req, res) => {
   const limit = Math.min(1000, Math.max(1, Number(str(req.query.limit)) || 25));
   const filtered = Boolean(q || status || templateId || archetype);
 
+  const names = new Map(listArchetypes().map((a) => [a.key, a.name]));
   const rows = listRuns(filtered ? 1000 : limit).map((run) => {
     const variants = listVariantsForRun(run.id);
     const styles = [...new Set(variants.map((v) => v.template_id))].map((id) => {
       const t = getTemplate(id);
       const key = variants.find((v) => v.template_id === id)?.archetype ?? null;
-      const typed = !!t?.slot_schema.slide_types;
       return {
         id,
         name: t?.name ?? `Template ${id}`,
         group: t?.slot_schema.group ?? null,
-        // "roles" and "auto" let the filter find runs with no picked archetype.
-        archetype: typed ? (key ?? "auto") : "roles",
-        archetype_name: !typed
-          ? "Fixed roles"
-          : key
-            ? (t?.slot_schema.archetypes?.[key]?.name ?? key)
-            : "Let the model choose",
+        // "auto" lets the filter find runs with no picked archetype.
+        archetype: key ?? "auto",
+        archetype_name: key ? (names.get(key) ?? `${key} (deleted)`) : "Let the model choose",
       };
     });
     return { run, variants, styles };
@@ -191,7 +211,7 @@ api.post("/runs", (req, res) => {
     input_text?: unknown;
     template_ids?: unknown;
     variants_per_template?: unknown;
-    archetypes?: unknown;
+    archetype?: unknown;
   };
 
   const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -220,26 +240,15 @@ api.post("/runs", (req, res) => {
     return;
   }
 
-  // { "<template id>": "<archetype key>" }. A template that is not listed
-  // lets the model choose the slide types.
-  const archetypes: Record<number, string> = {};
-  if (body.archetypes !== undefined && body.archetypes !== null) {
-    if (typeof body.archetypes !== "object" || Array.isArray(body.archetypes)) {
-      res.status(400).json({ error: "archetypes must be an object of { template_id: archetype }" });
-      return;
-    }
-    for (const [id, key] of Object.entries(body.archetypes as Record<string, unknown>)) {
-      if (key === "" || key === null) continue;
-      if (typeof key !== "string") {
-        res.status(400).json({ error: `the archetype for template ${id} must be a string` });
-        return;
-      }
-      archetypes[Number(id)] = key;
-    }
+  // One shared archetype for every style. Empty or null lets the model choose.
+  if (body.archetype !== undefined && body.archetype !== null && typeof body.archetype !== "string") {
+    res.status(400).json({ error: "archetype must be an archetype key or null" });
+    return;
   }
+  const archetype = (body.archetype as string | null | undefined) || null;
 
   try {
-    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetypes });
+    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetype });
     res.status(201).json({ id: run.id });
   } catch (err) {
     res.status(400).json({ error: (err as Error).message });
@@ -283,7 +292,7 @@ api.get("/runs/:id", (req, res) => {
         width: template?.width ?? 0,
         height: template?.height ?? 0,
         // null when the model chose the types, or the style has none.
-        archetype: archetypeInfo(template, archetypeByTemplate.get(templateId) ?? null),
+        archetype: archetypeInfo(archetypeByTemplate.get(templateId) ?? null),
         typed: !!template?.slot_schema.slide_types,
         variants,
       };
@@ -303,16 +312,12 @@ function versioned(url: string, file: string): string {
   }
 }
 
-/** The archetype a run used, in the shape the dashboard shows. */
-function archetypeInfo(template: TemplateRecord | null, key: string | null) {
-  const def = key ? template?.slot_schema.archetypes?.[key] : undefined;
-  if (!template || !key || !def) return null;
-  return {
-    key,
-    name: def.name ?? key,
-    sequence: describeArchetype(def),
-    steps: stepsOf(def),
-  };
+/** The archetype a run used, in the shape the dashboard shows. Null when the model chose. */
+function archetypeInfo(key: string | null) {
+  if (!key) return null;
+  const a = getArchetype(key);
+  if (!a) return { key, name: key, deleted: true, instruction: "", steps: null, sequence: null };
+  return { ...a, deleted: false, sequence: a.steps ? describeSteps(a.steps) : null };
 }
 
 /**

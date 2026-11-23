@@ -58,6 +58,20 @@ CREATE TABLE IF NOT EXISTS vision_checks (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Shared narrative archetypes. Every style can use every archetype.
+CREATE TABLE IF NOT EXISTS archetypes (
+  key         TEXT PRIMARY KEY,          -- runs store it, so it never changes
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  instruction TEXT NOT NULL,             -- for the model
+  min_slides  INTEGER,                   -- NULL: the style's range
+  max_slides  INTEGER,
+  steps       TEXT,                      -- JSON locked order, or NULL
+  position    INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE INDEX IF NOT EXISTS idx_variants_run ON carousel_variants(run_id);
 CREATE INDEX IF NOT EXISTS idx_slides_variant ON slides(variant_id);
 CREATE INDEX IF NOT EXISTS idx_vision_slide ON vision_checks(slide_id);

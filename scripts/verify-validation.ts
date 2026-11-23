@@ -23,8 +23,9 @@ import {
 import { injectSlide } from "../src/templates/inject.js";
 import { generateMockContent } from "../src/llm/mock.js";
 import { buildUserPrompt } from "../src/llm/prompts.js";
-import { followsArchetype, planTypes } from "../src/templates/archetype.js";
-import type { SlotSchema, TemplateRecord } from "../src/types.js";
+import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
+import { parseArchetypeInput } from "../src/archetypes/store.js";
+import type { Archetype, SlotSchema, TemplateRecord } from "../src/types.js";
 
 const OUT = path.join(config.storageDir, "_verify");
 const TYPED_FIXTURE = path.join(config.root, "scripts", "fixtures", "typed-test-v1");
@@ -405,67 +406,86 @@ async function verifyEmbeddedFonts(): Promise<void> {
 }
 
 /**
- * Archetypes: the matcher, the schema rules, the reply rules, the prompt and
- * the mock. The typed fixture declares "standard" (cover, point ×1–3, close)
- * and "two_points" (cover, point ×2, close).
+ * Archetypes: shared narrative instructions. The tests cover the step
+ * matcher, the fit to a style, the input rules, the reply rules, the prompt
+ * and the mock. The typed fixture has the types cover, point and close, and
+ * a range of 3 to 6 slides.
  */
 function verifyArchetypes(roleSchema: SlotSchema): void {
   console.log("\nArchetypes");
 
   const schema = templateRecordFromDir(TYPED_FIXTURE).slot_schema;
-  const standard = schema.archetypes!.standard!;
+  const base: Archetype = {
+    key: "story",
+    name: "Story",
+    description: "",
+    instruction: "Open with a question. Answer it one step at a time.",
+    min_slides: null,
+    max_slides: null,
+    steps: null,
+  };
+  const standardSteps = [
+    { type: "cover", min: 1, max: 1 },
+    { type: "point", min: 1, max: 3 },
+    { type: "close", min: 1, max: 1 },
+  ];
+  const standard: Archetype = { ...base, key: "standard", name: "Standard", steps: standardSteps };
+  const twoPoints: Archetype = {
+    ...base,
+    key: "two_points",
+    name: "Two points",
+    steps: [{ type: "cover", min: 1, max: 1 }, { type: "point", min: 2, max: 2 }, { type: "close", min: 1, max: 1 }],
+  };
+  const short: Archetype = { ...base, key: "short", name: "Short", min_slides: 3, max_slides: 4 };
 
   // The matcher, including two steps in a row with the same type.
-  const tricky = { steps: [{ type: "point", min: 0, max: 1 }, "point", "close"] };
+  const tricky = [{ type: "point", min: 0, max: 1 }, { type: "point", min: 1, max: 1 }, { type: "close", min: 1, max: 1 }];
   check(
     "matcher follows ranges and repeated types",
-    followsArchetype(["cover", "point", "point", "close"], standard) &&
-      followsArchetype(["cover", "point", "close"], standard) &&
-      !followsArchetype(["cover", "close"], standard) &&
-      !followsArchetype(["cover", "point", "point", "point", "point", "close"], standard) &&
-      !followsArchetype(["point", "cover", "close"], standard) &&
-      followsArchetype(["point", "close"], tricky) &&
-      followsArchetype(["point", "point", "close"], tricky) &&
-      !followsArchetype(["point", "point", "point", "close"], tricky),
+    followsSteps(["cover", "point", "point", "close"], standardSteps) &&
+      followsSteps(["cover", "point", "close"], standardSteps) &&
+      !followsSteps(["cover", "close"], standardSteps) &&
+      !followsSteps(["cover", "point", "point", "point", "point", "close"], standardSteps) &&
+      !followsSteps(["point", "cover", "close"], standardSteps) &&
+      followsSteps(["point", "close"], tricky) &&
+      followsSteps(["point", "point", "close"], tricky) &&
+      !followsSteps(["point", "point", "point", "close"], tricky),
   );
   check(
     "plans a type order inside the ranges",
-    planTypes(standard, 4).join(",") === "cover,point,point,close" &&
-      planTypes(standard, 99).length === 5 &&
-      planTypes(standard, 1).length === 3,
+    planTypes(standardSteps, 4).join(",") === "cover,point,point,close" &&
+      planTypes(standardSteps, 99).length === 5 &&
+      planTypes(standardSteps, 1).length === 3,
   );
 
-  // Schema rules.
-  const broken = (patch: (s: SlotSchema) => void) => {
-    const copy = JSON.parse(JSON.stringify(schema)) as SlotSchema;
-    patch(copy);
-    return () => validateSchema("typed-test-v1", copy, "html");
-  };
-  expectThrow(
-    "schema: rejects an archetype with an unknown type",
-    broken((s) => {
-      s.archetypes!.bad = { steps: ["cover", "sermon", "close"] };
-    }),
+  // Fit to a style.
+  check("an instruction-only archetype fits a role style", fitProblem(roleSchema, "Bold quote", base) === null);
+  check("an instruction-only archetype fits a typed style", fitProblem(schema, "Typed", base) === null);
+  check(
+    "locked steps do not fit a role style",
+    (fitProblem(roleSchema, "Bold quote", standard) ?? "").includes("fixed roles"),
   );
-  expectThrow(
-    "schema: rejects an archetype outside the slide range",
-    broken((s) => {
-      s.archetypes!.bad = { steps: ["cover", { type: "point", min: 9, max: 9 }, "close"] };
-    }),
+  check(
+    "locked steps with a missing type do not fit",
+    (fitProblem(schema, "Typed", { ...standard, steps: [...standardSteps, { type: "sermon", min: 1, max: 1 }] }) ?? "").includes("sermon"),
   );
-  expectThrow(
-    "schema: rejects a max below the min",
-    broken((s) => {
-      s.archetypes!.bad = { steps: ["cover", { type: "point", min: 2, max: 1 }, "close"] };
-    }),
+  check(
+    "a range outside the style does not fit",
+    (fitProblem(schema, "Typed", { ...base, min_slides: 8, max_slides: 9 }) ?? "").includes("allows 3–6"),
   );
-  expectThrow("schema: rejects archetypes without slide types", () =>
-    validateSchema(
-      "bold-quote-v1",
-      { ...roleSchema, archetypes: { a: { steps: ["hook"] } } },
-      "html",
-    ),
+  const r = effectiveRange(schema, short);
+  check("the range is the overlap of the archetype and the style", r.min === 3 && r.max === 4);
+
+  // Input rules.
+  expectThrow("input: rejects an archetype with no instruction", () => parseArchetypeInput({ name: "X", instruction: " " }));
+  expectThrow("input: rejects a minimum above the maximum", () =>
+    parseArchetypeInput({ name: "X", instruction: "Do it.", min_slides: 5, max_slides: 4 }),
   );
+  expectThrow("input: rejects a step max below its min", () =>
+    parseArchetypeInput({ name: "X", instruction: "Do it.", steps: [{ type: "cover", min: 2, max: 1 }] }),
+  );
+  const parsed = parseArchetypeInput({ name: " Story ", instruction: "Do it.", min_slides: "", steps: null });
+  check("input: trims text and turns an empty range into null", parsed.name === "Story" && parsed.min_slides === null);
 
   // Reply rules.
   const reply = (types: string[]) => ({
@@ -480,37 +500,39 @@ function verifyArchetypes(roleSchema: SlotSchema): void {
   });
   let accepted = false;
   try {
-    validateResponse(reply(["cover", "point", "point", "close"]), schema, "standard");
+    validateResponse(reply(["cover", "point", "point", "close"]), schema, standard);
+    validateResponse(reply(["cover", "close", "point"]), schema, base);
     accepted = true;
   } catch {
     accepted = false;
   }
-  check("accepts a reply that follows the archetype", accepted);
+  check("accepts a reply that follows the steps, and any order without steps", accepted);
   expectViolation("rejects a reply in the wrong type order", () =>
-    validateResponse(reply(["cover", "close", "point"]), schema, "standard"),
+    validateResponse(reply(["cover", "close", "point"]), schema, standard),
   );
   expectViolation("rejects a step repeated past its max", () =>
-    validateResponse(reply(["cover", "point", "point", "point", "point", "close"]), schema, "standard"),
+    validateResponse(reply(["cover", "point", "point", "point", "point", "close"]), schema, standard),
   );
   expectViolation("rejects a step below its min", () =>
-    validateResponse(reply(["cover", "point", "close"]), schema, "two_points"),
+    validateResponse(reply(["cover", "point", "close"]), schema, twoPoints),
   );
-  let configError = "";
-  try {
-    validateResponse(reply(["cover", "point", "close"]), schema, "nonexistent");
-  } catch (err) {
-    configError = err instanceof SchemaViolation ? "" : (err as Error).message;
-  }
-  check("an unknown archetype is a configuration error", configError.includes("nonexistent"));
+  expectViolation("rejects a slide count outside the archetype range", () =>
+    validateResponse(reply(["cover", "point", "point", "point", "close"]), schema, short),
+  );
 
-  // Prompt: the chosen archetype only.
-  const prompt = buildUserPrompt("Some input text.", schema, 0, "standard");
+  // Prompt.
+  const prompt = buildUserPrompt("Some input text.", schema, 0, standard);
   check(
-    "the prompt gives the chosen order and hides the others",
-    prompt.includes("ARCHETYPE: Standard") &&
+    "the prompt gives the instruction, the count and the locked order",
+    prompt.includes("NARRATIVE ARCHETYPE: Standard") &&
+      prompt.includes(base.instruction) &&
       prompt.includes("2. point: 1 to 3 slides") &&
-      prompt.includes("The set has 3 to 5 slides.") &&
-      !prompt.includes("two_points"),
+      prompt.includes("The set has 3 to 5 slides."),
+  );
+  const rolePrompt = buildUserPrompt("Some input text.", roleSchema, 0, short);
+  check(
+    "a role style gets the instruction and no type order",
+    rolePrompt.includes(base.instruction) && !rolePrompt.includes("exactly this order"),
   );
   check(
     "without an archetype the prompt has no archetype block",
@@ -520,9 +542,10 @@ function verifyArchetypes(roleSchema: SlotSchema): void {
   // Mock: for short and long input, the plan must pass the same validation.
   let mockOk = true;
   for (const text of ["One. Two.", "One. Two. Three. Four. Five. Six. Seven. Eight. Nine. Ten. Eleven."]) {
-    for (const name of ["standard", "two_points"]) {
+    for (const a of [standard, twoPoints, short, base]) {
       try {
-        validateResponse(generateMockContent(text, schema, 1, name).raw, schema, name);
+        validateResponse(generateMockContent(text, schema, 1, a).raw, schema, a);
+        validateResponse(generateMockContent(text, roleSchema, 1, short).raw, roleSchema, short);
       } catch {
         mockOk = false;
       }

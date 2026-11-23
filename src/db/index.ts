@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
+import { seedArchetypes } from "../archetypes/store.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,7 +16,17 @@ export function db(): Database.Database {
   const handle = new Database(config.dbPath);
   handle.pragma("journal_mode = WAL");
   handle.pragma("foreign_keys = ON");
+  const hadArchetypes = !!handle
+    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'archetypes'`)
+    .get();
   handle.exec(fs.readFileSync(path.join(here, "schema.sql"), "utf8"));
+
+  // A new archetypes table starts with the starter archetypes, once. After
+  // that the table is the source, so a deleted starter does not come back.
+  if (!hadArchetypes) {
+    const n = seedArchetypes(handle);
+    if (n) console.log(`[archetypes] added ${n} starter archetypes`);
+  }
 
   // Migration for databases created before templates.active existed.
   const columns = handle.prepare(`PRAGMA table_info(templates)`).all() as Array<{ name: string }>;

@@ -17,28 +17,6 @@
     { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-400-italic.woff2", "weight": 400, "style": "italic" },
     { "family": "EB Garamond", "file": "../_fonts/eb-garamond-latin-500-italic.woff2", "weight": 500, "style": "italic" }
   ],
-  "archetypes": {
-    "verse_study": {
-      "name": "Verse study",
-      "description": "Starter. One passage, the points it makes, and a question.",
-      "steps": ["cover", "scripture", { "type": "point", "min": 1, "max": 3 }, { "type": "teaching", "min": 0, "max": 1 }, "reflection", "close"]
-    },
-    "myth_buster": {
-      "name": "Myth buster",
-      "description": "Starter. A common belief, corrected from scripture.",
-      "steps": ["cover", { "type": "myth_truth", "min": 1, "max": 2 }, "scripture", { "type": "teaching", "min": 0, "max": 1 }, "reflection", "close"]
-    },
-    "quote_card": {
-      "name": "Quote card",
-      "description": "Starter. One line from the study, with its context.",
-      "steps": ["cover", "quote", { "type": "scripture", "min": 0, "max": 1 }, "reflection", "close"]
-    },
-    "full_set": {
-      "name": "Full set",
-      "description": "Starter. Each of the eight types once, in the design order.",
-      "steps": ["cover", "scripture", "point", "teaching", "myth_truth", "quote", "reflection", "close"]
-    }
-  },
   "slides": [
     {
       "file": "Main.dc.html",

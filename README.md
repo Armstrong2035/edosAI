@@ -46,7 +46,7 @@ key to `.env` and it switches to DeepSeek automatically — nothing else changes
 ```bash
 npm run generate -- --text "your source text here" --variants 3
 npm run generate -- --file notes.md --templates bold-quote-v1,dark-gradient-v1
-npm run generate -- --list          # available templates and their archetypes
+npm run generate -- --list          # the templates and the archetype keys
 npm run generate -- --file notes.md --templates god-protocol-editorial-v1 --archetype verse_study
 npm run new-template -- --image design.png --slug my-brand-v1
 npm run preview -- my-brand-v1      # check box placement, no LLM call
@@ -299,41 +299,8 @@ file is. An element is named by its exact text:
 - Font paths are relative to `templates/<slug>/`. Shared fonts are in `templates/_fonts/`.
 - `reference` is the image of the slide, rendered from the design with the correct fonts.
   The match test compares with it.
-- `archetypes` is copied into `schema.json` unchanged. Each archetype is an order of slide
-  types that a run can pick. See "Archetypes" in `TEMPLATE-CONTRACT.md`.
 
 The mapping for the editorial set is `design-sources/god-protocol/editorial/slots.map.json`.
-It has four starter archetypes: Verse study, Myth buster, Quote card and Full set. Edit them
-on the Archetypes screen of the dashboard, or in the mapping file, then import again.
-
-### Editing archetypes in the dashboard
-
-The Archetypes screen lists the archetypes of each style that has slide types.
-
-1. Select the style.
-2. Select an archetype, or click "New archetype".
-3. Change the name, the description and the steps. Each step has a slide type and a repeat range.
-4. Click "Save archetype".
-
-The summary shows the slide range, the type order and the shortest set, with the style's
-preview images. It also shows the errors that stop a save. The server checks the archetypes
-again with the same rules as a template sync.
-
-A save writes the `archetypes` block of `templates/<slug>/schema.json`. When a
-`slots.map.json` in `design-sources/` has the same `template_id`, the save writes that file
-too, so a new import keeps the change. The save changes only the `archetypes` block. The rest
-of each file stays as it is.
-
-The key of a new archetype comes from its name, for example `short_set`. A new name does not
-change the key, so past runs keep their link to the archetype. A deleted archetype does not
-change past runs.
-
-### Picking an archetype
-
-On the Runs screen, the "Narrative archetype" dropdown lists the archetypes of the selected
-style. The default is "Let the model choose". When you pick an archetype, the form shows its
-type order, and every variant follows it. In the terminal, use `--archetype <name>`. It
-applies to each selected template that has that archetype.
 
 ### 2. The import
 
@@ -410,6 +377,51 @@ error  cover/headline: font guard: typed-test-v1, slot "cover/headline": "Cinzel
 ```
 
 ---
+
+## Narrative archetypes
+
+An archetype tells the model how to tell the story. Archetypes are shared: every style can
+use every archetype. The style gives the look and the slide types, and the archetype gives
+the narrative.
+
+An archetype has these fields:
+
+- **Name** and **description**. The run form shows them. The model does not see the
+  description.
+- **Instruction**. The model gets this text in the prompt. Describe the job of each part, for
+  example "a slide that gives the passage". Each style maps the job to its own slide types.
+- **Slide range**, optional. A run uses the part of this range that is inside the style's
+  range.
+- **Locked order**, optional. A list of slide types with a repeat range for each. Validation
+  rejects a reply that does not follow the order. Only a style with each of those slide types
+  can use a locked archetype.
+
+The archetypes live in the `archetypes` table of the database. A new database starts with the
+four starters in `archetypes/starters.json`: Verse study, Myth buster, Quote card and Full set.
+The server copies them once, when it makes the table. After that, the table is the source, so
+a deleted starter does not come back.
+
+### Editing archetypes in the dashboard
+
+1. Open the Archetypes screen.
+2. Select an archetype, or click "New archetype".
+3. Change the name, the description, the instruction, the slide range or the locked order.
+4. Click "Save archetype".
+
+The summary shows the slide range and which styles can use the archetype. With a locked order,
+it also shows the shortest set with the preview images of the first style that can use it.
+The server checks each save. It refuses an archetype that no style can use.
+
+The key of a new archetype comes from its name, for example `short_story`. A new name does
+not change the key, so past runs keep their link to the archetype. A deleted archetype does
+not change past runs. They show it as "(deleted)".
+
+### Picking an archetype
+
+On the Runs screen, the "Narrative archetype" dropdown lists every archetype. An archetype
+that the selected style cannot use is disabled. The default is "Let the model choose". In the
+terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
+start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
 
 ## Validation layers
 
@@ -525,9 +537,19 @@ scripts/
 |---|---|
 | `GET /api/health` | Which content source and vision setting are live |
 | `GET /api/templates` | Templates with slot schemas and thumbnails |
-| `POST /api/runs` | `{ input_text, template_ids[], variants_per_template }` → `{ id }` |
+| `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
+| `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype? }` → `{ id }` |
 | `GET /api/runs/:id` | Run status with variants grouped by template |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
+
+Archetypes:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/archetypes` | Every archetype, with the styles that can use it and the slide count in each |
+| `POST /api/archetypes` | Create — `{ name, description, instruction, min_slides, max_slides, steps }` |
+| `PUT /api/archetypes/:key` | Change an archetype. The key stays |
+| `DELETE /api/archetypes/:key` | Delete an archetype. Past runs keep the key |
 
 Template editing:
 

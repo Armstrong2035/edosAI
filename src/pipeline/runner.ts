@@ -7,6 +7,8 @@ import {
   setRunStatus,
   updateVariant,
 } from "../db/repo.js";
+import { getArchetype } from "../archetypes/store.js";
+import { fitProblem } from "../templates/archetype.js";
 import { JobQueue } from "./queue.js";
 import { runVariantJob } from "./variantJob.js";
 import type { GenerationRun } from "../types.js";
@@ -17,11 +19,8 @@ export interface StartRunInput {
   inputText: string;
   templateIds: number[];
   variantsPerTemplate: number;
-  /**
-   * The archetype to use, by template id. A template that is not in the map
-   * lets the model choose the slide types.
-   */
-  archetypes?: Record<number, string>;
+  /** The key of a shared archetype, for every template. Null lets the model choose. */
+  archetype?: string | null;
 }
 
 /**
@@ -37,13 +36,15 @@ export function startRun(input: StartRunInput): GenerationRun {
     throw new Error("No valid templates selected");
   }
 
-  // Refuse an archetype that the template does not declare before any work
+  // Refuse an archetype that does not fit a selected style before any work
   // is queued, so the error reaches the person who started the run.
-  for (const [id, name] of Object.entries(input.archetypes ?? {})) {
-    const template = templates.find((t) => t.id === Number(id));
-    if (!template) throw new Error(`an archetype is set for template ${id}, which is not selected`);
-    if (!template.slot_schema.archetypes?.[name]) {
-      throw new Error(`template "${template.slug}" has no archetype "${name}"`);
+  const key = input.archetype || null;
+  if (key) {
+    const archetype = getArchetype(key);
+    if (!archetype) throw new Error(`there is no archetype "${key}"`);
+    for (const template of templates) {
+      const problem = fitProblem(template.slot_schema, template.name, archetype);
+      if (problem) throw new Error(problem);
     }
   }
 
@@ -55,7 +56,7 @@ export function startRun(input: StartRunInput): GenerationRun {
 
   for (const template of templates) {
     for (let i = 0; i < input.variantsPerTemplate; i++) {
-      createVariant(run.id, template.id, i, input.archetypes?.[template.id] ?? null);
+      createVariant(run.id, template.id, i, key);
     }
   }
 
