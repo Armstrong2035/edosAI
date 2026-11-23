@@ -475,7 +475,9 @@ Each idea is a draft. You can change these items, and each change saves at once:
 
 - The title and the summary.
 - The range, with "From" and "To". A new range gives new text and new timestamps.
-- The narrative archetype. The model suggests one.
+- The narrative archetype. The model suggests one and gives a one-line reason, which shows
+  under the dropdown. The model suggests only archetypes that the style of the transcript can
+  use. A refine with a note can change the suggestion and its reason.
 - The text for the run. A hand edit shows as "changed by hand". "Use the transcript text
   again" removes the hand edit.
 
@@ -489,8 +491,8 @@ the style and the variants at the top of the page. An approved idea cannot chang
 The run of an idea shows its title, its timestamps and a link back to the transcript. Run
 history shows the title, and the search finds it.
 
-Without a DeepSeek key, the mock cuts the segments into groups of about the same size. Its
-refine follows the words "shorter" and "longer".
+Without a DeepSeek key, the mock cuts the segments into groups of about the same size, and
+suggests the usable archetypes in turn. Its refine follows the words "shorter" and "longer".
 
 ### Single text
 

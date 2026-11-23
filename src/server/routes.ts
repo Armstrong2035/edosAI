@@ -280,6 +280,12 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
   };
 }
 
+/** The archetypes that a style can use. The model suggests only these. */
+function usableArchetypes(templateId: number | null): Archetype[] {
+  const style = templateId ? getTemplate(templateId) : null;
+  return listArchetypes().filter((a) => !style || !fitProblem(style.slot_schema, style.name, a));
+}
+
 /** Reads a style id and a variant count, as the run form sends them. */
 function runSettings(body: { template_id?: unknown; variants?: unknown }): { templateId?: number; variants?: number } | string {
   const out: { templateId?: number; variants?: number } = {};
@@ -331,10 +337,7 @@ api.post("/transcripts", async (req, res) => {
     return;
   }
   try {
-    // The model suggests only archetypes that the style of the runs can use.
-    const style = settings.templateId ? getTemplate(settings.templateId) : null;
-    const usable = listArchetypes().filter((a) => !style || !fitProblem(style.slot_schema, style.name, a));
-    const ideas = await findIdeas(parsed.segments, max, usable);
+    const ideas = await findIdeas(parsed.segments, max, usableArchetypes(settings.templateId ?? null));
     const first = parsed.segments[0]!.text;
     const id = createTranscript({
       text,
@@ -469,7 +472,7 @@ api.post("/ideas/:id/refine", async (req, res) => {
     .filter((i) => i.id !== idea.id && i.status !== "rejected")
     .flatMap((i) => i.ranges);
   try {
-    const out = await refineIdea(t.segments, idea, others.map((r) => [r]), note, listArchetypes());
+    const out = await refineIdea(t.segments, idea, others.map((r) => [r]), note, usableArchetypes(t.template_id));
     updateIdea(idea.id, {
       title: out.title,
       summary: out.summary,
@@ -477,6 +480,8 @@ api.post("/ideas/:id/refine", async (req, res) => {
       text: textOf(t.segments, out.ranges),
       text_edited: false,
       archetype: out.archetype ?? idea.archetype,
+      // A new suggestion replaces the old one and its reason.
+      ...(out.archetype ? { suggested: out.archetype, suggested_reason: out.archetype_reason } : {}),
     });
     res.json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {

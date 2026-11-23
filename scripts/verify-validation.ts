@@ -656,9 +656,9 @@ function verifyIdeas(): void {
   const ideas = parseIdeas(
     {
       ideas: [
-        { title: "One", summary: "S", ranges: [[0, 2]], archetype: "myth_buster" },
+        { title: "One", summary: "S", ranges: [[0, 2]], archetype: "myth_buster", archetype_reason: "It corrects a belief." },
         { title: "Bad", ranges: [[5, 20]] },
-        { title: "", ranges: [[4, 4], [6, 7]], archetype: "no_such_key" },
+        { title: "", ranges: [[4, 4], [6, 7]], archetype: "no_such_key", archetype_reason: "No." },
       ],
     },
     10,
@@ -668,6 +668,8 @@ function verifyIdeas(): void {
   check("drops an idea with ranges outside the transcript", ideas.length === 2);
   check("keeps a known archetype key", ideas[0]!.archetype === "myth_buster");
   check("sets an unknown archetype key to null", ideas[1]!.archetype === null);
+  check("keeps the reason for a known archetype", ideas[0]!.archetype_reason === "It corrects a belief.");
+  check("drops the reason when the archetype is null", ideas[1]!.archetype_reason === "");
   check("gives an idea with no title a title from its text", ideas[1]!.title.startsWith("Segment 4"));
   expectViolation("rejects a reply with no ideas array", () => parseIdeas({}, 5, [], segs));
   expectViolation("rejects a reply with no good ranges", () => parseIdeas({ ideas: [{ ranges: "0-2" }] }, 5, [], segs));
@@ -683,6 +685,7 @@ function verifyIdeas(): void {
   ]);
   check("the ideas prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
   check("the ideas prompt lists the archetypes and the limit", prompt.includes("- k1: Name") && prompt.includes("at most 4"));
+  check("the ideas prompt asks for the archetype reason", prompt.includes('"archetype_reason"'));
 }
 
 main()

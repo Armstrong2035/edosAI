@@ -209,6 +209,8 @@ export interface Idea {
   ranges: Array<[number, number]>;
   /** The archetype that the model suggests, or null. */
   archetype: string | null;
+  /** One sentence on why the archetype suits the idea. Empty without an archetype. */
+  archetype_reason: string;
 }
 
 export interface CarouselVariant {

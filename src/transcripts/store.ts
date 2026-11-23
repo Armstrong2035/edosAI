@@ -33,6 +33,8 @@ export interface IdeaRecord {
   archetype: string | null;
   /** The archetype that the model suggested, or null. */
   suggested: string | null;
+  /** Why the model suggested it. Empty without a suggestion. */
+  suggested_reason: string;
   status: IdeaStatus;
   run_id: number | null;
   /** True when the person changed the text by hand. */
@@ -113,12 +115,12 @@ export function deleteTranscript(id: number): void {
 export function addIdeas(sourceId: number, ideas: Idea[], segments: Segment[]): void {
   const start = (db().prepare(`SELECT COALESCE(MAX(position), 0) AS p FROM ideas WHERE source_id = ?`).get(sourceId) as { p: number }).p;
   const insert = db().prepare(
-    `INSERT INTO ideas (source_id, position, title, summary, text, ranges, archetype, suggested)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO ideas (source_id, position, title, summary, text, ranges, archetype, suggested, suggested_reason)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   db().transaction(() => {
     ideas.forEach((i, k) => {
-      insert.run(sourceId, start + k + 1, i.title, i.summary, textOf(segments, i.ranges), JSON.stringify(i.ranges), i.archetype, i.archetype);
+      insert.run(sourceId, start + k + 1, i.title, i.summary, textOf(segments, i.ranges), JSON.stringify(i.ranges), i.archetype, i.archetype, i.archetype_reason);
     });
   })();
 }
@@ -140,7 +142,9 @@ export function ideaForRun(runId: number): IdeaRecord | null {
 
 export function updateIdea(
   id: number,
-  f: Partial<Pick<IdeaRecord, "title" | "summary" | "text" | "ranges" | "archetype" | "status" | "run_id" | "text_edited">>,
+  f: Partial<
+    Pick<IdeaRecord, "title" | "summary" | "text" | "ranges" | "archetype" | "suggested" | "suggested_reason" | "status" | "run_id" | "text_edited">
+  >,
 ): void {
   const sets: string[] = [];
   const values: unknown[] = [];

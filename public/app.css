@@ -560,3 +560,5 @@ dialog[open] { animation: dlg var(--dur) var(--ease-out); }
   .tl-key .mono { grid-column: 2; }
   .idea, .tx-split { padding: var(--s4); }
 }
+
+.hint.sug .why { display: block; margin-top: 2px; font-style: italic; }

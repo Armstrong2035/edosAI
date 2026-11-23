@@ -1468,7 +1468,12 @@ function ideaCardHTML(t, i) {
   const style = styleById(t.template_id);
   const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
   const sug = i.suggested ? archByKey(i.suggested) : null;
-  const note = !sug ? "" : fitFor(sug, style)?.ok || !style ? `<p class="hint">The model suggests ${esc(sug.name)}.</p>` : `<p class="hint">The model suggests ${esc(sug.name)}, which this style cannot use.</p>`;
+  const why = i.suggested_reason ? `<span class="why">${esc(i.suggested_reason)}</span>` : "";
+  const note = !sug
+    ? ""
+    : fitFor(sug, style)?.ok || !style
+      ? `<p class="hint sug">The model suggests <strong>${esc(sug.name)}</strong>.${why}</p>`
+      : `<p class="hint sug">The model suggests <strong>${esc(sug.name)}</strong>, which this style cannot use.${why}</p>`;
   const k = i.id;
   return `<li ${attrs}>${head}
     <div class="field"><label class="label" for="it-${k}">Title</label><input class="input" id="it-${k}" data-f="title" maxlength="120" value="${esc(i.title)}"></div>

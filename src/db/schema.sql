@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS ideas (
   ranges      TEXT NOT NULL,                -- JSON [[first, last], ...] segment numbers
   archetype   TEXT,
   suggested   TEXT,                         -- the archetype that the model suggested
+  suggested_reason TEXT NOT NULL DEFAULT '',  -- why the model suggested it
   status      TEXT NOT NULL DEFAULT 'draft',  -- draft, approved or rejected
   run_id      INTEGER REFERENCES generation_runs(id),
   text_edited INTEGER NOT NULL DEFAULT 0,

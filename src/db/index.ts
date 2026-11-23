@@ -62,6 +62,10 @@ export function db(): Database.Database {
     if (!sourceColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE sources ADD COLUMN ${name} ${type}`);
   }
   handle.exec(`CREATE INDEX IF NOT EXISTS idx_ideas_source ON ideas(source_id)`);
+  const ideaColumns = handle.prepare(`PRAGMA table_info(ideas)`).all() as Array<{ name: string }>;
+  if (!ideaColumns.some((c) => c.name === "suggested_reason")) {
+    handle.exec(`ALTER TABLE ideas ADD COLUMN suggested_reason TEXT NOT NULL DEFAULT ''`);
+  }
 
   instance = handle;
   return handle;

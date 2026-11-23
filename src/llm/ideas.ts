@@ -45,7 +45,10 @@ const IDEA_FIELDS = `- "title": a short name for the idea, at most 80 characters
   when the idea is in one place. Add a range only for a part
   that is far away.
 - "archetype": the key of the narrative archetype that suits the
-  idea best, or null when none suits it.`;
+  idea best, or null when none suits it.
+- "archetype_reason": one sentence, at most 160 characters, that
+  says why this archetype suits this idea. Name what in the idea
+  fits the archetype. Give "" when "archetype" is null.`;
 
 export function buildIdeasPrompt(segments: Segment[], maxIdeas: number, archetypes: Archetype[]): string {
   return `TRANSCRIPT SEGMENTS:
@@ -61,7 +64,7 @@ NARRATIVE ARCHETYPES:
 ${archetypeList(archetypes)}
 
 Return JSON in this exact shape:
-{"ideas": [{"title": "...", "summary": "...", "ranges": [[0, 4]], "archetype": "key or null"}]}`;
+{"ideas": [{"title": "...", "summary": "...", "ranges": [[0, 4]], "archetype": "key or null", "archetype_reason": "..."}]}`;
 }
 
 export function buildRefinePrompt(
@@ -93,7 +96,7 @@ NARRATIVE ARCHETYPES:
 ${archetypeList(archetypes)}
 
 Return JSON in this exact shape:
-{"title": "...", "summary": "...", "ranges": [[0, 4]], "archetype": "key or null"}`;
+{"title": "...", "summary": "...", "ranges": [[0, 4]], "archetype": "key or null", "archetype_reason": "..."}`;
 }
 
 const clean = (v: unknown, max: number): string =>
@@ -107,11 +110,14 @@ function parseOne(o: Record<string, unknown>, segments: Segment[], keys: Set<str
     return null;
   }
   const first = segments[ranges[0]![0]]!.text;
+  const archetype = typeof o.archetype === "string" && keys.has(o.archetype) ? o.archetype : null;
   return {
     title: clean(o.title, 80) || clean(first, 60),
     summary: clean(o.summary, 200),
     ranges,
-    archetype: typeof o.archetype === "string" && keys.has(o.archetype) ? o.archetype : null,
+    archetype,
+    // A reason without an archetype means nothing, so it goes.
+    archetype_reason: archetype ? clean(o.archetype_reason, 160) : "",
   };
 }
 
@@ -142,25 +148,43 @@ export function parseRefined(raw: unknown, archetypeKeys: string[], segments: Se
  * Offline stand-in for the idea finder. It cuts the segments into groups of
  * about the same size, in order.
  */
-export function findIdeasMock(segments: Segment[], maxIdeas: number): Idea[] {
+export function findIdeasMock(segments: Segment[], maxIdeas: number, archetypes: Archetype[] = []): Idea[] {
   const n = Math.max(1, Math.min(maxIdeas, segments.length));
   const ideas: Idea[] = [];
   for (let k = 0; k < n; k++) {
     const a = Math.round((k * segments.length) / n);
     const b = Math.round(((k + 1) * segments.length) / n) - 1;
     const first = segments[a]!.text.split(/(?<=[.!?])\s+/)[0] ?? segments[a]!.text;
-    ideas.push({ title: clean(first, 60), summary: clean(first, 200), ranges: [[a, b]], archetype: null });
+    // The mock suggests the archetypes in turn, so that the review screen has suggestions to show.
+    const a1 = archetypes.length ? archetypes[k % archetypes.length]! : null;
+    ideas.push({
+      title: clean(first, 60),
+      summary: clean(first, 200),
+      ranges: [[a, b]],
+      archetype: a1 ? a1.key : null,
+      archetype_reason: a1 ? `Mock reason: ${a1.name} is next in the list.` : "",
+    });
   }
   return ideas;
 }
 
 /** Offline stand-in for a refine call. "shorter" drops a segment and "longer" adds one. */
-export function refineMock(segments: Segment[], idea: { title: string; ranges: Ranges; archetype: string | null }, note: string): Idea {
+export function refineMock(
+  segments: Segment[],
+  idea: { title: string; ranges: Ranges; archetype: string | null; suggested_reason?: string },
+  note: string,
+): Idea {
   const ranges = idea.ranges.map((r) => [...r] as [number, number]);
   const last = ranges[ranges.length - 1]!;
   if (/short/i.test(note) && last[1] > last[0]) last[1]--;
   if (/long/i.test(note) && last[1] < segments.length - 1) last[1]++;
-  return { title: idea.title, summary: clean(`Refined: ${note}`, 200), ranges, archetype: idea.archetype };
+  return {
+    title: idea.title,
+    summary: clean(`Refined: ${note}`, 200),
+    ranges,
+    archetype: idea.archetype,
+    archetype_reason: idea.archetype ? idea.suggested_reason || "" : "",
+  };
 }
 
 async function ask<T>(prompt: string, parse: (raw: unknown) => T, tag: string): Promise<T> {
@@ -187,7 +211,7 @@ async function ask<T>(prompt: string, parse: (raw: unknown) => T, tag: string): 
 
 /** Finds the ideas in a transcript. It retries once when the reply is not usable. */
 export function findIdeas(segments: Segment[], maxIdeas: number, archetypes: Archetype[]): Promise<Idea[]> {
-  if (usingMockLLM) return Promise.resolve(findIdeasMock(segments, maxIdeas));
+  if (usingMockLLM) return Promise.resolve(findIdeasMock(segments, maxIdeas, archetypes));
   const keys = archetypes.map((a) => a.key);
   return ask(buildIdeasPrompt(segments, maxIdeas, archetypes), (raw) => parseIdeas(raw, maxIdeas, keys, segments), "ideas");
 }
@@ -195,7 +219,7 @@ export function findIdeas(segments: Segment[], maxIdeas: number, archetypes: Arc
 /** Changes one idea as the note asks. */
 export function refineIdea(
   segments: Segment[],
-  idea: { title: string; summary: string; ranges: Ranges; archetype: string | null },
+  idea: { title: string; summary: string; ranges: Ranges; archetype: string | null; suggested_reason?: string },
   others: Ranges[],
   note: string,
   archetypes: Archetype[],
