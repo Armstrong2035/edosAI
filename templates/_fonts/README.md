@@ -11,6 +11,8 @@ The renderer embeds each file as a data URI. No font loads from the network.
 
 | File | Family | Weight | Style |
 | --- | --- | --- | --- |
+| `geist-sans-latin-400-normal.woff2` | Geist | 400 | normal |
+| `geist-sans-latin-600-normal.woff2` | Geist | 600 | normal |
 | `cinzel-latin-500-normal.woff2` | Cinzel | 500 | normal |
 | `cinzel-latin-600-normal.woff2` | Cinzel | 600 | normal |
 | `cinzel-latin-700-normal.woff2` | Cinzel | 700 | normal |
@@ -22,9 +24,10 @@ The renderer embeds each file as a data URI. No font loads from the network.
 
 ## Source and licence
 
-The files come from the npm packages `@fontsource/cinzel` 5.3.0 and `@fontsource/eb-garamond`
-5.3.0. Both fonts use the SIL Open Font License 1.1. The licence texts are in
-`LICENSE-Cinzel.txt` and `LICENSE-EB-Garamond.txt`. The licence permits embedding.
+The files come from the npm packages `@fontsource/cinzel` 5.3.0, `@fontsource/eb-garamond`
+5.3.0 and `@fontsource/geist-sans` 5.3.0. The fonts use the SIL Open Font License 1.1. The
+licence texts are in `LICENSE-Cinzel.txt`, `LICENSE-EB-Garamond.txt` and `LICENSE-Geist.txt`.
+The licence permits embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with
 a macron, falls back to another font. The font guard in `npm run check` does not detect a

@@ -447,3 +447,31 @@ dialog[open] { animation: dlg var(--dur-open) var(--ease-out); }
 .pop .ro { font-size: var(--fs-sm); }
 .excerpt .gap { color: var(--faint); font-size: var(--fs-sm); }
 .idea-err:empty { display: none; }
+
+/* ---------- Template from images ---------- */
+.rc-card { padding: var(--s5) 0; border-top: 1px solid var(--border); display: grid; gap: var(--s4); margin-top: var(--s5); }
+.rc-top { display: flex; align-items: baseline; gap: var(--s3); flex-wrap: wrap; }
+.rc-body { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) { .rc-body { grid-template-columns: minmax(0, 360px) minmax(0, 1fr); } }
+.rc-stage { display: grid; gap: var(--s3); justify-items: start; }
+.rc-canvas { width: 100%; max-width: 360px; height: auto; border-radius: var(--r-slide); box-shadow: 0 0 0 1px var(--border); background: var(--subtle); }
+.rc-side { display: grid; gap: var(--s4); align-content: start; min-width: 0; }
+.rc-blocks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2); }
+.rc-blocks li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto minmax(0, 150px); gap: var(--s3); align-items: center; }
+.rc-blocks li.is-keep .rc-b-main { opacity: .55; }
+.rc-blocks .n { font: 13px var(--font-mono); color: var(--faint); }
+.rc-b-main { display: grid; gap: 2px; min-width: 0; }
+.rc-b-main .input { min-height: 36px; font-family: var(--font-mono); font-size: var(--fs-sm); }
+.rc-check { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; min-height: 32px; }
+.rc-font { min-height: 36px; font-size: var(--fs-sm); }
+.sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; box-shadow: 0 0 0 1px var(--border-strong); vertical-align: -1px; margin: 0 2px 0 4px; }
+@media (max-width: 640px) {
+  .rc-blocks li { grid-template-columns: 24px minmax(0, 1fr); }
+  .rc-blocks li > .rc-check, .rc-blocks li > .rc-font { grid-column: 2; }
+}
+.rc-make { margin-top: var(--s6); padding-top: var(--s5); border-top: 1px solid var(--border); display: grid; gap: var(--s4); }
+.rc-compare { display: grid; gap: var(--s5); }
+.rc-two { display: grid; grid-template-columns: repeat(2, minmax(0, 260px)); gap: var(--s4); }
+.rc-two figure { margin: 0; display: grid; gap: 6px; }
+.rc-two img { width: 100%; height: auto; border-radius: var(--r-slide); box-shadow: 0 0 0 1px var(--border); }
+.rc-two figcaption { font-size: var(--fs-xs); color: var(--muted); }

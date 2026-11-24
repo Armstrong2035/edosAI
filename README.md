@@ -78,7 +78,44 @@ template logs an error and the others still load.
 
 ---
 
-### Image templates — from Figma or Canva
+### A template from images of a finished design
+
+Use this when you have images of a design with its text still on them, such as exported
+slides from Canva. Edos rebuilds the design as an image template.
+
+1. Open Design, then the Template editor tab.
+2. Add one to three images of the same size. For a set, add the cover, a middle slide and the
+   last slide.
+3. Set what each image is for: every slide, the cover, every slide after the cover, the middle
+   slides or the last slide. The images must cover each slide once.
+4. Check the blocks of text that Edos found. Each block shows its size, its line count, its
+   alignment and its colour. Change a slot name if necessary. Clear "Text slot" for text that
+   stays the same on every slide, such as a brand name. That text stays in the image.
+5. Pick the heading font and the body font. Edos cannot read a font from an image.
+6. Give the template a name and a slug, and click "Create the template".
+
+Edos then shows each original image next to a render with sample text in the new boxes. "Use
+in a new run" selects the template on Create.
+
+How it works:
+
+- The work runs in the browser, in `public/recreate.js`. It needs no network and no model.
+- It finds text as pixels that differ clearly from the background around them, joins them into
+  lines, and joins lines of the same size into blocks. It measures the font size from the
+  x-height of each line, or from the cap height for text in capitals.
+- It removes the text of each slot block. It fills the area with colours from just outside the
+  block, so a flat or smoothly shaded background continues through.
+- Each slot box gets room to grow in the direction of its text, so longer copy fits before
+  auto-fit shrinks it.
+- The server writes `background.png`, one `background-<role>.png` for each slide role when
+  the images differ, and the originals in `reference/`. A slot for the slides after the cover
+  uses `"applies_to": "all_but_first"`.
+
+Limits: text over a photo or a busy texture is harder to find, and the fill can leave a smudge
+there. The box editor below moves and resizes the boxes by hand. It shows the main background
+only.
+
+### Image templates — from a clean background
 
 **Remove every text layer** from your design and export the frame as a PNG at its true size.
 Then use either the editor or the terminal. Both call the same code, so they cannot drift.

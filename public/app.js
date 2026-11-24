@@ -3,6 +3,8 @@
    The screens and the behaviour follow the v2 design export. The data comes
    from the server API: transcripts, ideas, runs, styles and archetypes.
    ====================================================================== */
+import { detectText, nameBlocks, removeText, slotFromBlock } from "./recreate.js";
+
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -74,6 +76,7 @@ const state = {
   arch: { key: null, draft: null, dirty: false },
   poll: null,
   pending: {}, // idea id → the promise of its last save
+  rc: null, // a template from images, while the person works on it
 };
 
 /* ---------- Shared bits ---------- */
@@ -1610,8 +1613,347 @@ function bindArch() {
   };
 }
 
+/* ---------- Template editor: a template from images of a design ---------- */
+const RC_ROLES = [
+  ["every", "Every slide"],
+  ["cover", "The cover"],
+  ["rest", "Every slide after the cover"],
+  ["middle", "The middle slides"],
+  ["last", "The last slide"],
+];
+const RC_PREFIX = { every: "", cover: "cover_", rest: "slide_", middle: "slide_", last: "end_" };
+const RC_FONTS = [
+  ["Segoe UI", "Sans serif (system)"],
+  ["Georgia", "Serif (system)"],
+  ["Geist", "Geist"],
+  ["EB Garamond", "EB Garamond"],
+  ["Cinzel", "Cinzel"],
+];
+const RENDER_OF = { every: ["first", "middle", "last"], cover: ["first"], rest: ["middle", "last"], middle: ["middle"], last: ["last"] };
+const ROLE_WORD = { first: "Cover", middle: "Middle slide", last: "Last slide" };
+
+function rcState() {
+  if (!state.rc) state.rc = { images: [], name: "", slug: "", heading: "Segoe UI", body: "Segoe UI", busy: false, result: null };
+  return state.rc;
+}
+
+/** The same rule as the server: the images cover the cover, the middle and the last slide once each. */
+function rcRoleProblem(images) {
+  const covered = images.flatMap((im) => RENDER_OF[im.role]);
+  for (const r of ["first", "middle", "last"]) {
+    const n = covered.filter((c) => c === r).length;
+    if (n > 1) return `Two images are for the ${ROLE_WORD[r].toLowerCase()}. Change the role of one image.`;
+    if (n === 0) return `No image is for the ${ROLE_WORD[r].toLowerCase()}. Add an image or change a role.`;
+  }
+  return null;
+}
+
+function viewRecreate() {
+  const rc = rcState();
+  if (rc.result) return viewRecreateResult(rc);
+  const problem = rc.images.length ? rcRoleProblem(rc.images) : null;
+  return `<div class="rc">
+    <div class="head" style="margin-bottom:var(--s5)"><h2>New template from images</h2><p>Add one to three images of a finished design. Edos finds the text, removes it from the image, and puts a text box where each block of text was. For a set, add the cover, a middle slide and the last slide.</p></div>
+    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of the design</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Edos does the work in this browser. Nothing leaves it until you create the template.</span><p class="err" id="rc-file-err" hidden></p></div>
+    ${rc.images.map((im, k) => rcImageCard(im, k)).join("")}
+    ${
+      rc.images.length
+        ? `<section class="rc-make" aria-labelledby="rc-make-h"><h2 id="rc-make-h">Make the template</h2>
+      <div class="setpanel">
+        <div class="field"><label class="label" for="rc-name">Name</label><input class="input" id="rc-name" maxlength="80" value="${esc(rc.name)}" placeholder="Spring series"></div>
+        <div class="field"><label class="label" for="rc-slug">Slug</label><input class="input" id="rc-slug" maxlength="49" value="${esc(rc.slug)}" placeholder="spring-series"><span class="hint">Lower-case letters, digits and dashes.</span></div>
+        <div class="field"><label class="label" for="rc-heading">Heading font</label><select class="select" id="rc-heading">${RC_FONTS.map(([v, l]) => `<option value="${esc(v)}" ${v === rc.heading ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+        <div class="field"><label class="label" for="rc-body">Body font</label><select class="select" id="rc-body">${RC_FONTS.map(([v, l]) => `<option value="${esc(v)}" ${v === rc.body ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><span class="hint">Edos cannot read the font from the image. Pick the nearest one.</span></div>
+      </div>
+      ${problem ? `<p class="note" data-tone="err">${ic("alert")}<span>${esc(problem)}</span></p>` : ""}
+      <p class="err" id="rc-err" role="alert"></p>
+      <div class="formbar"><button class="btn btn-primary btn-lg" id="rc-create" ${problem || rc.busy ? "disabled" : ""}>${rc.busy ? `${ic("spin", "ic-spin")}Creating` : "Create the template"}</button><button class="link" id="rc-reset">Start again</button></div>
+    </section>`
+        : ""
+    }
+    <p class="small muted" style="margin-top:var(--s6)">To move the boxes of an image template by hand, open the <a href="/editor.html">box editor</a>.</p>
+  </div>`;
+}
+
+function rcImageCard(im, k) {
+  const slots = im.blocks.filter((b) => !b.keep).length;
+  return `<section class="rc-card" data-img="${k}" aria-labelledby="rc-h-${k}">
+    <div class="rc-top"><h3 id="rc-h-${k}">Image ${k + 1}</h3><span class="small muted">${esc(im.file)} · ${im.w} × ${im.h} · ${plural(im.blocks.length, "text block")} found · ${plural(slots, "slot")}</span><span class="od-fill"></span><button class="link danger" data-rc-remove="${k}">Remove</button></div>
+    <div class="rc-body">
+      <div class="rc-stage">
+        <div class="seg" role="group" aria-label="Image view"><button type="button" data-rc-view="found" aria-pressed="${im.view !== "clean"}">Found text</button><button type="button" data-rc-view="clean" aria-pressed="${im.view === "clean"}">Text removed</button></div>
+        <canvas class="rc-canvas" id="rc-canvas-${k}" width="${im.w}" height="${im.h}" style="aspect-ratio:${im.w} / ${im.h}" aria-label="Image ${k + 1} with the text boxes that Edos found"></canvas>
+      </div>
+      <div class="rc-side">
+        <div class="field"><label class="label" for="rc-role-${k}">This image is for</label><select class="select" id="rc-role-${k}" data-rc-role="${k}">${RC_ROLES.map(([v, l]) => `<option value="${v}" ${v === im.role ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        ${
+          im.blocks.length
+            ? `<ol class="rc-blocks">${im.blocks
+                .map(
+                  (b, j) => `<li class="${b.keep ? "is-keep" : ""}"><span class="n">${j + 1}</span>
+              <div class="rc-b-main"><label class="sr-only" for="rc-n-${k}-${j}">Slot name for block ${j + 1}</label><input class="input" id="rc-n-${k}-${j}" data-rc-name="${k}:${j}" value="${esc(b.name)}" ${b.keep ? "disabled" : ""}>
+                <span class="xs muted">${b.size} px · ${plural(b.lines, "line")} · ${b.align} <span class="sw" style="background:${esc(b.color)}" aria-hidden="true"></span>${esc(b.color)}</span></div>
+              <label class="small rc-check"><input type="checkbox" data-rc-slot="${k}:${j}" ${b.keep ? "" : "checked"}>Text slot</label>
+              <label class="sr-only" for="rc-f-${k}-${j}">Font for block ${j + 1}</label><select class="select rc-font" id="rc-f-${k}-${j}" data-rc-font="${k}:${j}" ${b.keep ? "disabled" : ""}><option value="heading" ${b.font === "heading" ? "selected" : ""}>Heading font</option><option value="body" ${b.font === "body" ? "selected" : ""}>Body font</option></select></li>`,
+                )
+                .join("")}</ol><p class="hint">Clear "Text slot" for text that stays the same on every slide, such as a brand name. It stays in the image.</p>`
+            : `<p class="note" data-tone="warn">${ic("alert")}<span>Edos found no text in this image. Text over a busy photo is hard to find. Add boxes in the box editor after you create the template.</span></p>`
+        }
+      </div>
+    </div>
+  </section>`;
+}
+
+/** Draws one image card: the original with numbered boxes, or the image with the text removed. */
+function rcPaint(k) {
+  const im = rcState().images[k];
+  const c = document.getElementById(`rc-canvas-${k}`);
+  if (!im || !c) return;
+  const ctx = c.getContext("2d");
+  if (im.view === "clean") {
+    ctx.putImageData(rcClean(im), 0, 0);
+    return;
+  }
+  ctx.putImageData(im.data, 0, 0);
+  const lw = Math.max(2, Math.round(im.w / 360));
+  ctx.font = `600 ${Math.round(im.w / 30)}px "Geist", system-ui, sans-serif`;
+  im.blocks.forEach((b, j) => {
+    ctx.lineWidth = lw;
+    ctx.setLineDash(b.keep ? [lw * 4, lw * 3] : []);
+    ctx.strokeStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(36,80,214,.95)";
+    ctx.strokeRect(b.x - lw * 2, b.y - lw * 2, b.w + lw * 4, b.h + lw * 4);
+    const label = String(j + 1);
+    const pad = lw * 3;
+    const tw = ctx.measureText(label).width + pad * 2;
+    const th = Math.round(im.w / 30) + pad;
+    ctx.fillStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(36,80,214,.95)";
+    ctx.fillRect(b.x - lw * 2, Math.max(0, b.y - lw * 2 - th), tw, th);
+    ctx.fillStyle = "#fff";
+    ctx.fillText(label, b.x - lw * 2 + pad, Math.max(th - pad, b.y - lw * 2 - pad));
+  });
+  ctx.setLineDash([]);
+}
+
+/** The image with the text of every slot block removed. Kept text stays. */
+function rcClean(im) {
+  const copy = new ImageData(new Uint8ClampedArray(im.data.data), im.w, im.h);
+  removeText(copy.data, im.w, im.h, im.blocks.filter((b) => !b.keep));
+  return copy;
+}
+
+function rcDataUrl(imageData) {
+  const c = document.createElement("canvas");
+  c.width = imageData.width;
+  c.height = imageData.height;
+  c.getContext("2d").putImageData(imageData, 0, 0);
+  return c.toDataURL("image/png");
+}
+
+function rcDefaultRoles(n) {
+  return n === 1 ? ["every"] : n === 2 ? ["cover", "rest"] : ["cover", "middle", "last"];
+}
+
+/** Renames the slots of an image after its role changes, unless the person typed a name. */
+function rcApplyPrefix(im) {
+  for (const b of im.blocks) if (!b.edited) b.name = RC_PREFIX[im.role] + b.base;
+}
+
+async function rcLoad(files) {
+  const rc = rcState();
+  const err = $("#rc-file-err");
+  const list = [...files].slice(0, 3 - rc.images.length);
+  if (files.length + rc.images.length > 3) {
+    err.hidden = false;
+    err.textContent = "Add three images at most: the cover, a middle slide and the last slide.";
+  }
+  for (const file of list) {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
+      err.hidden = false;
+      err.textContent = `${file.name} is not a PNG, JPG or WEBP image.`;
+      continue;
+    }
+    const bmp = await createImageBitmap(file);
+    // Every image takes the size of the first one, so the template has one canvas size.
+    const w = rc.images[0] ? rc.images[0].w : bmp.width;
+    const h = rc.images[0] ? rc.images[0].h : bmp.height;
+    if (rc.images[0] && Math.abs(bmp.width / bmp.height - w / h) > 0.01) {
+      err.hidden = false;
+      err.textContent = `${file.name} has another shape (${bmp.width} × ${bmp.height}). Use images with the same width and height as the first one.`;
+      continue;
+    }
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const data = ctx.getImageData(0, 0, w, h);
+    const found = nameBlocks(detectText(data.data, w, h), w, h);
+    const biggest = Math.max(1, ...found.map((b) => b.size));
+    rc.images.push({
+      file: file.name,
+      w,
+      h,
+      data,
+      view: "found",
+      role: "every",
+      blocks: found.map((b) => ({ ...b, base: b.name, edited: false, font: b.size >= biggest * 0.6 ? "heading" : "body" })),
+    });
+  }
+  const roles = rcDefaultRoles(rc.images.length);
+  rc.images.forEach((im, k) => {
+    im.role = roles[k] || "every";
+    rcApplyPrefix(im);
+  });
+  if (!rc.name && rc.images[0]) rc.name = rc.images[0].file.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim().slice(0, 60);
+  if (!rc.slug && rc.name) rc.slug = rcSlug(rc.name);
+}
+
+const rcSlug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-template";
+
+function rcRedraw(focusSel) {
+  $("#rc-root").innerHTML = viewRecreate();
+  rcState().images.forEach((_, k) => rcPaint(k));
+  if (focusSel) $(focusSel)?.focus();
+}
+
+async function rcCreate() {
+  const rc = rcState();
+  const err = $("#rc-err");
+  err.textContent = "";
+  if (!/^[a-z0-9][a-z0-9-]{0,48}$/.test(rc.slug)) {
+    err.textContent = "Give the template a slug: lower-case letters, digits and dashes.";
+    $("#rc-slug").focus();
+    return;
+  }
+  const slots = [];
+  for (const im of rc.images) {
+    for (const b of im.blocks.filter((x) => !x.keep)) {
+      const s = slotFromBlock(b, im.w, im.h, im.blocks);
+      s.style.family = b.font === "heading" ? rc.heading : rc.body;
+      slots.push({ name: b.name.trim(), role: im.role, ...s });
+    }
+  }
+  rc.busy = true;
+  rcRedraw();
+  try {
+    const payload = {
+      slug: rc.slug,
+      name: rc.name || rc.slug,
+      width: rc.images[0].w,
+      height: rc.images[0].h,
+      images: rc.images.map((im) => ({ role: im.role, clean: rcDataUrl(rcClean(im)), original: rcDataUrl(im.data) })),
+      slots,
+    };
+    const out = await api("/api/templates/recreate", { method: "POST", json: payload });
+    state.templates = await api("/api/templates");
+    await loadArchetypes();
+    const preview = await api(`/api/templates/${out.slug}/preview`, { method: "POST", json: { boxes: false } });
+    rc.result = { slug: out.slug, id: out.id, preview: preview.images };
+    rc.busy = false;
+    toast(`Created ${rc.name || out.slug}.`);
+    rcRedraw("#rc-result-h");
+  } catch (e) {
+    rc.busy = false;
+    rcRedraw();
+    $("#rc-err").textContent = `The template was not created. ${e.message}`;
+  }
+}
+
+function viewRecreateResult(rc) {
+  const r = rc.result;
+  const t = styleById(r.id);
+  const over = r.preview.flatMap((p) => p.overflow.map((s) => `${ROLE_WORD[p.role]}: ${s}`));
+  return `<div class="rc">
+    <div class="head" style="margin-bottom:var(--s5)"><h2 tabindex="-1" id="rc-result-h">${esc(t ? t.name : r.slug)} is ready</h2><p>On the left is your image. On the right is Edos with sample text in the new boxes. Check that the boxes sit where the text was, at about the same size.</p></div>
+    ${over.length ? `<p class="note" data-tone="warn">${ic("alert")}<span>The sample text did not fit in: ${esc(over.join(", "))}. Make the box larger in the box editor.</span></p>` : ""}
+    <div class="rc-compare">${r.preview
+      .map(
+        (p) => `<div class="rc-pair"><span class="sect-label">${ROLE_WORD[p.role]}</span><div class="rc-two"><figure><img src="/api/templates/${esc(r.slug)}/reference/${p.role}" alt="Your image for the ${ROLE_WORD[p.role].toLowerCase()}"><figcaption>Your design</figcaption></figure><figure><img src="${esc(p.url)}" alt="Edos render of the ${ROLE_WORD[p.role].toLowerCase()} with sample text"><figcaption>Edos</figcaption></figure></div></div>`,
+      )
+      .join("")}</div>
+    <div class="formbar" style="margin-top:var(--s5)"><button class="btn btn-primary" id="rc-use">Use in a new run</button><a class="btn" href="/editor.html">Move the boxes in the box editor</a><button class="link" id="rc-new">Make another template</button></div>
+  </div>`;
+}
+
+function bindRecreate() {
+  const root = $("#rc-root");
+  rcState().images.forEach((_, k) => rcPaint(k));
+  root.addEventListener("change", async (e) => {
+    const rc = rcState();
+    const t = e.target;
+    if (t.id === "rc-files") {
+      $("#rc-file-err").hidden = true;
+      t.disabled = true;
+      await rcLoad(t.files);
+      rcRedraw();
+      return;
+    }
+    if (t.dataset.rcRole) {
+      const im = rc.images[Number(t.dataset.rcRole)];
+      im.role = t.value;
+      rcApplyPrefix(im);
+      rcRedraw(`#${t.id}`);
+    } else if (t.dataset.rcSlot) {
+      const [k, j] = t.dataset.rcSlot.split(":").map(Number);
+      rc.images[k].blocks[j].keep = !t.checked;
+      rcRedraw(`#${t.id}`);
+    } else if (t.dataset.rcFont) {
+      const [k, j] = t.dataset.rcFont.split(":").map(Number);
+      rc.images[k].blocks[j].font = t.value;
+    } else if (t.id === "rc-heading") rc.heading = t.value;
+    else if (t.id === "rc-body") rc.body = t.value;
+  });
+  root.addEventListener("input", (e) => {
+    const rc = rcState();
+    const t = e.target;
+    if (t.dataset.rcName) {
+      const [k, j] = t.dataset.rcName.split(":").map(Number);
+      const b = rc.images[k].blocks[j];
+      b.name = t.value.toLowerCase().replace(/[^a-z0-9_]/g, "_");
+      b.edited = true;
+      if (t.value !== b.name) t.value = b.name;
+    } else if (t.id === "rc-name") {
+      const auto = rc.slug === rcSlug(rc.name) || !rc.slug;
+      rc.name = t.value;
+      if (auto) {
+        rc.slug = rcSlug(t.value);
+        $("#rc-slug").value = rc.slug;
+      }
+    } else if (t.id === "rc-slug") rc.slug = t.value.trim();
+  });
+  root.addEventListener("click", (e) => {
+    const rc = rcState();
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.dataset.rcView) {
+      const k = Number(b.closest("[data-img]").dataset.img);
+      rc.images[k].view = b.dataset.rcView;
+      b.parentElement.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", x === b));
+      rcPaint(k);
+    } else if (b.dataset.rcRemove) {
+      rc.images.splice(Number(b.dataset.rcRemove), 1);
+      const roles = rcDefaultRoles(rc.images.length);
+      rc.images.forEach((im, k) => {
+        im.role = roles[k] || "every";
+        rcApplyPrefix(im);
+      });
+      rcRedraw();
+    } else if (b.id === "rc-create") rcCreate();
+    else if (b.id === "rc-reset" || b.id === "rc-new") {
+      state.rc = null;
+      rcRedraw("#rc-files");
+    } else if (b.id === "rc-use") {
+      state.create.styleId = rc.result.id;
+      state.create.archetype = "";
+      state.rc = null;
+      location.hash = "#/create";
+      toast("The new template is selected for the next run.");
+    }
+  });
+}
+
 function viewEditorTab() {
-  return `<div class="panel"><h2>Template editor</h2><p>The editor draws the text boxes on an image style. It opens on its own page. HTML styles get their layout from their design files, so you change them with an import.</p><a class="btn btn-primary" href="/editor.html">Open the template editor</a></div>`;
+  return `<div id="rc-root">${viewRecreate()}</div>`;
 }
 function viewImport() {
   return `<div class="empty" style="padding-top:0"><h2>Import and match is coming</h2><p>This screen will turn an HTML slide design into a style, map its text to slots, and show the match scores next to the original design.</p><p>Until then, use <code>npm run import-html</code>, <code>npm run match</code> and <code>npm run check</code> in the terminal.</p></div>`;
@@ -1773,6 +2115,7 @@ async function render() {
     main.innerHTML = viewDesign(tab);
     title = "Design";
     if (tab === "archetypes") bindArch();
+    else if (tab === "editor") bindRecreate();
     else if (tab === "styles") {
       main.onclick = (e) => {
         const b = e.target.closest("[data-use]");

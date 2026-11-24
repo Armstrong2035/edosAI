@@ -95,7 +95,7 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
     // Default it, so that code which reads it still sees a valid value.
     if (typed && def.applies_to === undefined) def.applies_to = "all_slides";
     if (
-      !["slide_1_only", "middle_slides", "last_slide_only", "all_slides"].includes(def.applies_to)
+      !["slide_1_only", "middle_slides", "last_slide_only", "all_slides", "all_but_first"].includes(def.applies_to)
     ) {
       fail(`slot "${name}" has unknown applies_to "${def.applies_to}"`);
     }

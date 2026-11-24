@@ -23,6 +23,8 @@ export function slotApplies(
       return slideIndex === slideCount;
     case "middle_slides":
       return slideIndex > 1 && slideIndex < slideCount;
+    case "all_but_first":
+      return slideIndex > 1;
   }
 }
 

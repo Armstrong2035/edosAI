@@ -1,5 +1,5 @@
 /** Which slides a slot applies to. Stops DeepSeek putting a hook on slide 4. */
-export type AppliesTo = "slide_1_only" | "middle_slides" | "last_slide_only" | "all_slides";
+export type AppliesTo = "slide_1_only" | "middle_slides" | "last_slide_only" | "all_slides" | "all_but_first";
 
 export type SlotType = "short_text" | "paragraph" | "auto";
 
@@ -149,6 +149,8 @@ export interface SlotSchema {
   kind?: TemplateKind;
   /** Image templates only. A file in the template directory. */
   background?: string;
+  /** Image templates only. A background for one slide role, over `background`. */
+  backgrounds?: Partial<Record<"first" | "middle" | "last", string>>;
   /** Brand fonts to embed in the render, as data URIs. Html and image templates. */
   fonts?: FontFace[];
   width: number;

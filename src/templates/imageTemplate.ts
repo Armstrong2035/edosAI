@@ -69,6 +69,14 @@ export function compileImageTemplate(
 
   const fontFaces = fontFaceCss(schema, templateDir);
 
+  // A background for one slide role replaces the main one on those slides.
+  const roleBackgrounds = Object.entries(schema.backgrounds ?? {})
+    .map(([role, file]) => {
+      const uri = dataUri(path.join(templateDir, file), IMAGE_MIME, `${label} ${role} background`);
+      return `[data-role="${role}"] .canvas{background-image:url(${uri})}`;
+    })
+    .join("\n");
+
   const slotCss: string[] = [];
   const roleCss: string[] = [];
   const blocks: string[] = [];
@@ -93,6 +101,9 @@ export function compileImageTemplate(
     // An auto slot shows on every slide, so it needs no role gate.
     const role = def.type === "auto" ? null : ROLE_FOR[def.applies_to] ?? null;
     if (role) roleCss.push(`[data-role="${role}"] #slot-${name}{display:block}`);
+    if (def.type !== "auto" && def.applies_to === "all_but_first") {
+      roleCss.push(`[data-role="middle"] #slot-${name},[data-role="last"] #slot-${name}{display:block}`);
+    }
 
     const alwaysOn = def.type === "auto" || def.applies_to === "all_slides";
     blocks.push(
@@ -141,6 +152,7 @@ body{width:${schema.width}px;height:${schema.height}px;overflow:hidden;
 .block--always{display:block}
 .fit{height:100%;overflow:hidden;display:flex;flex-direction:column}
 .fit>*{margin:0;font-size:1em}
+${roleBackgrounds}
 ${roleCss.join("\n")}
 ${slotCss.join("\n")}${debugCss}
 </style>
@@ -174,7 +186,8 @@ export function sampleContentFor(
     const filler =
       def.type === "paragraph"
         ? "This body copy shows how a full paragraph sits inside its box once the auto-fit pass has sized it to fit."
-        : `Sample ${name} text for this box`;
+        : // Spaces, not underscores: one long word cannot wrap, so it looks clipped.
+          `Sample ${name.replace(/_/g, " ")} text for this box`;
 
     // Cut on a word boundary. A mid-word cut looks like a clipping bug in the
     // preview when it is only the sample text hitting the character limit.

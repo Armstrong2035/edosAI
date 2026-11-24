@@ -13,6 +13,7 @@ import {
   writeSchema,
 } from "../templates/scaffold.js";
 import { refreshThumbnail } from "./bootstrap.js";
+import { RecreateError, referenceFile, writeRecreatedTemplate, type RecreateInput } from "../templates/recreate.js";
 import type { SlideContent, SlotSchema } from "../types.js";
 
 export const templateApi = express.Router();
@@ -60,6 +61,34 @@ templateApi.post("/", async (req, res) => {
     res.status(201).json({ slug: schema.template_id, width: schema.width, height: schema.height });
   } catch (err) {
     fail(res, 400, (err as Error).message);
+  }
+});
+
+/**
+ * Makes an image template from images of a finished design. The browser has
+ * found the text, removed it, and placed a box for each slot.
+ */
+templateApi.post("/recreate", async (req, res) => {
+  try {
+    const schema = writeRecreatedTemplate(req.body as RecreateInput);
+    syncTemplates();
+    const template = getTemplateBySlug(schema.template_id);
+    if (!template) return fail(res, 500, "The template was written, but the registry did not load it.");
+    await refreshThumbnail(template);
+    res.status(201).json({ slug: schema.template_id, id: template.id });
+  } catch (err) {
+    fail(res, err instanceof RecreateError ? 400 : 500, (err as Error).message);
+  }
+});
+
+/** The original image for one slide role of a recreated template. */
+templateApi.get("/:slug/reference/:role", (req, res) => {
+  try {
+    const file = referenceFile(req.params.slug, req.params.role);
+    if (!file) return fail(res, 404, "This template has no original image for that slide.");
+    res.sendFile(file);
+  } catch {
+    fail(res, 404, "Not found.");
   }
 });
 

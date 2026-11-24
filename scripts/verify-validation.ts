@@ -28,6 +28,10 @@ import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js"
 import { buildIdeasPrompt, findIdeasMock, parseIdeas, parseRefined, refineMock } from "../src/llm/ideas.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../src/transcripts/parse.js";
 import Database from "better-sqlite3";
+import { PNG } from "pngjs";
+// @ts-expect-error The browser module is plain JavaScript with no types.
+import { detectText, nameBlocks, removeText, slotFromBlock } from "../public/recreate.js";
+import { RecreateError, buildRecreatedSchema, roleProblem, type RecreateInput } from "../src/templates/recreate.js";
 import type { Archetype, SlotSchema, TemplateRecord } from "../src/types.js";
 
 const OUT = path.join(config.storageDir, "_verify");
@@ -168,6 +172,7 @@ async function main(): Promise<void> {
   verifyStarters();
   verifyTranscripts();
   verifyIdeas();
+  await verifyRecreate();
 
   console.log(
     failures === 0
@@ -686,6 +691,87 @@ function verifyIdeas(): void {
   check("the ideas prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
   check("the ideas prompt lists the archetypes and the limit", prompt.includes("- k1: Name") && prompt.includes("at most 4"));
   check("the ideas prompt asks for the archetype reason", prompt.includes('"archetype_reason"'));
+}
+
+/**
+ * A template from images: the text finder on rendered slides with known text,
+ * the text remover, and the rules for the input from the browser.
+ */
+async function verifyRecreate(): Promise<void> {
+  console.log("\nTemplate from images");
+  const shot = (body: string, bg: string) =>
+    withPage(async (page) => {
+      await page.setViewportSize({ width: 1080, height: 1350 });
+      await page.setContent(`<body style="margin:0"><div style="position:relative;width:1080px;height:1350px;background:${bg};overflow:hidden">${body}</div></body>`);
+      return PNG.sync.read(await page.screenshot());
+    });
+
+  type Block = { name: string; size: number; lines: number; align: string; lineHeight: number; keep: boolean; x: number; y: number; w: number; h: number; color: string };
+  const cover = await shot(
+    `<div style="position:absolute;left:96px;top:300px;font:600 28px Georgia;letter-spacing:4px;color:#D9B86A">THURSDAY STUDY</div>
+     <div style="position:absolute;left:96px;top:360px;width:880px;font:700 104px/1.05 Georgia;color:#F2EAD3">Peace from a prison cell</div>
+     <div style="position:absolute;left:96px;bottom:60px;font:400 22px Georgia;color:#cbbf9f">@brand</div>`,
+    "#1E3A2F",
+  );
+  const blocks = nameBlocks(detectText(cover.data, cover.width, cover.height), cover.width, cover.height) as Block[];
+  const by = (n: string) => blocks.find((b) => b.name === n);
+  const near = (v: number | undefined, want: number) => v !== undefined && Math.abs(v - want) <= want * 0.1;
+  check("finds the kicker, the headline and the footer", blocks.length === 3 && !!by("kicker") && !!by("headline") && !!by("footer"), blocks.map((b) => b.name).join(","));
+  check("measures the headline size within 10%", near(by("headline")?.size, 104), `${by("headline")?.size}`);
+  check("measures a capital-letter line within 10%", near(by("kicker")?.size, 28), `${by("kicker")?.size}`);
+  check("counts the headline lines and their spacing", by("headline")?.lines === 2 && near(by("headline")?.lineHeight, 1.05));
+  check("reads the text colour", by("headline")?.color === "#F2EAD3", by("headline")?.color);
+  check("keeps small edge text as part of the design", by("footer")?.keep === true && by("headline")?.keep === false);
+
+  const centred = await shot(
+    `<div style="position:absolute;left:0;right:0;top:330px;text-align:center;font:400 40px/1.45 'Segoe UI';color:#fff">Gratitude is part of the request, not a reward after the answer. It comes first.</div>`,
+    "linear-gradient(160deg,#8E3B2B,#3a1a40)",
+  );
+  const cb = nameBlocks(detectText(centred.data, centred.width, centred.height), centred.width, centred.height) as Block[];
+  check("reads centred lines on a gradient", cb.length === 1 && cb[0]!.align === "center" && cb[0]!.lines === 2, cb.map((b) => `${b.lines}/${b.align}`).join(","));
+
+  // The remover: the headline area must match the background after the fill.
+  const hb = by("headline")!;
+  removeText(cover.data, cover.width, cover.height, blocks.filter((b) => !b.keep));
+  let worst = 0;
+  for (let y = hb.y; y < hb.y + hb.h; y += 3) {
+    for (let x = hb.x; x < hb.x + hb.w; x += 3) {
+      const i = (y * cover.width + x) * 4;
+      worst = Math.max(worst, Math.abs(cover.data[i]! - 0x1e), Math.abs(cover.data[i + 1]! - 0x3a), Math.abs(cover.data[i + 2]! - 0x2f));
+    }
+  }
+  check("removes the text from a flat background", worst <= 6, `largest difference ${worst}`);
+  const slot = slotFromBlock(hb, cover.width, cover.height, blocks);
+  check("gives a left-aligned box room to the right", slot.box.x <= hb.x && slot.box.x + slot.box.w >= 980 && slot.box.h >= hb.h);
+
+  check("accepts one image for every slide", roleProblem(["every"]) === null);
+  check("accepts a cover and the rest", roleProblem(["cover", "rest"]) === null);
+  check("refuses two images for the middle slides", roleProblem(["cover", "rest", "middle"]) !== null);
+  check("refuses a set without a last slide", roleProblem(["cover", "middle"]) !== null);
+
+  const png = "data:image/png;base64," + Buffer.alloc(200).toString("base64");
+  const good: RecreateInput = {
+    slug: "x-test",
+    name: "X",
+    width: 1080,
+    height: 1350,
+    images: [{ role: "every", clean: png, original: png }],
+    slots: [{ name: "headline", role: "every", kind: "short_text", limit: 40, guidance: "", box: { x: 10, y: 10, w: 500, h: 200 }, style: { size: 80, family: "EB Garamond", weight: 700 } }],
+  };
+  const schema = buildRecreatedSchema(good);
+  check("builds a schema with the nearest font weight", schema.slots.headline!.style!.weight === 600 && schema.fonts!.length > 0);
+  const refuses = (label: string, input: RecreateInput) => {
+    let ok = false;
+    try {
+      buildRecreatedSchema(input);
+    } catch (err) {
+      ok = err instanceof RecreateError;
+    }
+    check(label, ok);
+  };
+  refuses("refuses two slots with one name", { ...good, slots: [good.slots[0]!, good.slots[0]!] });
+  refuses("refuses an unknown font", { ...good, slots: [{ ...good.slots[0]!, style: { size: 40, family: "Comic Sans" } }] });
+  refuses("refuses a slide with no text slot", { ...good, images: [{ role: "cover", clean: png, original: png }, { role: "rest", clean: png, original: png }], slots: [{ ...good.slots[0]!, role: "cover" }] });
 }
 
 main()
