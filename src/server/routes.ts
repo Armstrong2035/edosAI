@@ -27,7 +27,7 @@ import {
   listVariantsForRun,
   listVisionChecksForVariant,
 } from "../db/repo.js";
-import { startRun } from "../pipeline/runner.js";
+import { rerunVariant, startRun } from "../pipeline/runner.js";
 import { MAX_IDEAS, MAX_SOURCE_CHARS, findIdeas, refineIdea } from "../llm/ideas.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
 import {
@@ -276,6 +276,11 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
     template_id: t.template_id,
     variants: t.variants,
     counts: { draft: count("draft"), approved: count("approved"), rejected: count("rejected"), total: ideas.length },
+    // True while the run of an approved idea is at work.
+    running: ideas.some((i) => {
+      const r = i.run_id ? getRun(i.run_id) : null;
+      return !!r && (r.status === "pending" || r.status === "running");
+    }),
     ...(withIdeas ? { segments: t.segments, ideas: ideas.map((i) => ideaOut(t, i)) } : {}),
   };
 }
@@ -417,7 +422,14 @@ api.put("/ideas/:id", (req, res) => {
   const found = draftIdea(req, res);
   if (!found) return;
   const { idea, t } = found;
-  const body = req.body as { title?: unknown; summary?: unknown; text?: unknown; ranges?: unknown; archetype?: unknown };
+  const body = req.body as {
+    title?: unknown;
+    summary?: unknown;
+    text?: unknown;
+    ranges?: unknown;
+    archetype?: unknown;
+    suggestion?: { archetype?: unknown; reason?: unknown };
+  };
   const f: Parameters<typeof updateIdea>[1] = {};
   if (typeof body.title === "string") {
     f.title = body.title.replace(/\s+/g, " ").trim().slice(0, 120);
@@ -434,6 +446,11 @@ api.put("/ideas/:id", (req, res) => {
       return;
     }
     f.archetype = key;
+  }
+  // A refine preview that the person used brings its suggestion and reason.
+  if (body.suggestion && typeof body.suggestion.archetype === "string" && getArchetype(body.suggestion.archetype)) {
+    f.suggested = body.suggestion.archetype;
+    f.suggested_reason = typeof body.suggestion.reason === "string" ? body.suggestion.reason.slice(0, 160) : "";
   }
   if (body.ranges !== undefined) {
     try {
@@ -464,6 +481,8 @@ api.post("/ideas/:id/refine", async (req, res) => {
   if (!found) return;
   const { idea, t } = found;
   const note = typeof (req.body as { note?: unknown }).note === "string" ? (req.body as { note: string }).note.trim() : "";
+  // With preview, the reply is a proposal. The person uses it or keeps the idea.
+  const preview = (req.body as { preview?: unknown }).preview === true;
   if (note.length < 3 || note.length > 1000) {
     res.status(400).json({ error: "the note must have 3 to 1000 characters" });
     return;
@@ -473,6 +492,11 @@ api.post("/ideas/:id/refine", async (req, res) => {
     .flatMap((i) => i.ranges);
   try {
     const out = await refineIdea(t.segments, idea, others.map((r) => [r]), note, usableArchetypes(t.template_id));
+    if (preview) {
+      const times = timesOf(t.segments, out.ranges);
+      res.json({ ...out, text: textOf(t.segments, out.ranges), ...times, time_text: timeText(times) });
+      return;
+    }
     updateIdea(idea.id, {
       title: out.title,
       summary: out.summary,
@@ -712,6 +736,16 @@ function buildVariant(
     vision_checks: vision,
   };
 }
+
+/** Runs one finished variant again. The model writes new wording. */
+api.post("/variants/:id/rerun", (req, res) => {
+  try {
+    rerunVariant(Number(req.params.id));
+    res.status(202).json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: (err as Error).message });
+  }
+});
 
 api.get("/variants/:id/zip", (req, res) => {
   const variant = getVariant(Number(req.params.id));

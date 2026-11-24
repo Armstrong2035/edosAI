@@ -1,21 +1,24 @@
-/*
- * Edos dashboard. A small hash router over the real API.
- *
- * The layout and the components come from the design handoff. Import and
- * match shows a short "later stage" page until it is built.
- */
-
-/* ------------------------------------------------------------- helpers */
+/* ======================================================================
+   Edos dashboard, v2.
+   The screens and the behaviour follow the v2 design export. The data comes
+   from the server API: transcripts, ideas, runs, styles and archetypes.
+   ====================================================================== */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
-const esc = (s) =>
-  String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ic = (n, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pad2 = (n) => String(n).padStart(2, "0");
+const plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
 
-async function api(path, options) {
-  const res = await fetch(path, options);
+async function api(path, options = {}) {
+  const opts = { ...options };
+  if (opts.json !== undefined) {
+    opts.body = JSON.stringify(opts.json);
+    opts.headers = { "content-type": "application/json", ...(opts.headers || {}) };
+    delete opts.json;
+  }
+  const res = await fetch(path, opts);
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
   return body;
@@ -37,244 +40,907 @@ function when(sqlite) {
   if (!sqlite) return "";
   const d = new Date(sqlite.replace(" ", "T") + "Z");
   if (Number.isNaN(d.getTime())) return sqlite;
-  const today = new Date();
   const time = `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  return d.toDateString() === today.toDateString()
-    ? `Today, ${time}`
-    : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+  return d.toDateString() === new Date().toDateString() ? `Today, ${time}` : `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
 }
 
-const ratioOf = (w, h) => (w && h ? `${w} / ${h}` : "4 / 5");
-const canvasOf = (w, h) => `${w} × ${h}`;
+function fmtTime(s) {
+  if (s === null || s === undefined) return "";
+  const t = Math.floor(s);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  return h ? `${h}:${pad2(m)}:${pad2(t % 60)}` : `${m}:${pad2(t % 60)}`;
+}
 
-/* --------------------------------------------------------------- state */
+/* ---------- State ---------- */
+const SPLIT_AT = 1500; // a text of this length or more goes to the idea finder
 const state = {
-  templates: [],
   health: null,
-  runs: [],
-  run: null, // the open run, from /api/runs/:id
-  // multi: the transcript mode, which splits the text into ideas first.
-  form: { text: "", styleId: null, archetype: "", variants: 2, multi: true, maxIdeas: 5 },
-  splitting: false,
-  txList: [],
-  tx: { id: null, data: null, pending: {}, poll: null }, // the open transcript
-  view: "cards",
+  templates: [],
+  archetypes: [],
+  transcripts: [],
+  create: { text: "", styleId: null, variants: 2, most: 5, archetype: "", route: null },
+  focus: {}, // transcript id → index of the idea in view
+  done: {}, // transcript id → true after the last decision
+  editing: false,
+  runView: {},
   cmp: {},
   openText: {},
-  poll: null,
-  announced: new Set(),
-  archetypes: [], // shared, from /api/archetypes
+  lib: { q: "", f: "all" },
+  t: null, // the open transcript
+  run: null, // the open run
+  results: null, // the runs on the results page
+  proposal: null, // a refine preview that waits for "Use this"
   arch: { key: null, draft: null, dirty: false },
+  poll: null,
+  pending: {}, // idea id → the promise of its last save
 };
 
-/* -------------------------------------------------------------- badges */
+/* ---------- Shared bits ---------- */
 const VSTATE = {
-  pending: ["Pending", "neutral", "history"],
-  content_ready: ["Content ready", "info", "text"],
-  rendered: ["Rendered", "info", "styles"],
+  pending: ["Pending", "", "clock"],
+  content_ready: ["Content ready", "info", "spin"],
+  rendered: ["Rendered", "info", "spin"],
   passed: ["Passed", "ok", "check"],
   failed_validation: ["Failed validation", "err", "x"],
 };
 const RSTATE = {
-  pending: ["Pending", "neutral", "history"],
+  pending: ["Pending", "", "clock"],
   running: ["Running", "info", "spin"],
   complete: ["Complete", "ok", "check"],
   failed: ["Failed", "err", "x"],
 };
-const badge = (map, key) => {
-  const [label, tone, icon] = map[key] || [key, "neutral", "history"];
-  return `<span class="badge" data-tone="${tone}">${ic(icon, icon === "spin" ? "ic-spin" : "")}${esc(label)}</span>`;
+const badge = (m, k) => {
+  const [l, t, i] = m[k] || [k, "", "clock"];
+  return `<span class="badge" data-tone="${t}">${ic(i, i === "spin" ? "ic-spin" : "")}${esc(l)}</span>`;
 };
 const isDone = (v) => v.status === "passed" || v.status === "failed_validation";
+const isLive = (status) => status === "pending" || status === "running";
 
-/* --------------------------------------------------------------- toast */
-function toast(msg) {
-  const el = document.createElement("div");
-  el.className = "toast";
-  el.innerHTML = ic("check", "ic-sm") + `<span>${esc(msg)}</span>`;
-  $("#toasts").appendChild(el);
-  setTimeout(() => {
-    el.classList.add("out");
-    setTimeout(() => el.remove(), 200);
-  }, 3600);
-}
-
-/* ======================================================================
-   Styles and archetypes, from /api/templates
-   ====================================================================== */
 const styleById = (id) => state.templates.find((t) => t.id === Number(id)) || null;
-const groupOf = (t) => t.group || "General";
-const isTypedStyle = (t) => !!(t && t.slide_types && t.slide_types.length);
-
-function styleOptions(sel, list = state.templates) {
-  const groups = new Map();
-  for (const t of list) {
-    if (!groups.has(groupOf(t))) groups.set(groupOf(t), []);
-    groups.get(groupOf(t)).push(t);
-  }
-  // "General" goes last, so the brands come first.
-  return [...groups.entries()]
-    .sort(([a], [b]) => (a === "General") - (b === "General"))
-    .map(
-      ([g, list]) =>
-        `<optgroup label="${esc(g)}">${list
-          .map((t) => `<option value="${t.id}" ${t.id === sel ? "selected" : ""}>${esc(t.name)}</option>`)
-          .join("")}</optgroup>`,
-    )
-    .join("");
-}
-
-/** How an archetype fits a style, from the server: { ok, problem, count }. */
+const isTyped = (t) => !!(t && t.slide_types && t.slide_types.length);
+const archByKey = (key) => state.archetypes.find((a) => a.key === key) || null;
 const fitFor = (a, style) => (a && style ? a.fits.find((f) => f.template_id === style.id) : null) || null;
-
-function archOptions(style, sel) {
-  const list = state.archetypes;
-  return (
-    `<optgroup label="Automatic"><option value="" ${sel ? "" : "selected"}>Let the model choose</option></optgroup>` +
-    (list.length
-      ? `<optgroup label="Archetypes">${list
-          .map((a) => {
-            const fit = fitFor(a, style);
-            if (!fit || !fit.ok) return `<option value="${esc(a.key)}" disabled>${esc(a.name)} · not for this style</option>`;
-            const c = fit.count.min === fit.count.max ? fit.count.min : `${fit.count.min}–${fit.count.max}`;
-            return `<option value="${esc(a.key)}" ${a.key === sel ? "selected" : ""}>${esc(a.name)} · ${c} slides</option>`;
-          })
-          .join("")}</optgroup>`
-      : "")
-  );
-}
+const ratioOf = (w, h) => (w && h ? `${w} / ${h}` : "4 / 5");
+const canvasOf = (t) => (t ? `${t.width} × ${t.height}` : "");
+const countText = (c) => (!c ? "" : c.min === c.max ? String(c.min) : `${c.min}–${c.max}`);
 
 function orderChips(steps) {
   return `<ol class="order" aria-label="Slide-type order">${steps
-    .map(
-      (s, i) =>
-        `${i ? '<li class="arrow" aria-hidden="true">→</li>' : ""}<li>${esc(typeLabel(s.type))}${
-          s.min === 1 && s.max === 1 ? "" : `<span class="rep">×${s.min === s.max ? s.min : `${s.min}–${s.max}`}</span>`
-        }</li>`,
-    )
+    .map((s, i) => `${i ? '<li class="sep" aria-hidden="true">→</li>' : ""}<li>${esc(typeLabel(s.type))}${s.min === 1 && s.max === 1 ? "" : ` <span class="rep">×${s.min === s.max ? s.min : s.min + "–" + s.max}</span>`}</li>`)
     .join("")}</ol>`;
 }
 
-function stylePreview(s) {
-  if (!s) return "";
-  const img = s.thumbnail_url
-    ? `<img class="slimg" src="${esc(s.thumbnail_url)}" alt="" style="--ar:${ratioOf(s.width, s.height)}">`
-    : `<div class="slimg" style="--ar:${ratioOf(s.width, s.height)}"></div>`;
-  const ratio = s.width === s.height ? "1:1" : "4:5";
-  return `<div class="style-prev"><div>${img}</div>
-    <dl>
-      <div><dt>Group</dt><dd>${esc(groupOf(s))}</dd></div>
-      <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(s.width, s.height)} · ${ratio}</dd></div>
-      <div><dt>Slides</dt><dd class="od-nowrap">${s.min_slides}–${s.max_slides}</dd></div>
-      <div><dt>Structure</dt><dd>${isTypedStyle(s) ? `${s.slide_types.length} slide types` : "Fixed roles"}</dd></div>
-    </dl></div>`;
+function toast(msg) {
+  const el = document.createElement("div");
+  el.className = "toast";
+  el.textContent = msg;
+  $("#toasts").appendChild(el);
+  setTimeout(() => {
+    el.classList.add("out");
+    setTimeout(() => el.remove(), 180);
+  }, 3000);
 }
 
-function archHint(s, key) {
-  if (!s) return "";
-  if (!key) {
-    return `<div class="arch-hint"><p class="small">The model chooses the narrative${isTypedStyle(s) ? " and the slide types" : ""} that suit the text. <a href="#/archetypes">Edit archetypes</a></p></div>`;
+function confirmDlg(title, body, okLabel, onOk, onCancel) {
+  const d = $("#confirm");
+  const opener = document.activeElement;
+  let ok = false;
+  d.innerHTML = `<div class="cfm-in"><h2 id="cfm-title">${esc(title)}</h2><p class="muted">${esc(body)}</p><div class="cfm-act"><button class="btn" data-a="no">Cancel</button><button class="btn btn-primary" data-a="ok">${esc(okLabel)}</button></div></div>`;
+  d.showModal();
+  $('[data-a="no"]', d).focus();
+  d.onclick = (e) => {
+    const a = e.target.closest("[data-a]");
+    if (e.target === d || (a && a.dataset.a === "no")) d.close();
+    else if (a) {
+      ok = true;
+      d.close();
+    }
+  };
+  d.onclose = () => {
+    if (ok) onOk();
+    else {
+      if (onCancel) onCancel();
+      if (opener && document.contains(opener)) opener.focus();
+    }
+  };
+}
+
+function styleOptions(sel) {
+  const groups = new Map();
+  for (const t of state.templates) {
+    const g = t.group || "General";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(t);
   }
-  const a = archByKey(key);
-  if (!a) return "";
-  return `<div class="arch-hint">${a.description ? `<p class="small">${esc(a.description)}</p>` : ""}${a.steps ? orderChips(a.steps) : ""}<details class="disc"><summary>Instruction for the model</summary><p class="small muted" style="white-space:pre-wrap">${esc(a.instruction)}</p></details></div>`;
+  return [...groups.entries()]
+    .map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((t) => `<option value="${t.id}" ${t.id === Number(sel) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</optgroup>`)
+    .join("");
 }
 
-function jobsLine(n) {
-  const workers = state.health ? state.health.jobConcurrency : 3;
-  n = Number(n) || 1;
-  return n <= workers
-    ? `${n} ${n === 1 ? "job" : "jobs"}, all in parallel on ${workers} workers. About 10–60 seconds each.`
-    : `${n} jobs. ${workers} run at once and ${n - workers} wait for a free worker.`;
+/** The archetype options for a style. One that the style cannot use is disabled, or left out. */
+function archOptions(style, sel, opts = {}) {
+  return (
+    `<option value="" ${sel ? "" : "selected"}>Let the model choose</option>` +
+    state.archetypes
+      .map((a) => {
+        const fit = fitFor(a, style);
+        const mark = opts.suggested === a.key ? " (suggested)" : "";
+        if (!fit || !fit.ok) return opts.hideUnfit ? "" : `<option value="${esc(a.key)}" disabled>${esc(a.name)} · not for this style</option>`;
+        return `<option value="${esc(a.key)}" ${a.key === sel ? "selected" : ""}>${esc(a.name)} · ${countText(fit.count)} slides${mark}</option>`;
+      })
+      .join("")
+  );
+}
+
+function updateNavCount() {
+  const n = state.transcripts.reduce((a, t) => a + t.counts.draft, 0);
+  $("#nav-count").innerHTML = n ? ` <span class="count" aria-label="${n} ideas to review">${n}</span>` : "";
+}
+
+async function loadTranscripts() {
+  try {
+    state.transcripts = await api("/api/transcripts");
+  } catch {
+    state.transcripts = [];
+  }
+  updateNavCount();
+}
+async function loadArchetypes() {
+  try {
+    state.archetypes = await api("/api/archetypes");
+  } catch {
+    state.archetypes = [];
+  }
+}
+
+/* ---------- Slide strips ---------- */
+function thumbs(run, g, v, label) {
+  const ar = ratioOf(g.width, g.height);
+  const count = v.slide_count || v.slides.length;
+  const withImages = v.slides.filter((s) => s.image_url);
+  if (!withImages.length) {
+    const n = v.slides.length || 5;
+    return `<div class="od-rail strip" role="list" aria-label="${esc(label)}, waiting">${Array.from({ length: n }, (_, k) => {
+      const s = v.slides[k];
+      return `<div class="skel" role="listitem" aria-label="Slide ${k + 1} not rendered yet" style="--ar:${ar}"><div class="skel-box"></div><span class="cap">${pad2(k + 1)} ${s ? esc(typeLabel(s.type, s.slide_index, count)) : ""}</span></div>`;
+    }).join("")}</div>`;
+  }
+  const failedAt = failedSlides(v);
+  const flags = new Map((v.vision_checks || []).filter((c) => c.verdict !== "pass").map((c) => [c.slide_index, c]));
+  return `<div class="od-rail strip" role="list" aria-label="${esc(label)}">${withImages
+    .map((s) => {
+      const k = s.slide_index;
+      const failed = failedAt.has(k);
+      const flag = flags.get(k);
+      const tl = typeLabel(s.type, k, count);
+      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", overflow" : ""}${flag ? ", vision check" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Overflow</span>' : ""}${flag ? '<span class="flag">· Check</span>' : ""}</span></button></div>`;
+    })
+    .join("")}</div>`;
+}
+
+/** The slides that a failed variant names in its error, such as "slide 3". */
+function failedSlides(v) {
+  if (v.status !== "failed_validation" || !v.error) return new Set();
+  return new Set([...v.error.matchAll(/slide (\d+)/gi)].map((m) => Number(m[1])));
 }
 
 /* ======================================================================
-   Screen: Runs
+   Create
    ====================================================================== */
-const EXAMPLE_TEXT =
-  "Most people try to build a habit by relying on motivation, and motivation fades within a week. " +
-  "A better approach is to make the habit small enough that it needs almost no willpower: two minutes of reading, " +
-  "one push-up, one sentence in a journal. Attach it to something you already do every day, such as making coffee. " +
-  "Track it where you can see it. When you miss a day, do not try to make up for it; simply start again the next day. " +
-  "After a few weeks the small habit becomes automatic, and only then is it time to make it bigger.";
+const EXAMPLE_TRANSCRIPT = [
+  "[00:00] Welcome back, everyone. Tonight we look at three habits that change how a week feels.",
+  "[00:45] The first habit is a fixed start. Most people try to build a habit with motivation, and motivation fades within a week. A fixed start time removes the daily decision.",
+  "[01:40] Make the habit small enough that it needs almost no willpower: two minutes of reading, one push-up, one sentence in a journal.",
+  "[02:35] Attach it to something you already do every day, such as making coffee. The coffee becomes the reminder.",
+  "[03:30] The second habit is a weekly review. Once a week, sit down for twenty minutes and look at what you planned and what you did.",
+  "[04:25] Do not judge the gap. Just name it. A gap that you can see is a gap that you can close.",
+  "[05:20] Many people think a review is for people who are behind. It is the other way round. People who review are rarely behind for long.",
+  "[06:15] The third habit is an end to the day. Write down the one task that matters most tomorrow, then close the laptop.",
+  "[07:10] This puts a clear edge on the work day. Your mind stops running the list at night, because the list is on paper.",
+  "[08:05] When you miss a day, do not try to make up for it. Simply start again the next day. Missing once is an accident. Missing twice is the start of a new habit.",
+  "[09:00] So this week, pick one of the three. Only one. Try it for seven days and see what changes.",
+  "[09:40] Next week we look at focus, and why the first hour of the day matters more than the rest. Bring a note of how your seven days went.",
+].join("\n");
+const EXAMPLE_SINGLE =
+  "Most people try to build a habit with motivation, and motivation fades within a week. Make the habit small enough that it needs almost no willpower: two minutes of reading, one push-up, one sentence in a journal. Attach it to something you already do every day, such as making coffee.";
 
-const minChars = () => (state.form.multi ? 200 : 40);
+const routeOf = (c) => c.route || (c.text.trim().length >= SPLIT_AT ? "split" : "single");
+const minFor = (route) => (route === "split" ? 200 : 40);
 
-function viewRuns() {
-  const f = state.form;
-  const style = styleById(f.styleId);
-  const run = state.run;
-  const multi = f.multi;
-  return `<div class="page">
-    <div class="page-head"><div><h1 tabindex="-1" class="pfocus">Runs</h1><p>Paste a transcript. Edos splits it into ideas, and you refine and approve each idea before its carousels are made. A short single text can go straight to a run.</p></div></div>
-    <div class="dash ${run ? "has-run" : ""}">
-      <div class="od-stack" style="--od-gap:16px">
-        <section class="card pane" aria-labelledby="nr-h">
-          <div class="pane-head"><h2 id="nr-h" style="font-size:20px">${multi ? "New transcript" : "New run"}</h2>${multi ? "" : `<button type="button" class="linkbtn" id="nr-sample">Use example text</button>`}</div>
-          <div class="seg nr-mode" role="group" aria-label="Input type"><button type="button" data-mode="multi" aria-pressed="${multi}">${ic("text", "ic-sm")}Transcript</button><button type="button" data-mode="single" aria-pressed="${!multi}">${ic("play", "ic-sm")}Single text</button></div>
-          <form class="nr-form" id="nr-form" novalidate>
-            <div class="field">
-              <div class="label-row"><label class="label" for="nr-text">${multi ? "Transcript" : "Input text"}</label><span class="count" id="nr-count" aria-live="polite"></span></div>
-              <textarea class="textarea" id="nr-text" rows="${multi ? 12 : 7}" placeholder="${multi ? "Paste a transcript. Timestamps such as [12:30] or SRT and VTT files work." : "Paste notes, a transcript extract or an article"}" aria-describedby="nr-count nr-text-err nr-text-hint">${esc(f.text)}</textarea>
-              <p class="err" id="nr-text-err" hidden></p>
-              <p class="hint" id="nr-text-hint">${multi ? "Edos splits the transcript into ideas and keeps the timestamps. Nothing is generated until you approve an idea." : "Edos sets the slide count from how much the text supports."}</p>
-            </div>
-            <div class="field">
-              <label class="label" for="nr-style">${multi ? "Style for the runs" : "Style"}</label>
-              <select class="select" id="nr-style">${state.templates.length ? styleOptions(f.styleId) : "<option>No styles found</option>"}</select>
-              <div id="nr-style-prev">${stylePreview(style)}</div>
-            </div>
-            ${multi ? `<div class="field">
-              <label class="label" for="nr-max">Most ideas</label>
-              <input class="input" id="nr-max" type="number" inputmode="numeric" min="1" max="10" value="${f.maxIdeas}" aria-describedby="nr-max-hint">
-              <p class="hint" id="nr-max-hint">Edos finds fewer when the transcript holds fewer strong ideas. You pick an archetype for each idea when you review it.</p>
-            </div>` : `<div class="field">
-              <label class="label" for="nr-arch">Narrative archetype</label>
-              ${archSelect(style)}
-              <div id="nr-arch-hint">${archHint(style, f.archetype)}</div>
-            </div>`}
-            <div class="field">
-              <label class="label" for="nr-var">${multi ? "Variants for each idea" : "Variants"}</label>
-              <div class="stepper"><button type="button" class="btn" id="nr-dec" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="nr-var" type="number" inputmode="numeric" min="1" max="10" value="${f.variants}" aria-describedby="nr-jobs"><button type="button" class="btn" id="nr-inc" aria-label="More variants">${ic("plus")}</button></div>
-              <p class="hint" id="nr-jobs">${multi ? "You can change the style and the variants on the transcript page." : jobsLine(f.variants)}</p>
-            </div>
-            <div class="field">
-              <button class="btn btn-primary btn-block" type="submit" id="nr-submit">${multi ? `${ic("text")}Split the transcript` : `${ic("play")}Generate`}</button>
-              <div class="form-err" id="nr-err" role="alert"></div>
-            </div>
-          </form>
-        </section>
-        <section class="card pane" aria-labelledby="rr-h" style="gap:12px">
-          <div class="pane-head"><h2 id="rr-h" style="font-size:20px">Recent runs</h2><a class="linkbtn" href="#/history">All runs</a></div>
-          <ul class="recent" id="recent">${recentList()}</ul>
-        </section>
-      </div>
-      <section class="results" id="results" aria-label="Results">${run ? resultsHTML(run) : state.splitting ? splittingHTML() : emptyResults()}</section>
+function viewCreate() {
+  const c = state.create;
+  return `<div class="wrap narrow create">
+    <div class="head"><h1 tabindex="-1" class="pfocus">Paste a transcript or a short text.</h1><p>Edos splits a long text into ideas for you to review. A short text goes straight to one run.</p></div>
+    <form id="cf" class="compose" novalidate>
+      <label class="sr-only" for="cf-text">Input text</label>
+      <textarea class="textarea" id="cf-text" placeholder="Paste here" aria-describedby="cf-count cf-route cf-err">${esc(c.text)}</textarea>
+      <div class="compose-meta"><span id="cf-count" aria-live="polite"></span><span id="cf-route" class="route" aria-live="polite"></span></div>
+      <p class="err" id="cf-err" hidden></p>
+      <div id="cf-setline"></div>
+      <div class="create-act"><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Split into ideas</button><button type="button" class="link" id="cf-ex-t">Use an example transcript</button><button type="button" class="link" id="cf-ex-s">Use an example short text</button></div>
+    </form>
+    <section class="recent" aria-labelledby="rc-h"><h2 id="rc-h">Recent</h2>${libRows(libItems().slice(0, 4), false)}<p style="margin-top:12px"><a class="link" href="#/library">Open the library</a></p></section>
+  </div>`;
+}
+
+function setlineHTML(c) {
+  const st = styleById(c.styleId);
+  if (!st) return `<p class="err">No styles found. Add a style to the templates folder.</p>`;
+  const r = routeOf(c);
+  const a = archByKey(c.archetype);
+  const summary =
+    r === "split"
+      ? `<strong>${esc(st.name)}</strong> · <strong>${plural(c.variants, "variant")}</strong> for each idea · up to <strong>${plural(c.most, "idea")}</strong>`
+      : `<strong>${esc(st.name)}</strong> · <strong>${plural(c.variants, "variant")}</strong> · <strong>${a ? esc(a.name) : "the model chooses the archetype"}</strong>`;
+  return `<details class="setline-d" id="cf-set"><summary class="setline"><span>${summary}</span><span class="link accent" aria-hidden="true">Change</span><span class="sr-only">Change settings</span></summary>
+    <div class="setpanel">
+      <div class="field"><label class="label" for="cf-style">Style</label><select class="select" id="cf-style">${styleOptions(c.styleId)}</select><span class="hint">${canvasOf(st)} · ${st.min_slides}–${st.max_slides} slides</span></div>
+      <div class="field"><label class="label" for="cf-var">${r === "split" ? "Variants for each idea" : "Variants"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More variants">${ic("plus")}</button></div></div>
+      ${
+        r === "split"
+          ? `<div class="field"><label class="label" for="cf-most">Most ideas</label><input class="input" id="cf-most" type="number" min="1" max="10" value="${c.most}" style="max-width:96px"><span class="hint">Edos can find fewer.</span></div>`
+          : `<div class="field"><label class="label" for="cf-arch">Narrative archetype</label><select class="select" id="cf-arch">${archOptions(st, c.archetype)}</select></div>`
+      }
+      <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label" style="margin-bottom:6px">What to do with the text</legend>
+        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="auto" ${!c.route ? "checked" : ""}>Decide from the length</label>
+        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="split" ${c.route === "split" ? "checked" : ""}>Always split into ideas</label>
+        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="single" ${c.route === "single" ? "checked" : ""}>Always make one run</label></fieldset>
+    </div></details>`;
+}
+
+function bindCreate() {
+  const c = state.create;
+  const ta = $("#cf-text");
+  // A redraw removes the focused field. Its blur can send a second change
+  // event while the first redraw runs, so a redraw does not start inside one.
+  let painting = false;
+  const paint = (keepOpen) => {
+    if (painting) return;
+    painting = true;
+    try {
+      paintNow(keepOpen);
+    } finally {
+      painting = false;
+    }
+  };
+  const paintNow = (keepOpen) => {
+    const n = ta.value.trim().length;
+    const r = routeOf(c);
+    const min = minFor(r);
+    $("#cf-count").textContent = n < min ? `${n} characters · at least ${min}` : `${n.toLocaleString()} characters`;
+    $("#cf-route").textContent = n < 40 ? "" : r === "split" ? "Edos will split this into ideas." : "Edos will make one run from this.";
+    $("#cf-go").textContent = r === "split" ? "Split into ideas" : "Generate";
+    const open = keepOpen && $("#cf-set") && $("#cf-set").open;
+    const fid = document.activeElement && document.activeElement.id;
+    $("#cf-setline").innerHTML = setlineHTML(c);
+    if (open) {
+      $("#cf-set").open = true;
+      if (fid && $("#" + fid)) $("#" + fid).focus();
+    }
+  };
+  const err = (m) => {
+    const e = $("#cf-err");
+    e.hidden = !m;
+    e.textContent = m || "";
+    ta.setAttribute("aria-invalid", m ? "true" : "false");
+  };
+  paint(false);
+  ta.addEventListener("input", () => {
+    c.text = ta.value;
+    paint(true);
+    if (ta.value.trim().length >= minFor(routeOf(c))) err("");
+  });
+  ta.addEventListener("blur", () => {
+    const n = ta.value.trim().length;
+    const min = minFor(routeOf(c));
+    if (n > 0 && n < min) err(`Add ${min - n} more characters. Edos needs at least ${min}.`);
+  });
+  $("#cf-ex-t").addEventListener("click", () => {
+    ta.value = c.text = EXAMPLE_TRANSCRIPT;
+    paint(false);
+    err("");
+    ta.focus();
+  });
+  $("#cf-ex-s").addEventListener("click", () => {
+    ta.value = c.text = EXAMPLE_SINGLE;
+    paint(false);
+    err("");
+    ta.focus();
+  });
+  $("#cf-setline").addEventListener("change", (e) => {
+    const id = e.target.id;
+    if (id === "cf-style") {
+      c.styleId = Number(e.target.value);
+      if (c.archetype && !fitFor(archByKey(c.archetype), styleById(c.styleId))?.ok) c.archetype = "";
+    } else if (id === "cf-var") c.variants = clamp(Math.round(+e.target.value || 1), 1, 10);
+    else if (id === "cf-most") c.most = clamp(Math.round(+e.target.value || 1), 1, 10);
+    else if (id === "cf-arch") c.archetype = e.target.value;
+    else if (e.target.name === "cf-route") c.route = e.target.value === "auto" ? null : e.target.value;
+    paint(true);
+  });
+  $("#cf-setline").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-step]");
+    if (!b) return;
+    c.variants = clamp(c.variants + Number(b.dataset.step), 1, 10);
+    paint(true);
+    const nb = $(`[data-step="${b.dataset.step}"]`);
+    if (nb) nb.focus();
+  });
+  $("#cf").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const n = ta.value.trim().length;
+    const r = routeOf(c);
+    const min = minFor(r);
+    if (n < min) {
+      err(n ? `Add ${min - n} more characters. Edos needs at least ${min}${r === "split" ? " to split a text into ideas" : ""}.` : `Paste the text first. Edos needs at least ${min} characters.`);
+      ta.focus();
+      return;
+    }
+    if (!styleById(c.styleId)) {
+      err("Pick a style first.");
+      return;
+    }
+    if (r === "split") startSplit();
+    else startSingle(err);
+  });
+}
+
+async function startSplit() {
+  const c = state.create;
+  const main = $("#main");
+  const steps = ["Read the transcript", "Find the ideas", "Suggest an archetype for each idea"];
+  let k = 0;
+  const paintW = () => {
+    main.innerHTML = `<div class="wrap narrow"><div class="waiting" role="status" aria-live="polite"><h1 tabindex="-1" class="pfocus">Splitting the transcript</h1><p class="muted">A long transcript can take a minute. Stay on this page until the ideas open.</p><ol>${steps
+      .map((s, i) => `<li class="${i < k ? "done" : i === k ? "now" : ""}">${i < k ? ic("check") : i === k ? ic("spin", "ic-spin") : ic("clock")}${s}</li>`)
+      .join("")}</ol></div></div>`;
+  };
+  paintW();
+  $(".pfocus").focus();
+  // The server does all three steps in one call. The list moves on a timer to show that it works.
+  const timer = setInterval(() => {
+    if (k < steps.length - 1 && $(".waiting")) {
+      k++;
+      paintW();
+    }
+  }, 2500);
+  try {
+    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, max_ideas: c.most, template_id: c.styleId, variants: c.variants } });
+    clearInterval(timer);
+    c.text = "";
+    const t = await api(`/api/transcripts/${id}`);
+    await loadTranscripts();
+    toast(`Edos found ${plural(t.ideas.length, "idea")}. Review them one at a time.`);
+    location.hash = `#/t/${id}`;
+  } catch (e) {
+    clearInterval(timer);
+    await render();
+    const el = $("#cf-err");
+    if (el) {
+      el.hidden = false;
+      el.textContent = `Edos did not split the text. ${e.message}`;
+    }
+  }
+}
+
+async function startSingle(err) {
+  const c = state.create;
+  const btn = $("#cf-go");
+  btn.disabled = true;
+  try {
+    const { id } = await api("/api/runs", { method: "POST", json: { input_text: c.text, template_ids: [c.styleId], variants_per_template: c.variants, archetype: c.archetype || null } });
+    c.text = "";
+    toast(`Run ${id} started.`);
+    location.hash = `#/runs/${id}`;
+  } catch (e) {
+    btn.disabled = false;
+    err(`The run did not start. ${e.message}`);
+  }
+}
+
+/* ======================================================================
+   Review (one transcript)
+   ====================================================================== */
+const drafts = (t) => t.ideas.filter((i) => i.status === "draft").length;
+const approvedCount = (t) => t.ideas.filter((i) => i.status === "approved").length;
+
+function curIdx(t) {
+  if (state.focus[t.id] == null) {
+    const d = t.ideas.findIndex((i) => i.status === "draft");
+    state.focus[t.id] = d < 0 ? 0 : d;
+  }
+  return clamp(state.focus[t.id], 0, Math.max(0, t.ideas.length - 1));
+}
+
+function ideaStateText(i) {
+  if (i.status === "draft") return "To review";
+  if (i.status === "rejected") return "Skipped";
+  return "Approved · " + (i.run ? RSTATE[i.run.status][0] : "");
+}
+
+function ideaPlace(t, i) {
+  if (t.timed && i.time_text) return i.time_text;
+  return i.ranges.map(([a, b]) => (a === b ? `Part ${a + 1}` : `Parts ${a + 1}–${b + 1}`)).join(", ");
+}
+
+const partCount = (i) => i.ranges.reduce((n, [a, b]) => n + b - a + 1, 0);
+
+function viewReview(t) {
+  const st = styleById(t.template_id);
+  const ap = approvedCount(t);
+  const left = drafts(t);
+  return `<div class="wrap">
+    <a class="crumb" href="#/library">${ic("left")}Library</a>
+    <div class="thead">
+      <div class="thead-top"><h1 tabindex="-1" class="pfocus" id="t-title">${esc(t.title)}</h1>
+        <div class="morepop"><button class="link" id="t-more" aria-expanded="false" aria-controls="t-more-pop">${ic("more")}More</button>
+          <div class="pop" id="t-more-pop" hidden><button class="link" id="t-rename">Rename</button><button class="link danger" id="t-del">Delete transcript</button></div></div>
+        ${ap ? `<a class="btn" href="#/t/${t.id}/results">See the results</a>` : ""}</div>
+      <p class="small muted">${t.characters.toLocaleString()} characters · ${plural(t.segments.length, "part")}${t.timed ? ` · ${t.duration_text} long` : " · no timestamps"} · ${esc(when(t.created_at))}</p>
+      <details class="disc" id="t-set"><summary id="t-set-sum">${setSummary(t)}</summary>
+        <div class="setpanel" style="max-width:560px"><div class="field"><label class="label" for="t-style">Style for the runs</label><select class="select" id="t-style">${st ? "" : '<option value="" selected>Pick a style</option>'}${styleOptions(t.template_id)}</select></div>
+        <div class="field"><label class="label" for="t-var">Variants for each idea</label><input class="input" id="t-var" type="number" min="1" max="10" value="${t.variants}" style="max-width:96px"><span class="hint">Applies to ideas that you approve from now on.</span></div></div></details>
+    </div>
+    <p class="progress">${progressHTML(t)}</p>
+    <div class="tl" role="group" aria-label="Ideas on the transcript timeline">${timelineButtons(t)}</div>
+    <div class="tl-ticks" aria-hidden="true">${t.timed ? `<span>0:00</span><span>${esc(t.duration_text)}</span>` : "<span>Start</span><span>End</span>"}</div>
+    <div class="review">
+      <nav aria-label="Ideas"><ol class="ilist" id="ilist">${ideaList(t)}</ol><div class="ilist-foot" id="ilist-foot">${left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ideas</button>` : ""}</div></nav>
+      <section id="focus" aria-live="polite">${focusHTML(t)}</section>
     </div></div>`;
 }
 
-function archSelect(style) {
-  const options = style ? archOptions(style, state.form.archetype) : "<option>Pick a style first</option>";
-  return `<select class="select" id="nr-arch" aria-describedby="nr-arch-hint" ${style ? "" : "disabled"}>${options}</select>`;
+const setSummary = (t) => {
+  const st = styleById(t.template_id);
+  return st ? `Runs use ${esc(st.name)} with ${plural(t.variants, "variant")} for each idea` : "Pick a style for the runs";
+};
+const progressHTML = (t) => {
+  const left = drafts(t);
+  return `<strong>${approvedCount(t)} of ${t.ideas.length} approved</strong><span class="muted">${left ? plural(left, "idea") + " to review" : "All ideas reviewed"}</span>`;
+};
+function timelineButtons(t) {
+  const c = curIdx(t);
+  return t.ideas
+    .map((i, k) => `<button type="button" data-go="${k}" data-s="${i.status === "rejected" ? "skipped" : i.status}" style="--w:${partCount(i)}" aria-current="${k === c}" aria-label="Idea ${i.position}, ${esc(i.title)}, ${ideaStateText(i)}, ${esc(ideaPlace(t, i))}">${i.position}</button>`)
+    .join("");
+}
+function ideaList(t) {
+  const c = curIdx(t);
+  return t.ideas
+    .map((i, k) => `<li><button type="button" data-go="${k}" data-s="${i.status === "rejected" ? "skipped" : i.status}" aria-current="${k === c}"><span class="n">${i.position}</span><span class="t od-truncate">${esc(i.title)}</span><span class="s">${ideaStateText(i)}</span></button></li>`)
+    .join("");
 }
 
-function recentList() {
-  if (!state.runs.length) return `<li class="snip muted small" style="padding:8px 12px">No runs yet.</li>`;
-  const cur = state.run ? state.run.id : null;
-  return state.runs
-    .slice(0, 8)
+function runLine(r) {
+  return `${badge(RSTATE, r.status)} <span class="small muted">${r.passed} / ${r.total} passed</span>`;
+}
+
+function excerptHTML(t, i) {
+  if (i.text_edited) return `<p><span class="ts">edited</span><span>${esc(i.text)}</span></p>`;
+  return i.ranges
     .map(
-      (r) => `<li><a href="#/runs/${r.id}" ${cur === r.id ? 'aria-current="true"' : ""}>
-        <span class="top"><strong>Run ${r.id}</strong>${badge(RSTATE, r.status)}<span class="od-fill">${r.counts.passed} / ${r.counts.total} passed</span></span>
-        <span class="snip od-truncate">${r.title ? `<strong>${esc(r.title)}</strong> · ` : ""}${esc(r.excerpt)}</span></a></li>`,
+      ([a, b], n) =>
+        `${n ? '<p class="gap"><span class="ts">…</span><span></span></p>' : ""}${t.segments
+          .slice(a, b + 1)
+          .map((s, k) => `<p><span class="ts">${t.timed ? fmtTime(s.start) : `#${a + k + 1}`}</span><span>${esc(s.text)}</span></p>`)
+          .join("")}`,
     )
     .join("");
 }
 
-function emptyResults() {
-  return `<div class="card empty">${ic("runs")}<h2>Results appear here</h2><p>Start a run on the left, or open a recent run. Each variant shows its slides as they arrive.</p></div>`;
+function planHTML(i, st) {
+  const a = archByKey(i.archetype);
+  const sug = archByKey(i.suggested);
+  let why;
+  if (i.archetype && i.archetype === i.suggested) why = `The model suggests this.${i.suggested_reason ? " " + esc(i.suggested_reason) : ""}`;
+  else if (sug && i.archetype !== i.suggested) why = `You changed this from ${esc(sug.name)}.`;
+  else why = a ? "" : "The model chooses the narrative and the slide types when the run starts.";
+  if (!a) return `<div class="plan"><span class="sect-label">Planned slides</span><p><strong>Let the model choose</strong></p>${why ? `<p class="why">${why}</p>` : ""}</div>`;
+  const fit = fitFor(a, st);
+  return `<div class="plan"><span class="sect-label">Planned slides</span><p><strong>${esc(a.name)}</strong> <span class="muted small">· ${fit && fit.ok ? countText(fit.count) : esc(a.range_text)} slides</span></p>${a.steps ? orderChips(a.steps) : a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}${fit && !fit.ok ? `<p class="err">${esc(fit.problem)}</p>` : ""}${why ? `<p class="why">${why}</p>` : ""}</div>`;
 }
 
+function nextDraftBtn(t) {
+  const d = t.ideas.findIndex((x) => x.status === "draft");
+  return d < 0 ? "" : `<button class="link" data-go="${d}">Next idea to review</button>`;
+}
+
+function focusHTML(t) {
+  if (!t.ideas.length) return `<div class="done-state"><h2>No ideas</h2><p class="muted">Edos found no ideas in this transcript.</p></div>`;
+  if (!t.ideas.some((x) => x.status === "draft") && state.done[t.id]) {
+    return `<div class="done-state"><h2>All ideas reviewed</h2><p class="muted">${plural(approvedCount(t), "idea")} approved. The runs work in the background.</p><a class="btn btn-primary btn-lg" href="#/t/${t.id}/results">See the results</a></div>`;
+  }
+  const i = t.ideas[curIdx(t)];
+  const st = styleById(t.template_id);
+  const meta = `<div class="idea-meta"><span class="mono">Idea ${i.position} of ${t.ideas.length}</span><span class="mono">${esc(ideaPlace(t, i))}</span><span id="saved"></span></div>`;
+  const head = `${meta}<h2 id="i-h">${esc(i.title)}</h2><p class="sum" id="i-sum">${esc(i.summary)}</p>`;
+  if (i.status === "approved") {
+    return `<div class="idea">${head}${i.run ? `<div class="od-row" data-live-run="${i.run.id}">${runLine(i.run)}</div>` : ""}<div class="acts">${i.run ? `<a class="btn btn-primary" href="#/runs/${i.run.id}">Open the run</a>` : ""}${nextDraftBtn(t)}</div></div>`;
+  }
+  if (i.status === "rejected") {
+    return `<div class="idea">${head}<p class="muted">You skipped this idea. Edos does not make a run for it.</p><div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
+  }
+  return `<div class="idea">${head}
+    <div><span class="sect-label">From the transcript</span><div class="excerpt">${excerptHTML(t, i)}</div></div>
+    ${planHTML(i, st)}
+    <p class="err idea-err" id="i-err"></p>
+    <div class="acts"><button class="btn btn-primary btn-lg" id="i-approve">Approve and generate</button><button class="btn btn-lg" id="i-skip">Skip</button><button class="link" id="i-edit" aria-expanded="${state.editing}" aria-controls="i-editp">${state.editing ? "Close the editor" : "Edit"}</button></div>
+    <p class="keys"><span><kbd>A</kbd> approve</span><span><kbd>S</kbd> skip</span><span><kbd>E</kbd> edit</span><span><kbd>↑</kbd> <kbd>↓</kbd> other ideas</span></p>
+    ${state.editing ? editHTML(t, i, st) : ""}
+  </div>`;
+}
+
+function editHTML(t, i, st) {
+  const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
+  const partOpt = (sel) =>
+    t.segments
+      .map((s, k) => `<option value="${k}" ${k === sel ? "selected" : ""}>${t.timed ? fmtTime(s.start) : `Part ${k + 1}`} · ${esc(s.text.split(/\s+/).slice(0, 6).join(" "))}…</option>`)
+      .join("");
+  return `<div class="edit" id="i-editp">
+    <div class="edit-grid">
+      <div class="field full"><label class="label" for="e-title">Title</label><input class="input" id="e-title" maxlength="120" value="${esc(i.title)}"></div>
+      <div class="field full"><label class="label" for="e-sum">Summary</label><textarea class="textarea" id="e-sum" rows="2" maxlength="300">${esc(i.summary)}</textarea></div>
+      <div class="field"><label class="label" for="e-from">From</label><select class="select" id="e-from">${partOpt(span[0])}</select></div>
+      <div class="field"><label class="label" for="e-to">To</label><select class="select" id="e-to">${partOpt(span[1])}</select></div>
+      ${i.ranges.length > 1 ? `<p class="hint full">This idea has ${i.ranges.length} parts that are apart. A new From or To makes it one part.</p>` : ""}
+      <div class="field full"><label class="label" for="e-arch">Narrative archetype</label><select class="select" id="e-arch" ${st ? "" : "disabled"}>${st ? archOptions(st, i.archetype || "", { suggested: i.suggested, hideUnfit: true }) : "<option>Pick a style first</option>"}</select></div>
+    </div>
+    <details class="disc" ${i.text_edited ? "open" : ""}><summary>Text for the run</summary>
+      <div class="field" style="margin-top:8px"><label class="sr-only" for="e-text">Text for the run</label><textarea class="textarea" id="e-text" rows="6">${esc(i.text)}</textarea>
+      <div><button class="link" id="e-reset" ${i.text_edited ? "" : "disabled"}>Use the transcript text again</button></div></div></details>
+    <div class="field"><label class="label" for="e-note">Refine with the model</label><div class="od-row"><input class="input od-fill" id="e-note" maxlength="1000" placeholder="For example: a shorter title"><button class="btn" id="e-refine">Refine</button></div></div>
+    <div id="e-sug"></div>
+  </div>`;
+}
+
+let savedTimer;
+function markSaved() {
+  const s = $("#saved");
+  if (!s) return;
+  s.innerHTML = `<span class="saved">Saved</span>`;
+  clearTimeout(savedTimer);
+  savedTimer = setTimeout(() => {
+    if ($("#saved")) $("#saved").innerHTML = "";
+  }, 1600);
+}
+
+/** Puts a changed idea into the open transcript and updates the counts. */
+function putIdea(t, idea) {
+  const k = t.ideas.findIndex((x) => x.id === idea.id);
+  if (k >= 0) t.ideas[k] = idea;
+  t.counts = { draft: drafts(t), approved: approvedCount(t), rejected: t.ideas.filter((x) => x.status === "rejected").length, total: t.ideas.length };
+  const row = state.transcripts.find((x) => x.id === t.id);
+  if (row) row.counts = t.counts;
+  updateNavCount();
+}
+
+/** Saves one change. A later save of the same idea waits for this one. */
+function saveIdea(t, id, body) {
+  const prev = state.pending[id] || Promise.resolve();
+  const p = prev.then(async () => {
+    const idea = await api(`/api/ideas/${id}`, { method: "PUT", json: body });
+    putIdea(t, idea);
+    return idea;
+  });
+  state.pending[id] = p.catch(() => {});
+  return p;
+}
+
+function bindReview(t) {
+  const main = $("#main");
+  const refresh = (focusSel) => {
+    $("#ilist").innerHTML = ideaList(t);
+    $("#focus").innerHTML = focusHTML(t);
+    $(".tl").innerHTML = timelineButtons(t);
+    $(".progress").innerHTML = progressHTML(t);
+    const left = drafts(t);
+    $("#ilist-foot").innerHTML = left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ideas</button>` : "";
+    if (focusSel) $(focusSel)?.focus();
+  };
+  const go = (k) => {
+    state.focus[t.id] = clamp(k, 0, t.ideas.length - 1);
+    state.editing = false;
+    state.proposal = null;
+    refresh();
+  };
+  const afterDecision = () => {
+    const cur = curIdx(t);
+    const d = t.ideas.findIndex((x, k) => x.status === "draft" && k > cur);
+    const any = t.ideas.findIndex((x) => x.status === "draft");
+    if (d >= 0) state.focus[t.id] = d;
+    else if (any >= 0) state.focus[t.id] = any;
+    else state.done[t.id] = true;
+    state.editing = false;
+    refresh("#i-approve");
+    if (!$("#i-approve")) $("#focus .btn")?.focus();
+    schedulePoll();
+  };
+  const showErr = (m) => {
+    const e = $("#i-err");
+    if (e) e.textContent = m || "";
+  };
+  let busy = false;
+  const act = {
+    approve: async () => {
+      const i = t.ideas[curIdx(t)];
+      if (!i || i.status !== "draft" || busy) return;
+      if (!t.template_id) {
+        showErr("Pick a style for the runs first. Open the settings above the timeline.");
+        $("#t-set").open = true;
+        $("#t-style").focus();
+        return;
+      }
+      busy = true;
+      try {
+        await (state.pending[i.id] || Promise.resolve());
+        const idea = await api(`/api/ideas/${i.id}/approve`, { method: "POST", json: {} });
+        putIdea(t, idea);
+        toast(`Approved idea ${i.position}. Run ${idea.run ? idea.run.id : ""} started.`);
+        afterDecision();
+      } catch (e) {
+        showErr(e.message);
+      } finally {
+        busy = false;
+      }
+    },
+    skip: async () => {
+      const i = t.ideas[curIdx(t)];
+      if (!i || i.status !== "draft" || busy) return;
+      busy = true;
+      try {
+        putIdea(t, await api(`/api/ideas/${i.id}/status`, { method: "POST", json: { status: "rejected" } }));
+        toast(`Skipped idea ${i.position}.`);
+        afterDecision();
+      } catch (e) {
+        showErr(e.message);
+      } finally {
+        busy = false;
+      }
+    },
+    edit: () => {
+      const i = t.ideas[curIdx(t)];
+      if (!i || i.status !== "draft") return;
+      state.editing = !state.editing;
+      refresh(state.editing ? "#e-title" : "#i-edit");
+    },
+  };
+
+  // Typing saves after a short pause.
+  const timers = {};
+  const later = (key, fn) => {
+    clearTimeout(timers[key]);
+    timers[key] = setTimeout(fn, 600);
+  };
+  const save = async (body, redraw, focusSel) => {
+    const i = t.ideas[curIdx(t)];
+    try {
+      await saveIdea(t, i.id, body);
+      if (redraw) refresh(focusSel);
+      markSaved();
+      showErr("");
+    } catch (e) {
+      showErr(`The change is not saved. ${e.message}`);
+    }
+  };
+
+  main.onclick = async (e) => {
+    const g = e.target.closest("[data-go]");
+    if (g) {
+      go(Number(g.dataset.go));
+      if (g.closest("#ilist")) $(`#ilist [data-go="${g.dataset.go}"]`)?.focus();
+      return;
+    }
+    const b = e.target.closest("button");
+    if (!b) return;
+    const id = b.id;
+    const i = t.ideas[curIdx(t)];
+    if (id === "i-approve") act.approve();
+    else if (id === "i-skip") act.skip();
+    else if (id === "i-edit") act.edit();
+    else if (id === "i-restore") {
+      try {
+        putIdea(t, await api(`/api/ideas/${i.id}/status`, { method: "POST", json: { status: "draft" } }));
+        delete state.done[t.id];
+        refresh("#i-approve");
+        toast(`Idea ${i.position} is back in review.`);
+      } catch (err) {
+        toast(err.message);
+      }
+    } else if (id === "e-reset") save({ ranges: i.ranges }, true, "#e-text");
+    else if (id === "e-refine") refine(t, i);
+    else if (id === "t-more") {
+      const p = $("#t-more-pop");
+      const o = p.hidden;
+      p.hidden = !o;
+      b.setAttribute("aria-expanded", o);
+    } else if (id === "t-rename") renameT(t);
+    else if (id === "t-del") {
+      $("#t-more-pop").hidden = true;
+      confirmDlg(`Delete “${t.title}”?`, "Edos deletes the transcript and its ideas. Runs that already exist stay in the library.", "Delete transcript", async () => {
+        try {
+          await api(`/api/transcripts/${t.id}`, { method: "DELETE" });
+          await loadTranscripts();
+          toast("Deleted the transcript.");
+          location.hash = "#/library";
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    } else if (id === "t-all") {
+      const n = drafts(t);
+      confirmDlg(`Approve ${plural(n, "idea")}?`, "Edos starts one run for each idea, with the settings that each idea has now.", "Approve all", async () => {
+        if (!t.template_id) {
+          toast("Pick a style for the runs first.");
+          return;
+        }
+        let ok = 0;
+        for (const idea of t.ideas.filter((x) => x.status === "draft")) {
+          try {
+            await (state.pending[idea.id] || Promise.resolve());
+            putIdea(t, await api(`/api/ideas/${idea.id}/approve`, { method: "POST", json: {} }));
+            ok++;
+          } catch (err) {
+            toast(`Idea ${idea.position}: ${err.message}`);
+          }
+        }
+        state.done[t.id] = !t.ideas.some((x) => x.status === "draft");
+        refresh();
+        toast(`Approved ${plural(ok, "idea")}. ${plural(ok, "run")} started.`);
+        $("#focus .btn")?.focus();
+        schedulePoll();
+      });
+    } else if (b.hasAttribute("data-usesug")) {
+      const p = state.proposal;
+      if (!p) return;
+      const body = { title: p.title, summary: p.summary, ranges: p.ranges };
+      if (p.archetype) Object.assign(body, { archetype: p.archetype, suggestion: { archetype: p.archetype, reason: p.archetype_reason } });
+      state.proposal = null;
+      await save(body, true, "#e-title");
+      toast("Used the refined idea.");
+    } else if (b.hasAttribute("data-keepmine")) {
+      state.proposal = null;
+      $("#e-sug").innerHTML = "";
+      $("#e-note").focus();
+    }
+  };
+  main.oninput = (e) => {
+    const id = e.target.id;
+    if (id === "e-title") {
+      $("#i-h").textContent = e.target.value || "Untitled idea";
+      later("title", () => e.target.value.trim() && save({ title: e.target.value }, false));
+    } else if (id === "e-sum") {
+      $("#i-sum").textContent = e.target.value;
+      later("sum", () => save({ summary: e.target.value }, false));
+    } else if (id === "e-text") {
+      const r = $("#e-reset");
+      if (r) r.disabled = false;
+      later("text", () => {
+        if (e.target.value.trim().length < 40) return showErr("The text for the run needs at least 40 characters.");
+        save({ text: e.target.value }, false);
+      });
+    }
+  };
+  main.onchange = async (e) => {
+    const id = e.target.id;
+    if (id === "e-from" || id === "e-to") {
+      let a = Number($("#e-from").value);
+      let b = Number($("#e-to").value);
+      if (b < a) [a, b] = id === "e-from" ? [a, a] : [b, b];
+      await save({ ranges: [[a, b]] }, true, "#" + id);
+    } else if (id === "e-arch") {
+      await save({ archetype: e.target.value || null }, true, "#e-arch");
+    } else if (id === "t-style" || id === "t-var") {
+      const body = id === "t-style" ? { template_id: Number(e.target.value) } : { variants: clamp(Math.round(+e.target.value || 1), 1, 10) };
+      try {
+        const fresh = await api(`/api/transcripts/${t.id}`, { method: "PUT", json: body });
+        t.template_id = fresh.template_id;
+        t.variants = fresh.variants;
+        if (id === "t-var") e.target.value = t.variants;
+        if (id === "t-style") {
+          // Clear the archetypes that the new style cannot use.
+          const st = styleById(t.template_id);
+          for (const x of t.ideas.filter((x) => x.status === "draft" && x.archetype && !fitFor(archByKey(x.archetype), st)?.ok)) {
+            await saveIdea(t, x.id, { archetype: null }).catch(() => {});
+          }
+          toast(`New runs from this transcript use ${st ? st.name : "the new style"}.`);
+          refresh();
+        }
+        $("#t-set-sum").innerHTML = setSummary(t);
+      } catch (err) {
+        toast(`The change is not saved. ${err.message}`);
+      }
+    }
+  };
+  reviewKeys = (e) => {
+    const tg = e.target;
+    if (!tg || /^(INPUT|TEXTAREA|SELECT)$/.test(tg.tagName) || tg.isContentEditable || e.metaKey || e.ctrlKey || e.altKey || document.querySelector("dialog[open]")) return;
+    const k = e.key.toLowerCase();
+    if (k === "a") {
+      e.preventDefault();
+      act.approve();
+    } else if (k === "s") {
+      e.preventDefault();
+      act.skip();
+    } else if (k === "e") {
+      e.preventDefault();
+      act.edit();
+    } else if (e.key === "ArrowDown" || k === "j") {
+      e.preventDefault();
+      go(curIdx(t) + 1);
+    } else if (e.key === "ArrowUp" || k === "k") {
+      e.preventDefault();
+      go(curIdx(t) - 1);
+    }
+  };
+  schedulePoll();
+}
+let reviewKeys = null;
+document.addEventListener("keydown", (e) => {
+  if (reviewKeys && /^#\/t\/\d+$/.test(location.hash)) reviewKeys(e);
+});
+
+async function refine(t, i) {
+  const b = $("#e-refine");
+  const note = $("#e-note").value.trim();
+  const box = $("#e-sug");
+  if (note.length < 3) {
+    box.innerHTML = `<p class="err">Write a short note first, for example “a shorter title”.</p>`;
+    $("#e-note").focus();
+    return;
+  }
+  b.disabled = true;
+  b.innerHTML = `${ic("spin", "ic-spin")}Refining`;
+  try {
+    const p = await api(`/api/ideas/${i.id}/refine`, { method: "POST", json: { note, preview: true } });
+    state.proposal = p;
+    if (!$("#e-sug")) return;
+    const sameRange = JSON.stringify(p.ranges) === JSON.stringify(i.ranges);
+    const a = archByKey(p.archetype);
+    const range = t.timed && p.time_text ? p.time_text : p.ranges.map(([x, y]) => `parts ${x + 1}–${y + 1}`).join(", ");
+    $("#e-sug").innerHTML = `<div class="suggest" role="status"><span class="sect-label" style="margin:0">The model suggests</span><strong>${esc(p.title)}</strong><span class="small muted">${esc(p.summary)}</span>${
+      sameRange ? "" : `<span class="range">New range: ${esc(range)}</span>`
+    }${a && p.archetype !== i.archetype ? `<span class="range">Archetype: ${esc(a.name)}${p.archetype_reason ? `. ${esc(p.archetype_reason)}` : ""}</span>` : ""}<div class="od-row"><button class="btn btn-sm btn-primary" data-usesug>Use this</button><button class="link" data-keepmine>Keep mine</button></div></div>`;
+    $("[data-usesug]").focus();
+  } catch (e) {
+    if ($("#e-sug")) $("#e-sug").innerHTML = `<p class="err">The model did not refine the idea. ${esc(e.message)}</p>`;
+  } finally {
+    const nb = $("#e-refine");
+    if (nb) {
+      nb.disabled = false;
+      nb.textContent = "Refine";
+    }
+  }
+}
+
+function renameT(t) {
+  $("#t-more-pop").hidden = true;
+  $("#t-title").outerHTML = `<form id="t-rf" class="od-row" style="flex:1;min-width:240px"><label class="sr-only" for="t-rn">Transcript title</label><input class="input" id="t-rn" maxlength="120" value="${esc(t.title)}" style="font-size:20px"><button class="btn btn-primary">Save</button><button type="button" class="link" id="t-rc">Cancel</button></form>`;
+  const inp = $("#t-rn");
+  inp.select();
+  $("#t-rf").onsubmit = async (e) => {
+    e.preventDefault();
+    const v = inp.value.trim();
+    if (!v) {
+      inp.setAttribute("aria-invalid", "true");
+      return;
+    }
+    try {
+      await api(`/api/transcripts/${t.id}`, { method: "PUT", json: { title: v } });
+      await loadTranscripts();
+      toast("Renamed the transcript.");
+      render();
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  $("#t-rc").onclick = () => render();
+}
+
+/* ======================================================================
+   Results for one transcript
+   ====================================================================== */
+const bestVariant = (g) => g.variants.find((v) => v.status === "passed");
 function runCounts(run) {
   const all = run.groups.flatMap((g) => g.variants);
   return {
@@ -285,486 +951,247 @@ function runCounts(run) {
   };
 }
 
-function resultsHTML(run) {
-  return `<div id="run-head-wrap">${runHead(run)}</div>${run.groups.map((g) => groupHTML(run, g)).join("")}`;
+function resultBody(run, n) {
+  const g = run.groups[0];
+  const c = runCounts(run);
+  const name = run.title || `Run ${run.id}`;
+  if (!g) return `<div class="res-head"><h2>${esc(name)}</h2></div>`;
+  const b = bestVariant(g);
+  const v = b || g.variants.find((x) => !isDone(x)) || g.variants[0];
+  return `<div class="res-head"><span class="n">Idea ${n}</span><h2>${esc(name)}</h2>${badge(RSTATE, run.status)}<span class="small muted">${c.passed} / ${c.total} passed</span></div>
+    ${run.status === "failed" ? `<p class="note" data-tone="err">${ic("x")}No variant passed. Open the run to see why, then rerun a variant.</p>` : thumbs(run, g, v, `${name}, ${b ? "best variant" : "in progress"}`)}
+    <div class="res-act">${
+      b
+        ? `<a class="btn btn-primary btn-sm" href="${esc(b.zip_url)}" download>${ic("download")}Download .zip</a><span class="small muted">Variant ${b.variant_index + 1} · ${plural(b.slides.length, "slide")} · ${esc(g.template_name)}</span>`
+        : isLive(run.status)
+          ? `<span class="live"><i></i>Working</span>`
+          : ""
+    }<a class="link" href="#/runs/${run.id}">${c.total > 1 ? "Compare all variants" : "Open the run"}</a></div>`;
 }
 
-function archetypeLabel(g) {
-  if (!g.archetype) return "Let the model choose";
-  return g.archetype.deleted ? `${g.archetype.name} (deleted)` : g.archetype.name;
+function viewResults(t, runs) {
+  const left = drafts(t);
+  return `<div class="wrap">
+    <a class="crumb" href="#/t/${t.id}">${ic("left")}Back to the review</a>
+    <div class="head"><h1 tabindex="-1" class="pfocus">${esc(t.title)}</h1><p>The best variant of each idea is first. Download it, or open the run to compare the others.</p></div>
+    ${left ? `<p class="note">${ic("clock")}<span>${plural(left, "idea")} still to review. <a href="#/t/${t.id}">Continue the review</a></span></p>` : ""}
+    ${
+      runs.length
+        ? `<ol class="res">${runs.map(({ run, n }) => `<li data-res="${run.id}">${resultBody(run, n)}</li>`).join("")}</ol>`
+        : `<div class="empty"><h2>No approved ideas yet</h2><p>Approve an idea in the review, and its run appears here.</p><a class="btn btn-primary" href="#/t/${t.id}">Go to the review</a></div>`
+    }
+  </div>`;
 }
 
-function runHead(run) {
+function loadResults(t) {
+  const approved = t.ideas.filter((i) => i.status === "approved" && i.run);
+  return Promise.all(approved.map(async (i) => ({ run: await api(`/api/runs/${i.run.id}`), n: i.position })));
+}
+
+/* ======================================================================
+   Run page
+   ====================================================================== */
+function runHeadHTML(run) {
   const c = runCounts(run);
   const g = run.groups[0];
-  const live = run.status === "running" || run.status === "pending";
-  return `<header class="card run-head">
-    <div class="od-row run-title"><h2 style="font-size:28px">Run ${run.id}</h2>${badge(RSTATE, run.status)}</div>
-    ${run.title ? `<p class="run-idea">${esc(run.title)}</p>` : ""}
-    ${run.source ? sourceNav(run) : ""}
-    <p class="run-counts"><strong>${c.passed}</strong> passed · <strong>${c.failed}</strong> failed · <strong>${c.prog}</strong> in progress <span class="muted">of ${c.total} ${c.total === 1 ? "variant" : "variants"}</span></p>
-    ${live ? `<p class="live"><span class="pulse" aria-hidden="true"></span>Live. The run updates every 1.5 seconds.</p>` : ""}
-    ${run.status === "failed" ? `<div class="alert" data-tone="err">${ic("x")}<span>No variant passed. Shorten the input text, or try a style with larger text boxes, then run again.</span></div>` : ""}
-    ${g ? `<dl class="meta">
-      <div><dt>Style</dt><dd>${esc(g.template_name)}</dd></div>
-      <div><dt>Narrative archetype</dt><dd>${esc(archetypeLabel(g))}</dd></div>
-      <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(g.width, g.height)}</dd></div>
-      <div><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></div>
-    </dl>` : ""}
-    ${g && g.archetype && g.archetype.steps ? orderChips(g.archetype.steps) : ""}
-    <details class="disc"><summary>Input text · ${run.input_text.length} characters</summary><p class="input-text">${esc(run.input_text)}</p></details>
-  </header>`;
+  const a = g && g.archetype ? (g.archetype.deleted ? `${g.archetype.name} (deleted)` : g.archetype.name) : "Chosen by the model";
+  return `<p class="runline">${badge(RSTATE, run.status)}<span>${c.passed} passed · ${c.failed} failed${c.prog ? ` · ${c.prog} in progress` : ""}</span><span class="muted small">${g ? esc(g.template_name) : ""} · ${esc(a)}</span></p>
+    ${isLive(run.status) ? `<p class="live"><i></i>Live. Updates every 1.5 seconds.</p>` : ""}
+    ${run.status === "failed" ? `<p class="note" data-tone="err">${ic("x")}No variant passed. Rerun a variant, or shorten the input text and start a new run.</p>` : ""}`;
 }
 
-/** Links to the transcript and to the other runs from it. */
-function sourceNav(run) {
-  const list = run.source.runs;
-  const i = run.idea;
-  const from = run.source.transcript
-    ? `Idea ${i ? i.position : ""} from <a href="#/transcripts/${run.source.id}">the transcript</a>${i && i.time_text ? ` · <span class="mono">${esc(i.time_text)}</span>` : ""}`
-    : "From one long text";
-  return `<nav class="idea-nav" aria-label="Runs from the same transcript"><span class="muted small">${from}</span>${list.length > 1 ? `<ol>${list
-    .map((r, i) => `<li><a href="#/runs/${r.id}" ${r.id === run.id ? 'aria-current="true"' : ""} title="${esc(r.title || "")}">${i + 1}. ${esc(r.title || `Run ${r.id}`)}</a></li>`)
-    .join("")}</ol>` : ""}</nav>`;
-}
-
-function groupHTML(run, g) {
-  const showCompare = state.view === "compare";
-  return `<div class="results-bar">
-      <div class="style-group-head"><h2 style="font-size:20px">${esc(g.template_name)}</h2><span class="muted small od-nowrap">${canvasOf(g.width, g.height)}${g.template_group ? ` · ${esc(g.template_group)}` : ""}</span></div>
-      <div class="seg" role="group" aria-label="Results view"><button type="button" data-view="cards" aria-pressed="${!showCompare}">${ic("styles", "ic-sm")}Cards</button><button type="button" data-view="compare" aria-pressed="${showCompare}">${ic("compare", "ic-sm")}Compare</button></div>
-    </div>
-    <div class="results-body" data-group="${g.template_id}">${showCompare ? compareHTML(run, g) : `<div class="vgrid">${g.variants.map((v, i) => variantCard(g, v, i)).join("")}</div>`}</div>`;
-}
-
-/** Slide numbers named in a failure message, such as "slide 4: body still overflows". */
-function failedSlides(v) {
-  const out = new Set();
-  for (const m of String(v.error || "").matchAll(/slide (\d+)/g)) out.add(Number(m[1]));
-  return out;
-}
-function flaggedSlides(v) {
-  const out = new Map();
-  for (const c of v.vision_checks || []) if (c.verdict !== "pass") out.set(c.slide_index, c);
-  return out;
-}
-
-function skeleton(label, n, typeText) {
-  return `<div class="skel" role="listitem" aria-label="${esc(label)}"><div class="skel-box"><div class="skel-lines"><i style="width:40%"></i><i></i><i style="width:70%"></i></div></div><span class="thumb-cap"><span class="n">${pad2(n)}</span>${typeText ? `<span class="t">${esc(typeText)}</span>` : '<span class="muted">Waiting</span>'}</span></div>`;
-}
-
-function variantCard(g, v, i) {
-  const key = `${g.template_id}-${v.id}`;
-  const n = v.variant_index + 1;
+function variantItem(run, g, v) {
+  const key = `${run.id}-${v.id}`;
+  const done = isDone(v);
   const count = v.slide_count || v.slides.length;
-  const failed = failedSlides(v);
-  const flagged = flaggedSlides(v);
-  const withImages = v.slides.filter((s) => s.image_url);
-  const ar = ratioOf(g.width, g.height);
-
-  let strip;
-  if (withImages.length) {
-    strip = withImages
-      .map((s) => {
-        const k = s.slide_index;
-        const label = typeLabel(s.type, k, count);
-        const isFailed = failed.has(k);
-        const flag = flagged.get(k);
-        return `<div role="listitem"><button type="button" class="thumb ${isFailed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k} of ${count}, ${esc(label)}${isFailed ? ", failed" : ""}${flag ? ", flagged by the vision check" : ""}">
-          <img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}">
-          <span class="thumb-cap"><span class="n">${pad2(k)}</span><span class="t">${esc(label)}</span>${isFailed ? `<span class="flag">${ic("x", "ic-sm")}Overflow</span>` : ""}${flag ? `<span class="flag">${ic("alert", "ic-sm")}Check</span>` : ""}</span></button></div>`;
-      })
-      .join("");
-  } else if (v.slides.length) {
-    // Content is written, the render is still running.
-    strip = v.slides
-      .map((s) => skeleton(`Slide ${s.slide_index}, ${typeLabel(s.type, s.slide_index, count)}, text written, rendering`, s.slide_index, typeLabel(s.type, s.slide_index, count)))
-      .join("");
-  } else if (!isDone(v)) {
-    strip = Array.from({ length: 5 }, (_, k) => skeleton("Waiting for content", k + 1, "")).join("");
-  } else {
-    strip = `<p class="small muted" style="padding:0 16px">No slides were rendered.</p>`;
-  }
-
-  const steps = ["pending", "content_ready", "rendered"];
-  const cur = steps.indexOf(v.status);
   const open = !!state.openText[key] && v.slides.length > 0;
-  const vision = [...flagged.values()];
-
-  return `<article class="card vcard" id="vc-${key}" style="--i:${i};--ar:${ar}" aria-labelledby="vt-${key}">
-    <div class="pad vcard-head"><h3 id="vt-${key}">Variant ${n}</h3>${badge(VSTATE, v.status)}<span class="od-fill muted small">${v.status === "pending" ? "Writing content" : `${count} slides`}</span></div>
-    ${!isDone(v) ? `<div class="pad"><ol class="vsteps" aria-label="Progress">${["Content ready", "Rendered", "Checked"].map((l, k) => `<li class="${k < cur ? "done" : k === cur ? "now" : ""}">${k < cur ? ic("check", "ic-sm") : ""}${l}</li>`).join("")}</ol></div>` : ""}
-    ${v.status === "failed_validation" && v.error ? `<div class="pad"><div class="alert" data-tone="err">${ic("x")}<span><strong>Failed validation.</strong> ${esc(v.error)}</span></div></div>` : ""}
-    ${vision.length && isDone(v) ? `<div class="pad"><div class="alert" data-tone="warn">${ic("alert")}<span><strong>Vision check:</strong> ${vision.map((c) => `slide ${c.slide_index}: ${esc((c.issues || []).join(", ") || "flagged")}${c.note ? ` (${esc(c.note)})` : ""}`).join("; ")}.${v.status === "passed" ? " The variant still passed." : ""}</span></div></div>` : ""}
-    <div class="strip od-rail" role="list" aria-label="Slides of variant ${n}">${strip}</div>
-    ${open ? `<div class="pad vtext">${slideTextList(v, count)}</div>` : ""}
-    <div class="pad vcard-foot">
-      <button type="button" class="btn btn-sm" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${ic("text", "ic-sm")}${open ? "Hide text" : "Show text"}</button>
-      <span class="od-fill"></span>
-      ${v.zip_url ? `<a class="btn btn-sm btn-primary" href="${esc(v.zip_url)}" download>${ic("download", "ic-sm")}Download .zip</a>` : ""}
-    </div></article>`;
-}
-
-function slideTextList(v, count) {
-  return `<ol aria-label="Text the model wrote">${v.slides
-    .map(
-      (s) => `<li><div><span class="mono muted">${pad2(s.slide_index)}</span> <strong class="small">${esc(typeLabel(s.type, s.slide_index, count))}</strong></div><div>${s.slots
-        .map((sl) => {
-          const over = sl.text.length > sl.limit;
-          return `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}</span><span class="c" ${over ? 'style="color:var(--err)"' : ""}>${sl.text.length}/${sl.limit}</span></div>`;
-        })
-        .join("")}</div></li>`,
-    )
-    .join("")}</ol>`;
+  const cur = v.status === "pending" ? 0 : v.status === "content_ready" ? 1 : v.status === "rendered" ? 2 : 3;
+  const vision = (v.vision_checks || []).filter((x) => x.verdict !== "pass");
+  return `<li id="vc-${key}">
+    <div class="vhead"><h3 tabindex="-1">Variant ${v.variant_index + 1}</h3>${badge(VSTATE, v.status)}<span class="small muted">${v.status === "pending" ? "Writing the content" : plural(count, "slide")}</span></div>
+    ${!done ? `<ol class="vsteps" aria-label="Progress">${["Content ready", "Rendered", "Checked"].map((l, k) => `<li class="${k < cur ? "done" : k === cur ? "now" : ""}">${k < cur ? ic("check") : ""}${l}</li>`).join("")}</ol>` : ""}
+    ${v.status === "failed_validation" && v.error ? `<p class="note" data-tone="err">${ic("x")}<span>${esc(v.error)}. Rerun the variant to get new wording.</span></p>` : ""}
+    ${done && vision.length ? `<p class="note" data-tone="warn">${ic("alert")}<span>Vision check: ${vision.map((x) => `slide ${x.slide_index}: ${esc((x.issues || []).join(", ") || x.note || x.verdict)}`).join("; ")}.</span></p>` : ""}
+    ${thumbs(run, g, v, `Variant ${v.variant_index + 1} slides`)}
+    ${
+      open
+        ? `<div class="vtext">${v.slides
+            .map((s) => `<div class="row"><span><span class="mono muted">${pad2(s.slide_index)}</span> <strong>${esc(typeLabel(s.type, s.slide_index, count))}</strong></span><div>${s.slots.map((sl) => `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}</span><span class="c">${sl.text.length}${sl.limit ? "/" + sl.limit : ""}</span></div>`).join("")}</div></div>`)
+            .join("")}</div>`
+        : ""
+    }
+    <div class="vacts">${v.status === "passed" && v.zip_url ? `<a class="btn btn-primary btn-sm" href="${esc(v.zip_url)}" download>${ic("download")}Download .zip</a>` : ""}<button class="link" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${open ? "Hide the text" : "Show the text"}</button><button class="link" data-rerun="${v.id}" ${done ? "" : "disabled"}>Rerun this variant</button></div>
+  </li>`;
 }
 
 function compareHTML(run, g) {
   const avail = g.variants.filter((v) => v.slides.some((s) => s.image_url));
-  if (avail.length < 2) {
-    return `<div class="card empty">${ic("compare")}<h2>Two variants are necessary to compare</h2><p>Compare opens when at least two variants have rendered slides.</p></div>`;
-  }
+  if (avail.length < 2) return `<div class="empty"><p>Compare opens when two variants have slides.</p></div>`;
   let c = state.cmp[g.template_id];
-  if (!c || !avail.find((v) => v.id === c.a) || !avail.find((v) => v.id === c.b)) {
-    c = state.cmp[g.template_id] = { a: avail[0].id, b: avail[1].id };
-  }
+  if (!c || !avail.find((v) => v.id === c.a) || !avail.find((v) => v.id === c.b)) c = state.cmp[g.template_id] = { a: avail[0].id, b: avail[1].id };
   const A = g.variants.find((v) => v.id === c.a);
   const B = g.variants.find((v) => v.id === c.b);
   const ar = ratioOf(g.width, g.height);
-  const opt = (sel) =>
-    avail.map((v) => `<option value="${v.id}" ${v.id === sel ? "selected" : ""}>Variant ${v.variant_index + 1} · ${VSTATE[v.status][0]}</option>`).join("");
-  const n = Math.max(A.slides.length, B.slides.length);
+  const opt = (s) => avail.map((v) => `<option value="${v.id}" ${v.id === s ? "selected" : ""}>Variant ${v.variant_index + 1} · ${VSTATE[v.status][0]}</option>`).join("");
   const cell = (v, k) => {
     const s = v.slides.find((x) => x.slide_index === k);
-    if (!s || !s.image_url) return `<div class="cmp-cell muted small">No slide ${k}</div>`;
-    const main = s.slots.find((x) => x.text.length > 12) || s.slots[0];
-    return `<div class="cmp-cell"><button type="button" class="thumb" data-open="${g.template_id}:${v.id}:${k}" aria-label="Open variant ${v.variant_index + 1}, slide ${k}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"></button><p class="cmp-txt">${esc(main ? main.text : "")}</p></div>`;
+    return s && s.image_url
+      ? `<button class="thumb" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open variant ${v.variant_index + 1}, slide ${k}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"></button>`
+      : `<span class="small muted">No slide ${k}</span>`;
   };
-  const rows = Array.from({ length: n }, (_, j) => {
-    const k = j + 1;
-    const sa = A.slides.find((x) => x.slide_index === k);
-    const sb = B.slides.find((x) => x.slide_index === k);
-    const ta = sa ? typeLabel(sa.type, k, A.slides.length) : "";
-    const tb = sb ? typeLabel(sb.type, k, B.slides.length) : "";
-    return `<div class="cmp-row"><div class="cmp-idx"><span class="mono muted">${pad2(k)}</span><strong>${esc(ta || tb)}</strong>${ta && tb && ta !== tb ? `<span class="small" style="color:var(--warn)">Right: ${esc(tb)}</span>` : ""}</div>${cell(A, k)}${cell(B, k)}</div>`;
-  }).join("");
-  return `<div class="card"><div class="cmp-controls"><div class="field"><label class="label" for="cmp-a-${g.template_id}">Left</label><select class="select" id="cmp-a-${g.template_id}" data-cmp="a" data-group="${g.template_id}">${opt(c.a)}</select></div><div class="field"><label class="label" for="cmp-b-${g.template_id}">Right</label><select class="select" id="cmp-b-${g.template_id}" data-cmp="b" data-group="${g.template_id}">${opt(c.b)}</select></div><p class="small muted" style="padding-bottom:10px">${A.slides.length} slides against ${B.slides.length} slides.</p></div>
-    <div class="cmp"><div class="cmp-row head"><div>Slide</div><div>Variant ${A.variant_index + 1}</div><div>Variant ${B.variant_index + 1}</div></div>${rows}</div></div>`;
+  const n = Math.max(A.slides.length, B.slides.length);
+  return `<div class="cmp-sel"><div class="field"><label class="label" for="cmp-a">Left</label><select class="select" id="cmp-a" data-g="${g.template_id}">${opt(c.a)}</select></div><div class="field"><label class="label" for="cmp-b">Right</label><select class="select" id="cmp-b" data-g="${g.template_id}">${opt(c.b)}</select></div></div>
+    ${Array.from({ length: n }, (_, j) => {
+      const k = j + 1;
+      const s = A.slides.find((x) => x.slide_index === k) || B.slides.find((x) => x.slide_index === k);
+      return `<div class="cmp-row"><div class="idx"><span class="mono muted">${pad2(k)}</span><strong>${esc(typeLabel(s && s.type, k, n))}</strong></div>${cell(A, k)}${cell(B, k)}</div>`;
+    }).join("")}`;
 }
 
-/* ---------------------------------------------------- Runs: behaviour */
-function splittingHTML() {
-  return `<div class="card empty" aria-busy="true">${ic("spin", "ic-spin")}<h2>Edos splits the transcript</h2><p>The model looks for the separate ideas. A long transcript can take a minute. The split opens when it is ready.</p></div>`;
+function runBody(run) {
+  const view = state.runView[run.id] || "list";
+  return run.groups
+    .map((g) => `${run.groups.length > 1 ? `<h2 style="margin-top:24px">${esc(g.template_name)}</h2>` : ""}${view === "compare" ? compareHTML(run, g) : `<ol class="vlist">${g.variants.map((v) => variantItem(run, g, v)).join("")}</ol>`}`)
+    .join("");
 }
 
-/** Sends the transcript to the server, which splits it, then opens the split. */
-async function splitTranscript(text, style, btn, fe) {
-  btn.disabled = true;
-  const label = btn.innerHTML;
-  btn.innerHTML = `${ic("spin", "ic-spin")}Splitting`;
-  state.splitting = true;
-  if (state.run) {
-    state.run = null;
-    history.replaceState(null, "", "#/runs");
-    lastHash = "#/runs";
-    stopPolling();
+function viewRun(run) {
+  const g = run.groups[0];
+  const view = state.runView[run.id] || "list";
+  const total = run.groups.reduce((n, x) => n + x.variants.length, 0);
+  const fromT = run.source && run.source.transcript;
+  const a = g && g.archetype;
+  return `<div class="wrap">
+    ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}Back to the results</a>` : `<a class="crumb" href="#/library">${ic("left")}Library</a>`}
+    <div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">${esc(run.title || `Run ${run.id}`)}</h1><div id="run-head">${runHeadHTML(run)}</div></div>
+    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>Run</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Single text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${g.width} × ${g.height}` : ""}</dd><dt>Archetype</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Chosen by the model"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
+    <div class="bar"><h2>${plural(total, "variant")}</h2>${total > 1 ? `<div class="seg" role="group" aria-label="View"><button type="button" data-view="list" aria-pressed="${view === "list"}">List</button><button type="button" data-view="compare" aria-pressed="${view === "compare"}">Compare</button></div>` : ""}</div>
+    <div id="run-body">${runBody(run)}</div>
+  </div>`;
+}
+
+function findVariant(run, vid) {
+  for (const g of run.groups) {
+    const v = g.variants.find((x) => x.id === vid);
+    if (v) return { g, v };
   }
-  $("#results").innerHTML = splittingHTML();
-  try {
-    const { id } = await api("/api/transcripts", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ input_text: text, max_ideas: state.form.maxIdeas, template_id: style ? style.id : undefined, variants: state.form.variants }),
-    });
-    state.splitting = false;
-    state.form.text = "";
-    toast("The transcript is split. Review each idea.");
-    location.hash = `#/transcripts/${id}`;
-  } catch (error) {
-    state.splitting = false;
-    fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Edos did not split the transcript. ${esc(error.message)}</p>`;
-    if ($("#results")) $("#results").innerHTML = emptyResults();
-    btn.disabled = false;
-    btn.innerHTML = label;
-  }
+  return null;
 }
 
-function bindRuns() {
-  const f = state.form;
-  const txt = $("#nr-text");
-  const cnt = $("#nr-count");
-  const err = $("#nr-text-err");
-  const upd = () => {
-    const n = txt.value.trim().length;
-    const min = minChars();
-    cnt.textContent = n < min ? `${n} characters · ${min - n} more to reach ${min}` : `${n} characters`;
-    cnt.className = "count " + (n === 0 ? "" : n < min ? "is-low" : "is-ok");
-  };
-  const showErr = (msg) => {
-    err.hidden = !msg;
-    err.innerHTML = msg ? ic("alert", "ic-sm") + esc(msg) : "";
-    txt.setAttribute("aria-invalid", msg ? "true" : "false");
-  };
-  upd();
-  txt.addEventListener("input", () => {
-    f.text = txt.value;
-    upd();
-    if (txt.value.trim().length >= minChars()) showErr("");
-  });
-  txt.addEventListener("blur", () => {
-    const n = txt.value.trim().length;
-    const min = minChars();
-    if (n > 0 && n < min) showErr(`The input text has ${n} characters. Add at least ${min - n} more so that Edos has enough to write from.`);
-  });
-  const maxIn = $("#nr-max");
-  if (maxIn) maxIn.addEventListener("change", () => (maxIn.value = f.maxIdeas = clamp(Math.round(Number(maxIn.value) || 5), 1, 10)));
-  $$("[data-mode]").forEach((b) =>
-    b.addEventListener("click", () => {
-      f.multi = b.dataset.mode === "multi";
-      $("#main").innerHTML = viewRuns();
-      bindRuns();
-      $(`[data-mode="${b.dataset.mode}"]`).focus();
-    }),
-  );
-  if ($("#nr-sample")) $("#nr-sample").addEventListener("click", () => {
-    txt.value = f.text = EXAMPLE_TEXT;
-    upd();
-    showErr("");
-    txt.focus();
-  });
-
-  $("#nr-style").addEventListener("change", (e) => {
-    f.styleId = Number(e.target.value);
-    const s = styleById(f.styleId);
-    if (f.archetype && !fitFor(archByKey(f.archetype), s)?.ok) f.archetype = "";
-    $("#nr-style-prev").innerHTML = stylePreview(s);
-    if (!$("#nr-arch")) return;
-    $("#nr-arch").outerHTML = archSelect(s);
-    $("#nr-arch").addEventListener("change", onArch);
-    $("#nr-arch-hint").innerHTML = archHint(s, f.archetype);
-  });
-  const onArch = (e) => {
-    f.archetype = e.target.value;
-    $("#nr-arch-hint").innerHTML = archHint(styleById(f.styleId), f.archetype);
-  };
-  if ($("#nr-arch")) $("#nr-arch").addEventListener("change", onArch);
-
-  const vin = $("#nr-var");
-  const setV = (n) => {
-    n = clamp(Math.round(Number(n) || 1), 1, 10);
-    f.variants = n;
-    vin.value = n;
-    $("#nr-jobs").textContent = jobsLine(n);
-  };
-  vin.addEventListener("change", () => setV(vin.value));
-  $("#nr-dec").addEventListener("click", () => setV(f.variants - 1));
-  $("#nr-inc").addEventListener("click", () => setV(f.variants + 1));
-
-  $("#nr-form").addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const n = txt.value.trim().length;
-    const fe = $("#nr-err");
-    const min = minChars();
-    if (n < min) {
-      showErr(n === 0 ? `Paste the input text first. Edos needs at least ${min} characters.` : `The input text has ${n} characters. Add at least ${min - n} more.`);
-      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The run did not start. Fix the input text above.</p>`;
-      txt.focus();
-      return;
-    }
-    const style = styleById(f.styleId);
-    if (!style) {
-      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}Pick a style first.</p>`;
-      return;
-    }
-    fe.innerHTML = "";
-    const btn = $("#nr-submit");
-    if (f.multi) {
-      await splitTranscript(txt.value, style, btn, fe);
-      return;
-    }
-    btn.disabled = true;
-    try {
-      const { id } = await api("/api/runs", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          input_text: txt.value,
-          template_ids: [style.id],
-          variants_per_template: f.variants,
-          archetype: f.archetype || null,
-        }),
-      });
-      state.view = "cards";
-      toast(`Run ${id} started with ${f.variants} ${f.variants === 1 ? "variant" : "variants"}.`);
-      location.hash = `#/runs/${id}`;
-    } catch (error) {
-      fe.innerHTML = `<p class="err">${ic("alert", "ic-sm")}The run did not start. ${esc(error.message)}</p>`;
-    } finally {
-      btn.disabled = false;
-    }
-  });
-
-  const results = $("#results");
-  results.addEventListener("click", (e) => {
+function bindRun() {
+  const main = $("#main");
+  main.onclick = async (e) => {
+    if (openFromClick(e)) return;
     const b = e.target.closest("button");
-    if (!b || !state.run) return;
+    if (!b) return;
     if (b.dataset.view) {
-      state.view = b.dataset.view;
-      results.innerHTML = resultsHTML(state.run);
-      return;
-    }
-    if (b.dataset.open) {
-      const [gid, vid, k] = b.dataset.open.split(":").map(Number);
-      openLightbox(gid, vid, k, b);
-      return;
-    }
-    if (b.dataset.text) {
+      state.runView[state.run.id] = b.dataset.view;
+      $$("[data-view]").forEach((x) => x.setAttribute("aria-pressed", x.dataset.view === b.dataset.view));
+      $("#run-body").innerHTML = runBody(state.run);
+    } else if (b.dataset.text) {
       state.openText[b.dataset.text] = !state.openText[b.dataset.text];
-      refreshCard(b.dataset.text, `[data-text="${b.dataset.text}"]`);
+      const f = findVariant(state.run, Number(b.dataset.text.split("-")[1]));
+      $(`#vc-${b.dataset.text}`).outerHTML = variantItem(state.run, f.g, f.v);
+      $(`[data-text="${b.dataset.text}"]`).focus();
+    } else if (b.dataset.rerun) {
+      b.disabled = true;
+      try {
+        await api(`/api/variants/${b.dataset.rerun}/rerun`, { method: "POST", json: {} });
+        toast("The variant runs again.");
+        await refreshRun(true);
+        schedulePoll();
+      } catch (err) {
+        b.disabled = false;
+        toast(err.message);
+      }
     }
-  });
-  results.addEventListener("change", (e) => {
-    const sel = e.target.closest("select[data-cmp]");
-    if (!sel || !state.run) return;
-    const gid = Number(sel.dataset.group);
-    state.cmp[gid][sel.dataset.cmp] = Number(sel.value);
-    const g = state.run.groups.find((x) => x.template_id === gid);
-    const body = $(`.results-body[data-group="${gid}"]`);
-    body.innerHTML = compareHTML(state.run, g);
-    $(`#${sel.id}`).focus();
-  });
+  };
+  main.onchange = (e) => {
+    if (e.target.id === "cmp-a" || e.target.id === "cmp-b") {
+      state.cmp[Number(e.target.dataset.g)][e.target.id === "cmp-a" ? "a" : "b"] = Number(e.target.value);
+      const id = e.target.id;
+      $("#run-body").innerHTML = runBody(state.run);
+      $("#" + id).focus();
+    }
+  };
+  schedulePoll();
 }
 
-function findVariant(key) {
-  const [gid, vid] = key.split("-").map(Number);
-  const g = state.run && state.run.groups.find((x) => x.template_id === gid);
-  const i = g ? g.variants.findIndex((v) => v.id === vid) : -1;
-  return g && i >= 0 ? { g, v: g.variants[i], i } : null;
-}
-
-function refreshCard(key, focusSel) {
-  const el = document.getElementById(`vc-${key}`);
-  const found = findVariant(key);
-  if (!el || !found) return;
-  const wrap = document.createElement("div");
-  wrap.innerHTML = variantCard(found.g, found.v, found.i);
-  const nu = wrap.firstElementChild;
-  nu.style.animation = "none";
-  el.replaceWith(nu);
-  if (focusSel) {
-    const f = $(focusSel, nu);
-    if (f) f.focus();
-  }
-}
-
-/* ---------------------------------------------------- live polling */
-const signature = (v) => JSON.stringify([v.status, v.error, v.zip_url, v.slides.map((s) => [s.image_url, s.slots.length]), (v.vision_checks || []).length]);
-
-function stopPolling() {
-  clearTimeout(state.poll);
-  state.poll = null;
-}
-
-async function poll(runId) {
-  stopPolling();
-  if (currentRunId() !== runId) return;
-  let fresh;
-  try {
-    fresh = await api(`/api/runs/${runId}`);
-  } catch {
-    state.poll = setTimeout(() => poll(runId), 3000);
-    return;
-  }
-  if (currentRunId() !== runId) return;
-
+/** Loads the open run again and redraws the parts that changed. */
+async function refreshRun(force) {
   const old = state.run;
+  if (!old) return;
+  const fresh = await api(`/api/runs/${old.id}`);
+  if (!state.run || state.run.id !== fresh.id) return;
   state.run = fresh;
-  const head = $("#run-head-wrap");
-  if (head && !head.contains(document.activeElement)) head.innerHTML = runHead(fresh);
-
-  if (state.view === "compare") {
+  const head = $("#run-head");
+  if (head && !head.contains(document.activeElement)) head.innerHTML = runHeadHTML(fresh);
+  if ((state.runView[fresh.id] || "list") === "compare") {
+    const body = $("#run-body");
+    if (body && !body.contains(document.activeElement)) body.innerHTML = runBody(fresh);
+  } else {
+    const sig = (x) => JSON.stringify([x.status, x.error, x.zip_url, x.slides.map((s) => s.image_url), (x.vision_checks || []).length]);
     for (const g of fresh.groups) {
-      const body = $(`.results-body[data-group="${g.template_id}"]`);
-      if (body && !body.contains(document.activeElement)) body.innerHTML = compareHTML(fresh, g);
-    }
-  } else if (old) {
-    for (const g of fresh.groups) {
-      const before = old.groups.find((x) => x.template_id === g.template_id);
       for (const v of g.variants) {
-        const prev = before && before.variants.find((x) => x.id === v.id);
-        if (!prev || signature(prev) !== signature(v)) refreshCard(`${g.template_id}-${v.id}`);
+        const prev = findVariant(old, v.id);
+        if (!force && prev && sig(prev.v) === sig(v)) continue;
+        const el = $(`#vc-${fresh.id}-${v.id}`);
+        if (el && (force || !el.contains(document.activeElement))) el.outerHTML = variantItem(fresh, g, v);
       }
     }
   }
-
-  const terminal = fresh.status === "complete" || fresh.status === "failed";
-  if (terminal) {
-    if (old && old.status !== fresh.status && !state.announced.has(runId)) {
-      state.announced.add(runId);
-      const c = runCounts(fresh);
-      toast(`Run ${runId} ${fresh.status === "complete" ? "is complete" : "failed"}: ${c.passed} of ${c.total} variants passed.`);
-    }
-    await loadRuns();
-    const list = $("#recent");
-    if (list && !list.contains(document.activeElement)) list.innerHTML = recentList();
-    return;
+  if (old.status !== fresh.status && !isLive(fresh.status)) {
+    const c = runCounts(fresh);
+    toast(`${fresh.title || "Run " + fresh.id}: ${c.passed} of ${c.total} variants passed.`);
   }
-  state.poll = setTimeout(() => poll(runId), 1500);
 }
 
-/* ---------------------------------------------------- large view */
+/* ---------- Large view ---------- */
 let lb = null;
-function openLightbox(gid, vid, k, opener) {
-  lb = { gid, vid, k, opener };
-  renderLightbox();
-  $("#lightbox").showModal();
-  $('[data-lb="close"]', $("#lightbox")).focus();
+function openFromClick(e) {
+  const b = e.target.closest("[data-open]");
+  if (!b) return false;
+  const [rid, gid, vid, k] = b.dataset.open.split(":").map(Number);
+  const run = state.run && state.run.id === rid ? state.run : (state.results || []).find((x) => x.run.id === rid)?.run;
+  if (run) {
+    lb = { run, gid, vid, k, opener: b };
+    paintLb();
+    $("#lightbox").showModal();
+    $('[data-lb="close"]').focus();
+  }
+  return true;
 }
-function lbVariant() {
-  const g = state.run.groups.find((x) => x.template_id === lb.gid);
-  return { g, v: g.variants.find((x) => x.id === lb.vid) };
+function lbData() {
+  const g = lb.run.groups.find((x) => x.template_id === lb.gid);
+  const v = g.variants.find((x) => x.id === lb.vid);
+  return { g, v, slides: v.slides.filter((s) => s.image_url) };
 }
-function renderLightbox() {
-  const d = $("#lightbox");
-  const { g, v } = lbVariant();
-  const slides = v.slides.filter((s) => s.image_url);
-  const s = slides.find((x) => x.slide_index === lb.k) || slides[0];
-  const pos = slides.indexOf(s);
+function paintLb() {
+  const { g, v, slides } = lbData();
+  const pos = Math.max(0, slides.findIndex((s) => s.slide_index === lb.k));
+  const s = slides[pos];
   const count = v.slide_count || v.slides.length;
-  const isFailed = failedSlides(v).has(s.slide_index);
-  const flag = flaggedSlides(v).get(s.slide_index);
-  d.innerHTML = `<div class="lb-inner">
-    <div class="lb-head"><h2 id="lb-title" class="od-fill">Run ${state.run.id} · Variant ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2><button class="btn btn-ghost btn-icon od-touch" data-lb="close" aria-label="Close large view">${ic("x")}</button></div>
-    <div class="lb-body">
-      <div class="lb-stage"><div class="frame" style="--ar:${ratioOf(g.width, g.height)}"><img class="slimg" src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(typeLabel(s.type, s.slide_index, count))}" style="--ar:${ratioOf(g.width, g.height)}"></div></div>
-      <aside class="lb-side" aria-label="Slide details">
-        <div class="od-stack" style="--od-gap:4px"><span class="eyebrow">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(typeLabel(s.type, s.slide_index, count))}</strong><span class="small muted">${esc(g.template_name)} · ${canvasOf(g.width, g.height)} · slide-${pad2(s.slide_index)}.png</span></div>
-        ${isFailed ? `<div class="alert" data-tone="err">${ic("x")}<span>${esc(v.error)}</span></div>` : ""}
-        ${flag ? `<div class="alert" data-tone="warn">${ic("alert")}<span>Vision check: ${esc((flag.issues || []).join(", ") || "flagged")}${flag.note ? `. ${esc(flag.note)}` : ""}</span></div>` : ""}
-        <div class="od-stack" style="--od-gap:12px"><span class="eyebrow">Text the model wrote</span>
-        ${s.slots
-          .map((sl) => {
-            const over = sl.text.length > sl.limit;
-            return `<div class="lb-slot"><span class="k"><span>${esc(sl.name)}</span><span class="od-nowrap" ${over ? 'style="color:var(--err)"' : ""}>${sl.text.length} / ${sl.limit}</span></span><span>${esc(sl.text)}</span>${sl.guidance && !sl.guidance.startsWith("TODO") ? `<span class="xs muted">${esc(sl.guidance)}</span>` : ""}</div>`;
-          })
-          .join("")}</div>
-        ${v.zip_url ? `<a class="btn btn-sm" href="${esc(v.zip_url)}" download>${ic("download", "ic-sm")}Download the variant (.zip)</a>` : ""}
-      </aside>
-    </div>
-    <div class="lb-foot"><button class="btn" data-lb="prev" ${pos <= 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="small muted">Use the arrow keys to move. Press Escape to close.</span><button class="btn" data-lb="next" ${pos >= slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div>
-  </div>`;
+  const tl = typeLabel(s.type, s.slide_index, count);
+  const failed = failedSlides(v).has(s.slide_index);
+  const flag = (v.vision_checks || []).find((c) => c.slide_index === s.slide_index && c.verdict !== "pass");
+  $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><h2 id="lb-title">Variant ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
+    <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
+    <aside class="lb-side" aria-label="Slide details"><div><span class="sect-label">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(tl)}</strong></div>
+      ${failed ? `<p class="note" data-tone="err">${ic("x")}${esc(v.error)}</p>` : ""}${flag ? `<p class="note" data-tone="warn">${ic("alert")}Vision check: ${esc((flag.issues || []).join(", ") || flag.note || flag.verdict)}</p>` : ""}
+      <div style="display:grid;gap:12px"><span class="sect-label">Text the model wrote</span>${s.slots.map((sl) => `<div class="lb-slot"><span class="k"><span>${esc(sl.name)}</span><span>${sl.text.length}${sl.limit ? " / " + sl.limit : ""}</span></span><span>${esc(sl.text)}</span></div>`).join("")}</div></aside></div>
+    <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="xs muted">Arrow keys move. Escape closes.</span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
 }
-(function bindLightbox() {
+(function () {
   const d = $("#lightbox");
   const move = (dir) => {
-    const { v } = lbVariant();
-    const slides = v.slides.filter((s) => s.image_url);
+    const { slides } = lbData();
     const pos = slides.findIndex((s) => s.slide_index === lb.k);
-    const next = slides[clamp(pos + dir, 0, slides.length - 1)];
-    if (!next || next.slide_index === lb.k) return;
-    lb.k = next.slide_index;
-    renderLightbox();
-    const b = $(`[data-lb="${dir < 0 ? "prev" : "next"}"]`, d);
-    (b && !b.disabled ? b : $('[data-lb="close"]', d)).focus();
+    const np = clamp(pos + dir, 0, slides.length - 1);
+    if (np === pos) return;
+    lb.k = slides[np].slide_index;
+    paintLb();
+    const b = $(`[data-lb="${dir < 0 ? "prev" : "next"}"]`);
+    (b && !b.disabled ? b : $('[data-lb="close"]')).focus();
   };
   d.addEventListener("click", (e) => {
     if (e.target === d) return d.close();
@@ -774,8 +1201,13 @@ function renderLightbox() {
     else move(b.dataset.lb === "prev" ? -1 : 1);
   });
   d.addEventListener("keydown", (e) => {
-    if (e.key === "ArrowLeft") { e.preventDefault(); move(-1); }
-    else if (e.key === "ArrowRight") { e.preventDefault(); move(1); }
+    if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      move(-1);
+    } else if (e.key === "ArrowRight") {
+      e.preventDefault();
+      move(1);
+    }
   });
   d.addEventListener("close", () => {
     if (lb && lb.opener && document.contains(lb.opener)) lb.opener.focus();
@@ -783,164 +1215,139 @@ function renderLightbox() {
 })();
 
 /* ======================================================================
-   Screen: Run history
+   Library
    ====================================================================== */
-const histDefaults = () => ({ q: "", status: "", template: "", archetype: "" });
-state.hist = histDefaults();
-let histTotal = 0;
-let histTimer = null;
-
-/** Archetype filter values: a key, or "auto" when the model chose. */
-function archetypeFilterOptions(sel) {
-  const opts = [["", "All archetypes"], ["auto", "Let the model choose"], ...state.archetypes.map((a) => [a.key, a.name])];
-  return opts.map(([v, l]) => `<option value="${esc(v)}" ${sel === v ? "selected" : ""}>${esc(l)}</option>`).join("");
-}
-
-function viewHistory() {
-  const h = state.hist;
-  const states = [["", "All states"], ["complete", "Complete"], ["failed", "Failed"], ["running", "Running"], ["pending", "Pending"]];
-  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Run history</h1><p>Find a past run by its input text, state, style or archetype, and open it again.</p></div><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New run</a></div>
-    <div class="card">
-      <div class="filters" role="search">
-        <div class="field search"><label class="label" for="h-q">Search input text</label>${ic("search")}<input class="input" id="h-q" type="search" value="${esc(h.q)}" placeholder="Words from the input text"></div>
-        <div class="field"><label class="label" for="h-st">State</label><select class="select" id="h-st">${states.map(([v, l]) => `<option value="${v}" ${h.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
-        <div class="field"><label class="label" for="h-style">Style</label><select class="select" id="h-style"><option value="">All styles</option>${styleOptions(Number(h.template) || null)}</select></div>
-        <div class="field"><label class="label" for="h-arch">Archetype</label><select class="select" id="h-arch">${archetypeFilterOptions(h.archetype)}</select></div>
-      </div>
-      <p class="small muted" style="padding:0 16px 12px" id="h-count" aria-live="polite">Loading runs…</p>
-      <div id="h-body"></div>
-    </div></div>`;
-}
-
-async function historyRows() {
-  const h = state.hist;
-  const params = new URLSearchParams({ limit: "1000" });
-  if (h.q.trim()) params.set("q", h.q.trim());
-  if (h.status) params.set("status", h.status);
-  if (h.template) params.set("template", h.template);
-  if (h.archetype) params.set("archetype", h.archetype);
-  let list;
+let libRuns = [];
+async function loadLibraryRuns() {
   try {
-    list = await api(`/api/runs?${params}`);
-  } catch (error) {
-    $("#h-count").textContent = "";
-    $("#h-body").innerHTML = `<div class="empty">${ic("alert")}<h2>The runs did not load</h2><p>${esc(error.message)}</p></div>`;
-    return;
-  }
-  if (!$("#h-body")) return; // the screen changed while loading
-  $("#h-count").textContent = `${list.length} of ${histTotal} ${histTotal === 1 ? "run" : "runs"}`;
-  if (!list.length) {
-    $("#h-body").innerHTML = histTotal
-      ? `<div class="empty">${ic("search")}<h2>No runs match these filters</h2><p>Change the search text or the filters.</p><button class="btn" id="h-clear">Clear filters</button></div>`
-      : `<div class="empty">${ic("runs")}<h2>No runs yet</h2><p>Start a run on the Runs screen. It appears here when it starts.</p><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New run</a></div>`;
-    return;
-  }
-  $("#h-body").innerHTML = `<table class="htable"><caption class="sr-only">Past runs, newest first</caption>
-    <thead><tr><th scope="col">Run</th><th scope="col">State</th><th scope="col">Passed</th><th scope="col">Input text</th><th scope="col">Style</th><th scope="col">Archetype</th><th scope="col">Started</th></tr></thead><tbody>
-    ${list
-      .map(
-        (r) => `<tr data-run="${r.id}"><td><a class="runlink" href="#/runs/${r.id}">Run ${r.id}</a></td><td>${badge(RSTATE, r.status)}</td><td class="num c-count">${r.counts.passed} / ${r.counts.total}</td><td class="c-snip"><span class="snip od-truncate">${r.title ? `<strong>${esc(r.title)}</strong> · ` : ""}${esc(r.excerpt)}</span></td><td class="c-style">${esc(r.styles.map((s) => s.name).join(", "))}</td><td class="c-arch">${esc([...new Set(r.styles.map((s) => s.archetype_name))].join(", "))}</td><td class="c-date num">${esc(when(r.created_at))}</td></tr>`,
-      )
-      .join("")}</tbody></table>`;
-}
-
-async function bindHistory() {
-  const h = state.hist;
-  try {
-    histTotal = (await api("/api/runs?limit=1000")).length;
+    libRuns = (await api("/api/runs?limit=1000")).filter((r) => !r.source_id);
   } catch {
-    histTotal = 0;
+    libRuns = [];
   }
-  historyRows();
-  $("#h-q").addEventListener("input", (e) => {
-    h.q = e.target.value;
-    clearTimeout(histTimer);
-    histTimer = setTimeout(historyRows, 250);
+}
+
+function libItems() {
+  const ts = state.transcripts.map((t) => ({ kind: "t", o: t, title: t.title, at: t.created_at }));
+  const rs = libRuns.map((r) => ({ kind: "r", o: r, title: r.title || r.excerpt.split(/\s+/).slice(0, 8).join(" "), at: r.created_at }));
+  return ts.concat(rs).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
+}
+
+function libStatus(it) {
+  if (it.kind === "t") {
+    const n = it.o.counts.draft;
+    if (n) return { key: "review", html: `<span class="badge" data-tone="info">${plural(n, "idea")} to review</span>` };
+    if (it.o.running) return { key: "running", html: badge(RSTATE, "running") };
+    return { key: "done", html: `<span class="badge" data-tone="ok">${ic("check")}Reviewed</span>` };
+  }
+  const rs = it.o.status;
+  return { key: rs === "complete" ? "done" : rs === "failed" ? "failed" : "running", html: badge(RSTATE, rs) };
+}
+
+function libRows(items, withClear = true) {
+  if (!items.length) {
+    return withClear
+      ? `<div class="empty"><h2>Nothing matches</h2><p>Change the search text or the filter.</p><button class="btn" id="lib-clear">Clear the filters</button></div>`
+      : `<p class="small muted">Nothing yet. Paste a text above to start.</p>`;
+  }
+  return `<ul class="rows">${items
+    .map((it) => {
+      const s = libStatus(it);
+      const o = it.o;
+      const href = it.kind === "t" ? (o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`) : `#/runs/${o.id}`;
+      const st = it.kind === "t" ? styleById(o.template_id) : styleById(o.styles[0] && o.styles[0].id);
+      const meta = it.kind === "t" ? `Transcript · ${plural(o.counts.total, "idea")}${st ? ` · ${esc(st.name)}` : ""}` : `Single text${st ? ` · ${esc(st.name)}` : ""} · ${o.counts.passed} / ${o.counts.total} passed`;
+      return `<li><a class="rowlink" href="${href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${meta}</span><span class="s">${s.html}<span class="d">${esc(when(it.at))}</span></span></a></li>`;
+    })
+    .join("")}</ul>`;
+}
+
+function viewLibrary() {
+  const l = state.lib;
+  return `<div class="wrap"><div class="head"><h1 tabindex="-1" class="pfocus">Library</h1><p>Transcripts and single-text runs, newest first. Runs from a transcript are inside the transcript.</p></div>
+    <div class="libbar" role="search"><label class="sr-only" for="lib-q">Search titles and text</label><input class="input" id="lib-q" type="search" placeholder="Search" value="${esc(l.q)}">
+      <div class="seg" role="group" aria-label="Filter">${[["all", "All"], ["review", "To review"], ["running", "Running"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div></div>
+    <div id="lib-body"></div></div>`;
+}
+
+function libFiltered() {
+  const l = state.lib;
+  const q = l.q.trim().toLowerCase();
+  return libItems().filter((it) => {
+    const text = it.kind === "t" ? it.o.title : `${it.o.title || ""} ${it.o.excerpt}`;
+    return (!q || text.toLowerCase().includes(q)) && (l.f === "all" || libStatus(it).key === l.f);
   });
-  [["h-st", "status"], ["h-style", "template"], ["h-arch", "archetype"]].forEach(([id, k]) =>
-    $(`#${id}`).addEventListener("change", (e) => {
-      h[k] = e.target.value;
-      historyRows();
-    }),
-  );
-  $("#h-body").addEventListener("click", (e) => {
-    if (e.target.closest("#h-clear")) {
-      state.hist = histDefaults();
-      render();
+}
+
+function bindLibrary() {
+  const l = state.lib;
+  const paint = () => {
+    $("#lib-body").innerHTML = libRows(libFiltered());
+  };
+  paint();
+  $("#lib-q").addEventListener("input", (e) => {
+    l.q = e.target.value;
+    paint();
+  });
+  $("#main").onclick = (e) => {
+    const f = e.target.closest("[data-f]");
+    if (f) {
+      l.f = f.dataset.f;
+      $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === l.f));
+      paint();
       return;
     }
-    const tr = e.target.closest("tr[data-run]");
-    if (tr && !e.target.closest("a")) location.hash = `#/runs/${tr.dataset.run}`;
-  });
+    if (e.target.closest("#lib-clear")) {
+      l.q = "";
+      l.f = "all";
+      $("#lib-q").value = "";
+      $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === "all"));
+      paint();
+    }
+  };
 }
 
 /* ======================================================================
-   Screen: Styles library
+   Design: styles, archetypes, template editor, import
    ====================================================================== */
+function designTabs(cur) {
+  return `<nav class="tabs" aria-label="Design">${[["styles", "Styles"], ["archetypes", "Archetypes"], ["editor", "Template editor"], ["import", "Import and match"]]
+    .map(([k, n]) => `<a href="#/design/${k}" ${k === cur ? 'aria-current="page"' : ""}>${n}${k === "import" ? ' <span class="soon">Soon</span>' : ""}</a>`)
+    .join("")}</nav>`;
+}
+
 function viewStyles() {
+  if (!state.templates.length) return `<div class="empty"><h2>No styles yet</h2><p>Add a style to the templates folder, or import a design with <code>npm run import-html</code>.</p></div>`;
   const groups = new Map();
   for (const t of state.templates) {
-    if (!groups.has(groupOf(t))) groups.set(groupOf(t), []);
-    groups.get(groupOf(t)).push(t);
+    const g = t.group || "General";
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(t);
   }
-  const ordered = [...groups.entries()].sort(([a], [b]) => (a === "General") - (b === "General"));
-  const body = ordered.length
-    ? ordered
-        .map(([g, list], gi) => {
-          return `<section class="group" aria-labelledby="g-${gi}"><div class="group-head"><h2 id="g-${gi}">${esc(g)}</h2><span class="muted small">${list.length} ${list.length === 1 ? "style" : "styles"}</span></div>${list.map(styleCard).join("")}</section>`;
-        })
-        .join("")
-    : `<div class="card empty">${ic("styles")}<h2>No styles yet</h2><p>Add a style to the templates folder, or import a design with <code>npm run import-html</code>.</p></div>`;
-  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Styles library</h1><p>Each style gives a look to a set of slide types. A brand defines its slide types once, and several styles can share them.</p></div><a class="btn" href="#/import">${ic("import", "ic-sm")}Import a design</a></div>${body}</div>`;
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === "General") - (b === "General"))
+    .map(
+      ([g, list], gi) =>
+        `<section class="brandgrp" aria-labelledby="bg-${gi}"><h2 id="bg-${gi}">${esc(g)}</h2>${list
+          .map((s) => {
+            const ar = ratioOf(s.width, s.height);
+            const typed = isTyped(s);
+            return `<article class="style-row" aria-labelledby="sr-${s.id}">
+          <div class="top-line"><h3 id="sr-${s.id}">${esc(s.name)}</h3><span class="small muted">${canvasOf(s)} · ${s.min_slides}–${s.max_slides} slides · ${s.kind === "image" ? "Image" : "HTML"} · ${typed ? plural(s.slide_types.length, "slide type") : "fixed roles"}</span></div>
+          ${s.description ? `<p class="small muted">${esc(s.description)}</p>` : ""}
+          <div class="od-rail strip" role="list" aria-label="${esc(s.name)} ${typed ? "slide types" : "roles"}">${(s.previews || [])
+            .map((p) => `<div class="typecard" role="listitem">${p.image_url ? `<img class="slimg" src="${esc(p.image_url)}" alt="${esc(p.label)} preview" loading="lazy" style="--ar:${ar}">` : `<div class="noimg" style="--ar:${ar}">No preview</div>`}<span>${esc(p.label)}</span></div>`)
+            .join("")}</div>
+          <div class="od-cluster" style="--od-gap:16px"><button class="link accent" data-use="${s.id}">Use in a new run</button>${s.kind === "image" ? `<a class="link" href="/editor.html">Edit the layout</a>` : ""}</div></article>`;
+          })
+          .join("")}</section>`,
+    )
+    .join("");
 }
 
-function styleCard(s) {
-  const typed = isTypedStyle(s);
-  const ar = ratioOf(s.width, s.height);
-  const previews = s.previews || [];
-  return `<article class="card scard" aria-labelledby="sc-${s.id}">
-    <div class="scard-meta"><h3 id="sc-${s.id}">${esc(s.name)}</h3>${s.description ? `<p class="small muted">${esc(s.description)}</p>` : ""}
-      <dl>
-        <div><dt>Canvas</dt><dd class="od-nowrap">${canvasOf(s.width, s.height)}</dd></div>
-        <div><dt>Slides</dt><dd>${s.min_slides}–${s.max_slides}</dd></div>
-        <div><dt>Kind</dt><dd>${s.kind === "image" ? "Image style" : "HTML style"}</dd></div>
-        <div><dt>Structure</dt><dd>${typed ? `${s.slide_types.length} slide types` : "Fixed roles"}</dd></div>
-      </dl>
-      <div class="od-cluster"><button class="btn btn-sm btn-primary" data-use="${s.id}">Use in a new run</button>${s.kind === "image" ? `<a class="btn btn-sm" href="/editor.html">Edit layout</a>` : ""}</div></div>
-    <div class="scard-types"><p class="pad eyebrow">${typed ? "Slide types" : "Roles"}</p>
-      <div class="od-rail strip" style="--od-rail-pad:24px" role="list" aria-label="${esc(s.name)} ${typed ? "slide types" : "roles"}">${previews
-        .map(
-          (p) => `<div class="typecard" role="listitem">${
-            p.image_url
-              ? `<img class="slimg" src="${esc(p.image_url)}" alt="${esc(s.name)}, ${esc(p.label)}" loading="lazy" style="--ar:${ar}">`
-              : `<div class="slimg skel-box" style="--ar:${ar}" aria-label="Preview not rendered yet"></div>`
-          }<span class="nm">${esc(p.label)}</span><span class="sub">${esc(p.slots.join(" · "))}</span></div>`,
-        )
-        .join("")}</div></div>
-  </article>`;
-}
-
-function bindStyles() {
-  $("#main .page").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-use]");
-    if (!b) return;
-    const s = styleById(b.dataset.use);
-    state.form.styleId = s.id;
-    if (state.form.archetype && !fitFor(archByKey(state.form.archetype), s)?.ok) state.form.archetype = "";
-    location.hash = "#/runs";
-    toast(`${s.name} is selected for the new run.`);
-  });
-}
-
-/* ======================================================================
-   Screen: Archetypes (shared by every style)
-   ====================================================================== */
-const archByKey = (key) => state.archetypes.find((a) => a.key === key) || null;
-/** Every slide type name of every style, in first-seen order. Locked steps pick from these. */
-const allTypeNames = () => [...new Set(state.templates.filter(isTypedStyle).flatMap((t) => t.slide_types.map((x) => x.name)))];
+/* ---------- Archetypes ---------- */
+const allTypeNames = () => [...new Set(state.templates.filter(isTyped).flatMap((t) => t.slide_types.map((x) => x.name)))];
 const numOrNull = (v) => (v === "" || v === null || v === undefined ? null : clamp(Math.round(Number(v)) || 1, 1, 30));
 
-/** The slide range of a draft in words, from its range and its locked steps. */
 function draftRange(d) {
   let lo = d.min ?? 1;
   let hi = d.max ?? Infinity;
@@ -950,33 +1357,23 @@ function draftRange(d) {
   }
   return [lo, hi];
 }
-const rangeText = ([lo, hi]) => (hi === Infinity ? `${lo}+` : lo === hi ? String(lo) : `${lo}–${hi}`);
+const rangeText = ([lo, hi]) => (hi === Infinity ? (lo <= 1 ? "Each style's range" : `${lo} or more`) : lo === hi ? String(lo) : `${lo}–${hi}`);
 
 /** The same rule as the server's fitProblem. Returns a reason, or null when the style can use the draft. */
 function draftFit(t, d) {
   if (d.locked) {
-    if (!isTypedStyle(t)) return "It has fixed roles, not slide types, so it cannot follow a locked order.";
+    if (!isTyped(t)) return "it has fixed roles, not slide types";
     const names = new Set(t.slide_types.map((x) => x.name));
     const missing = [...new Set(d.steps.map((s) => s.type))].filter((x) => !names.has(x));
-    if (missing.length) return `It has no ${missing.map((m) => `“${typeLabel(m)}”`).join(", ")} slide ${missing.length === 1 ? "type" : "types"}.`;
+    if (missing.length) return `it has no ${missing.map((m) => typeLabel(m)).join(", ")} slide ${missing.length === 1 ? "type" : "types"}`;
   }
   const [lo, hi] = draftRange(d);
-  if (Math.max(lo, t.min_slides) > Math.min(hi, t.max_slides)) return `It allows ${t.min_slides}–${t.max_slides} slides.`;
+  if (Math.max(lo, t.min_slides) > Math.min(hi, t.max_slides)) return `it allows ${t.min_slides}–${t.max_slides} slides`;
   return null;
 }
 
 function archToDraft(a) {
-  return {
-    key: a.key,
-    name: a.name,
-    desc: a.description || "",
-    instruction: a.instruction || "",
-    min: a.min_slides,
-    max: a.max_slides,
-    locked: !!a.steps,
-    steps: a.steps ? a.steps.map((s) => ({ ...s })) : defaultSteps(),
-    isNew: false,
-  };
+  return { key: a.key, name: a.name, desc: a.description || "", instruction: a.instruction || "", min: a.min_slides, max: a.max_slides, locked: !!a.steps, steps: a.steps ? a.steps.map((s) => ({ ...s })) : defaultSteps(), isNew: false };
 }
 function defaultSteps() {
   const types = allTypeNames();
@@ -986,7 +1383,6 @@ function defaultSteps() {
   steps.push({ type: types[types.length - 1], min: 1, max: 1 });
   return steps;
 }
-
 function archDraft() {
   const a = state.arch;
   if (!a.draft) {
@@ -999,143 +1395,70 @@ function archDraft() {
   return a.draft;
 }
 
-function viewArch() {
-  const a = state.arch;
-  const d = archDraft();
-  const items = state.archetypes.map((x) => {
-    const fits = x.fits.filter((f) => f.ok).length;
-    return `<li><button class="item" data-pick="${esc(x.key)}" ${d && !d.isNew && x.key === d.key ? 'aria-current="true"' : ""}><span class="nm">${esc(x.name)}</span><span class="sub">${x.min_slides === null && x.max_slides === null && !x.steps ? "Each style's range" : `${esc(x.range_text)} slides`} · fits ${fits} of ${x.fits.length} styles${x.steps ? " · locked order" : ""}</span></button></li>`;
-  });
-  if (d && d.isNew) items.push(`<li><button class="item" aria-current="true"><span class="nm">${esc(d.name || "Untitled archetype")}</span><span class="sub">New · not saved</span></button></li>`);
-
-  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Archetypes</h1><p>An archetype tells the model how to tell the story. Every style can use every archetype. The style gives the look, and the archetype gives the narrative.</p></div></div>
-    <div class="arch-layout">
-      <nav class="card alist" aria-label="Archetypes"><span class="eyebrow">All archetypes</span>
-        ${items.length ? `<ul>${items.join("")}</ul>` : `<p class="small muted">No archetypes yet.</p>`}
-        <button class="btn btn-sm" id="a-new">${ic("plus", "ic-sm")}New archetype</button></nav>
-      ${d ? `<section class="card aedit" aria-labelledby="a-h">
-        <div class="od-row" style="flex-wrap:wrap"><h2 id="a-h" class="od-fill">${esc(d.name || "Untitled archetype")}</h2><span id="a-dirty"></span></div>
-        <div class="aedit-top">
-          <div class="field"><label class="label" for="a-name">Name</label><input class="input" id="a-name" maxlength="60" value="${esc(d.name)}" aria-describedby="a-name-err"><p class="err" id="a-name-err" hidden></p></div>
-          <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><p class="hint">The run form shows this text. The model does not see it.</p></div>
-        </div>
-        <div class="field">
-          <div class="label-row"><label class="label" for="a-ins">Instruction for the model</label><span class="count" id="a-ins-count"></span></div>
-          <textarea class="textarea" id="a-ins" rows="6" maxlength="2000" aria-describedby="a-ins-hint a-ins-err">${esc(d.instruction)}</textarea>
-          <p class="err" id="a-ins-err" hidden></p>
-          <p class="hint" id="a-ins-hint">Say how to tell the story: what to open with, what comes next, and how to end. Describe the job of each part, for example “a slide that gives the passage”. Each style maps the job to its own slide types.</p>
-        </div>
-        <div class="field">
-          <span class="label" id="a-range-lbl">Slide range <span class="muted" style="font-weight:400">(optional)</span></span>
-          <div class="rep" role="group" aria-labelledby="a-range-lbl"><label for="a-min">From</label><input class="input" type="number" min="1" max="30" id="a-min" value="${d.min ?? ""}" placeholder="—"><label for="a-max">to</label><input class="input" type="number" min="1" max="30" id="a-max" value="${d.max ?? ""}" placeholder="—"><span>slides</span></div>
-          <p class="hint">Leave a box empty to use the range of each style.</p>
-        </div>
-        <div class="field">
-          <label class="check"><input type="checkbox" id="a-lock" ${d.locked ? "checked" : ""}> <span><strong>Lock the order of slide types</strong><br><span class="hint">Only styles with each of these slide types can use the archetype. Without a lock, the model picks the slide types that suit the instruction.</span></span></label>
-          <div id="a-lockbox" ${d.locked ? "" : "hidden"}>
-            <ol class="steps" id="a-steps" aria-label="Locked steps">${stepRows(d)}</ol>
-            <div><button class="btn btn-sm" id="a-add">${ic("plus", "ic-sm")}Add step</button></div>
-          </div>
-        </div>
-        <div class="summary" id="a-sum">${archSummary(d)}</div>
-        <div id="a-err" role="alert"></div>
-        <div class="bar-actions"><button class="btn btn-primary" id="a-save">Save archetype</button><button class="btn" id="a-discard">Discard changes</button><span class="od-fill"></span><button class="btn btn-ghost btn-danger" id="a-del">${ic("trash", "ic-sm")}Delete</button></div>
-      </section>` : `<div class="card empty">${ic("arch")}<h2>No archetypes yet</h2><p>Make the first archetype. Until then, the model chooses the narrative of each run.</p></div>`}
-    </div></div>`;
-}
-
-function stepRows(d) {
-  const types = allTypeNames();
-  return d.steps
-    .map(
-      (st, i) => `<li class="step-row" data-i="${i}">
-    <span class="step-n">${i + 1}</span>
-    <div><label class="sr-only" for="st-t-${i}">Slide type for step ${i + 1}</label><select class="select" id="st-t-${i}" data-f="type">${types.map((t) => `<option value="${esc(t)}" ${t === st.type ? "selected" : ""}>${esc(typeLabel(t))}</option>`).join("")}</select></div>
-    <div class="rep"><label for="st-min-${i}">Repeat</label><input class="input" type="number" min="0" max="10" id="st-min-${i}" data-f="min" value="${st.min}"><span aria-hidden="true">to</span><label class="sr-only" for="st-max-${i}">Maximum repeats for step ${i + 1}</label><input class="input" type="number" min="1" max="10" id="st-max-${i}" data-f="max" value="${st.max}"></div>
-    <div class="step-actions"><button class="btn btn-ghost btn-icon btn-sm od-touch" data-mv="-1" aria-label="Move step ${i + 1} up" ${i === 0 ? "disabled" : ""}>${ic("up", "ic-sm")}</button><button class="btn btn-ghost btn-icon btn-sm od-touch" data-mv="1" aria-label="Move step ${i + 1} down" ${i === d.steps.length - 1 ? "disabled" : ""}>${ic("down", "ic-sm")}</button><button class="btn btn-ghost btn-icon btn-sm od-touch btn-danger" data-rm aria-label="Remove step ${i + 1}" ${d.steps.length === 1 ? "disabled" : ""}>${ic("trash", "ic-sm")}</button></div>
-  </li>`,
-    )
-    .join("");
-}
-
-/** The problems that stop a save, in words. An empty list means the draft can be saved. */
 function archProblems(d) {
   const out = [];
-  if (d.min !== null && d.max !== null && d.min > d.max) out.push("The slide range starts above its end. Make the first number equal to or smaller than the second.");
+  if (d.min !== null && d.max !== null && d.min > d.max) out.push("The slide range starts above its end.");
   if (d.locked) {
     if (!d.steps.length) out.push("A locked order needs one step or more.");
     const bad = d.steps.findIndex((x) => x.min > x.max);
-    if (bad >= 0) out.push(`Step ${bad + 1}: the minimum is larger than the maximum. Make the minimum equal to or smaller than the maximum.`);
+    if (bad >= 0) out.push(`Step ${bad + 1}: the minimum is larger than the maximum.`);
   }
-  if (!out.length && state.templates.length && state.templates.every((t) => draftFit(t, d))) {
-    out.push("No style can use this archetype. Change the slide range or the locked steps.");
-  }
+  if (!out.length && state.templates.length && state.templates.every((t) => draftFit(t, d))) out.push("No style can use this archetype. Change the slide range or the locked steps.");
   return out;
 }
 
 function archSummary(d) {
   const problems = archProblems(d);
-  const fits = state.templates.map((t) => ({ t, why: draftFit(t, d) }));
-  const fitList = `<ul class="fit" aria-label="Style fit">${fits
-    .map(({ t, why }) => `<li><span class="${why ? "no" : "ok"}">${ic(why ? "x" : "check", "ic-sm")}</span><span>${why ? `${esc(t.name)} cannot use it. ${esc(why)}` : `${esc(t.name)} can use it`}</span></li>`)
-    .join("")}</ul>`;
-
-  // With a locked order, show the shortest set in the first style that can use it.
-  let strip = "";
-  const style = d.locked && !problems.length ? fits.find((f) => !f.why && isTypedStyle(f.t))?.t : null;
-  if (style) {
-    const [lo] = draftRange(d);
-    const order = planOrder(d.steps, Math.max(lo, style.min_slides));
-    const ar = ratioOf(style.width, style.height);
-    const previews = new Map((style.previews || []).map((p) => [p.key, p.image_url]));
-    strip = `<div class="od-stack"><span class="eyebrow">Shortest set, in ${esc(style.name)}</span><div class="od-rail mini-strip" role="list">${order
-      .map((t, i) => {
-        const url = previews.get(t);
-        return `<div class="mini" role="listitem">${url ? `<img class="slimg" src="${esc(url)}" alt="" loading="lazy" style="--ar:${ar}">` : `<div class="slimg skel-box" style="--ar:${ar}"></div>`}<span class="cap">${pad2(i + 1)} ${esc(typeLabel(t))}</span></div>`;
-      })
-      .join("")}</div></div>`;
-  }
   const range = draftRange(d);
-  return `<div class="od-row" style="flex-wrap:wrap;gap:16px"><div class="kpi"><span class="v">${problems.length ? "—" : rangeText(range)}</span><span class="l">${range[1] === Infinity && range[0] === 1 && !problems.length ? "slides: each style's range" : "slides per variant"}</span></div>${d.locked && d.steps.length ? orderChips(d.steps) : ""}</div>
-    ${problems.map((p) => `<div class="alert" data-tone="err">${ic("x")}<span>${esc(p)}</span></div>`).join("")}
-    ${fitList}${strip}`;
+  return `<p><strong>${problems.length ? "—" : rangeText(range)}</strong>${range[1] === Infinity && range[0] <= 1 ? "" : " slides for each variant"}</p>
+    ${problems.map((p) => `<p class="err">${esc(p)}</p>`).join("")}
+    <ul class="fit">${state.templates
+      .map((t) => {
+        const why = draftFit(t, d);
+        return `<li><span class="${why ? "no" : "ok"}">${ic(why ? "x" : "check")}</span>${why ? `Does not fit ${esc(t.name)}: ${esc(why)}` : `Fits ${esc(t.name)} (${t.min_slides}–${t.max_slides})`}</li>`;
+      })
+      .join("")}</ul>`;
 }
 
-/** The same plan as the server's planTypes: each step at its minimum, then extra slides in order. */
-function planOrder(steps, wanted) {
-  const counts = steps.map((s) => s.min);
-  let extra = wanted - counts.reduce((x, y) => x + y, 0);
-  while (extra > 0) {
-    let added = false;
-    steps.forEach((s, i) => {
-      if (extra > 0 && counts[i] < s.max) { counts[i]++; extra--; added = true; }
-    });
-    if (!added) break;
+function lockBody(d) {
+  if (!d.locked) {
+    return `<div class="od-row" style="--od-gap:12px;flex-wrap:wrap"><span class="label">Slide range</span><label class="sr-only" for="a-rmin">From</label><input class="input" id="a-rmin" type="number" min="1" max="30" placeholder="From" value="${d.min ?? ""}" style="width:88px"><span class="muted">to</span><label class="sr-only" for="a-rmax">To</label><input class="input" id="a-rmax" type="number" min="1" max="30" placeholder="To" value="${d.max ?? ""}" style="width:88px"><span class="hint">Both are optional. The model picks the slide types.</span></div>`;
   }
-  return steps.flatMap((s, i) => Array(counts[i]).fill(s.type));
+  const types = allTypeNames();
+  return `<ol class="steps" aria-label="Steps">${d.steps
+    .map(
+      (s, i) => `<li class="step" data-i="${i}"><span class="n">${i + 1}</span>
+    <div><label class="sr-only" for="st-${i}">Slide type for step ${i + 1}</label><select class="select" id="st-${i}" data-f="type">${(types.includes(s.type) ? types : [s.type, ...types]).map((x) => `<option value="${esc(x)}" ${x === s.type ? "selected" : ""}>${esc(typeLabel(x))}</option>`).join("")}</select></div>
+    <div class="rep"><label for="mn-${i}">Repeat</label><input class="input" type="number" min="0" max="10" id="mn-${i}" data-f="min" value="${s.min}"><span aria-hidden="true">to</span><label class="sr-only" for="mx-${i}">Maximum for step ${i + 1}</label><input class="input" type="number" min="1" max="10" id="mx-${i}" data-f="max" value="${s.max}"></div>
+    <div class="sa"><button type="button" class="iconbtn" data-mv="-1" aria-label="Move step ${i + 1} up" ${i === 0 ? "disabled" : ""}>${ic("up")}</button><button type="button" class="iconbtn" data-mv="1" aria-label="Move step ${i + 1} down" ${i === d.steps.length - 1 ? "disabled" : ""}>${ic("down")}</button><button type="button" class="iconbtn" data-rm aria-label="Remove step ${i + 1}" ${d.steps.length === 1 ? "disabled" : ""}>${ic("trash")}</button></div></li>`,
+    )
+    .join("")}</ol>
+    <p style="margin-top:8px"><button type="button" class="link accent" id="a-add">${ic("plus")}Add a step</button></p>`;
 }
 
-function confirmDlg(title, body, okLabel, onOk) {
-  const d = $("#confirm");
-  const opener = document.activeElement;
-  d.innerHTML = `<div class="cfm-inner"><h2 id="cfm-title" style="font-size:20px">${esc(title)}</h2><p class="muted">${esc(body)}</p>
-    <div class="cfm-actions"><button class="btn" data-a="cancel">Cancel</button><button class="btn btn-primary" data-a="ok">${esc(okLabel)}</button></div></div>`;
-  d.showModal();
-  $('[data-a="cancel"]', d).focus();
-  d.onclick = (e) => {
-    const b = e.target.closest("[data-a]");
-    if (e.target === d || (b && b.dataset.a === "cancel")) d.close();
-    else if (b && b.dataset.a === "ok") { d.close(); onOk(); }
-  };
-  d.onclose = () => { if (opener && document.contains(opener)) opener.focus(); };
-}
-
-async function loadArchetypes() {
-  try {
-    state.archetypes = await api("/api/archetypes");
-  } catch {
-    state.archetypes = [];
-  }
+function viewArch() {
+  const d = archDraft();
+  const items = state.archetypes.map(
+    (x) => `<li><button data-pick="${esc(x.key)}" aria-current="${!!(d && !d.isNew && d.key === x.key)}"><span class="t">${esc(x.name)}</span><span class="s">${esc(x.range_text)} slides · ${x.fits.filter((f) => f.ok).length} of ${x.fits.length} styles</span></button></li>`,
+  );
+  if (d && d.isNew) items.push(`<li><button aria-current="true"><span class="t">${esc(d.name || "Untitled archetype")}</span><span class="s">New · not saved</span></button></li>`);
+  return `<div class="two">
+    <div><p class="small muted" style="margin-bottom:12px;padding:0 12px">Every style can use every archetype that fits it.</p><ul class="alist">${items.join("")}</ul>
+      <p style="margin-top:12px;padding:0 12px"><button class="link accent" id="a-new">${ic("plus")}New archetype</button></p></div>
+    ${
+      d
+        ? `<form class="aform" id="af" novalidate>
+      <div class="od-row" style="flex-wrap:wrap"><h2 class="od-fill" id="a-h">${esc(d.name || "Untitled archetype")}</h2><span id="a-dirty"></span></div>
+      <div class="field"><label class="label" for="a-name">Name</label><input class="input" id="a-name" maxlength="60" value="${esc(d.name)}"><p class="err" id="a-name-err" hidden></p></div>
+      <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><span class="hint">The forms and the review show this. The model also reads it when it suggests an archetype.</span></div>
+      <div class="field"><div class="od-row" style="justify-content:space-between"><label class="label" for="a-ins">Instruction for the model</label><span class="xs muted" id="a-ins-c">${d.instruction.length} / 2000</span></div><textarea class="textarea" id="a-ins" rows="5" maxlength="2000">${esc(d.instruction)}</textarea><p class="err" id="a-ins-err" hidden></p></div>
+      <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="checkbox" id="a-lock" ${d.locked ? "checked" : ""}>Lock the order of slide types</label>
+      <div id="a-lockbody">${lockBody(d)}</div>
+      <div class="summary" id="a-sum">${archSummary(d)}</div>
+      <div class="formbar"><button class="btn btn-primary" type="submit" id="a-save">Save</button><button class="link" type="button" id="a-discard">Discard changes</button><span class="od-fill"></span>${d.isNew ? "" : '<button class="link danger" type="button" id="a-del">Delete</button>'}</div>
+    </form>`
+        : `<div class="empty"><p>No archetypes yet. Make the first one. Until then, the model chooses the narrative of each run.</p></div>`
+    }</div>`;
 }
 
 function bindArch() {
@@ -1144,127 +1467,135 @@ function bindArch() {
   const dirty = (v) => {
     a.dirty = v;
     const el = $("#a-dirty");
-    if (el) el.innerHTML = v ? `<span class="dirty">${ic("alert", "ic-sm")}Unsaved changes</span>` : "";
+    if (el) el.innerHTML = v ? '<span class="dirty">Unsaved changes</span>' : "";
   };
   dirty(a.dirty);
-  const guard = (fn) => (a.dirty ? confirmDlg("Discard unsaved changes?", "This archetype has changes that are not saved.", "Discard", fn) : fn());
-  const showErr = (msg) => {
-    const el = $("#a-err");
-    if (el) el.innerHTML = msg ? `<div class="alert" data-tone="err">${ic("x")}<span>${esc(msg)}</span></div>` : "";
-  };
-
-  $$("[data-pick]").forEach((b) =>
-    b.addEventListener("click", () =>
-      guard(() => {
-        a.key = b.dataset.pick;
-        a.draft = null;
-        a.dirty = false;
-        render().then(() => $("#a-name") && $("#a-name").focus());
-      }),
-    ),
-  );
-  $("#a-new").addEventListener("click", () =>
-    guard(() => {
-      a.draft = { key: null, name: "Untitled archetype", desc: "", instruction: "", min: null, max: null, locked: false, steps: defaultSteps(), isNew: true };
-      a.dirty = true;
-      render().then(() => $("#a-name") && $("#a-name").select());
-    }),
-  );
-  if (!d) return;
-
-  const sum = () => { $("#a-sum").innerHTML = archSummary(d); };
-  const changed = () => { sum(); dirty(true); };
-  const relist = (focusSel) => {
-    $("#a-steps").innerHTML = stepRows(d);
-    changed();
-    if (focusSel) { const f = $(focusSel); if (f) f.focus(); }
-  };
-  const insCount = () => { $("#a-ins-count").textContent = `${d.instruction.length} / 2000`; };
-  insCount();
-
-  $("#a-name").addEventListener("input", (e) => { d.name = e.target.value; $("#a-h").textContent = d.name || "Untitled archetype"; dirty(true); });
-  $("#a-desc").addEventListener("input", (e) => { d.desc = e.target.value; dirty(true); });
-  $("#a-ins").addEventListener("input", (e) => {
-    d.instruction = e.target.value;
-    insCount();
-    if (d.instruction.trim()) $("#a-ins-err").hidden = true;
-    dirty(true);
-  });
-  for (const id of ["a-min", "a-max"]) {
-    $(`#${id}`).addEventListener("change", (e) => {
+  const guard = (fn) =>
+    a.dirty
+      ? confirmDlg("Discard the unsaved changes?", "This archetype has changes that are not saved.", "Discard", () => {
+          a.dirty = false;
+          fn();
+        })
+      : fn();
+  const main = $("#main");
+  const sum = () => ($("#a-sum").innerHTML = archSummary(d));
+  main.onchange = (e) => {
+    if (!d) return;
+    const id = e.target.id;
+    if (id === "a-lock") {
+      d.locked = e.target.checked;
+      if (d.locked && !d.steps.length) d.steps = defaultSteps();
+      $("#a-lockbody").innerHTML = lockBody(d);
+    } else if (id === "a-rmin" || id === "a-rmax") {
       const v = numOrNull(e.target.value);
-      d[id === "a-min" ? "min" : "max"] = v;
-      e.target.value = v ?? "";
-      changed();
-    });
-  }
-  $("#a-lock").addEventListener("change", (e) => {
-    d.locked = e.target.checked;
-    if (d.locked && !d.steps.length) d.steps = defaultSteps();
-    $("#a-lockbox").hidden = !d.locked;
-    relist();
-  });
-  $("#a-steps").addEventListener("change", (e) => {
-    const f = e.target.dataset.f;
-    if (!f) return;
-    const i = Number(e.target.closest(".step-row").dataset.i);
-    d.steps[i][f] = f === "type" ? e.target.value : clamp(Math.round(Number(e.target.value) || 0), f === "max" ? 1 : 0, 10);
-    if (f !== "type") e.target.value = d.steps[i][f];
-    changed();
-  });
-  $("#a-steps").addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b || b.disabled) return;
-    const i = Number(b.closest(".step-row").dataset.i);
-    if (b.dataset.mv) {
-      const j = i + Number(b.dataset.mv);
-      [d.steps[i], d.steps[j]] = [d.steps[j], d.steps[i]];
-      relist(`#st-t-${j}`);
-    } else if (b.hasAttribute("data-rm")) {
-      d.steps.splice(i, 1);
-      relist(`#st-t-${Math.max(0, i - 1)}`);
+      d[id === "a-rmin" ? "min" : "max"] = v;
+      if (v != null) e.target.value = v;
+    } else if (e.target.dataset.f) {
+      const i = Number(e.target.closest(".step").dataset.i);
+      const f = e.target.dataset.f;
+      d.steps[i][f] = f === "type" ? e.target.value : clamp(Math.round(+e.target.value || 0), f === "max" ? 1 : 0, 10);
+      if (f !== "type") e.target.value = d.steps[i][f];
+    } else return;
+    sum();
+    dirty(true);
+  };
+  main.oninput = (e) => {
+    if (!d) return;
+    const id = e.target.id;
+    if (id === "a-name") {
+      d.name = e.target.value;
+      $("#a-h").textContent = d.name || "Untitled archetype";
+    } else if (id === "a-desc") d.desc = e.target.value;
+    else if (id === "a-ins") {
+      d.instruction = e.target.value;
+      $("#a-ins-c").textContent = `${d.instruction.length} / 2000`;
+    } else return;
+    dirty(true);
+  };
+  main.onclick = (e) => {
+    const p = e.target.closest("[data-pick]");
+    if (p) {
+      guard(() => {
+        a.key = p.dataset.pick;
+        a.draft = null;
+        render();
+      });
+      return;
     }
-  });
-  $("#a-add").addEventListener("click", () => {
-    const types = allTypeNames();
-    const at = Math.max(0, d.steps.length - 1); // before the last step, which is often the close
-    d.steps.splice(at, 0, { type: types[1] || types[0], min: 1, max: 1 });
-    relist(`#st-t-${at}`);
-  });
-
-  $("#a-save").addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    showErr("");
-    const fieldErr = (id, msg) => {
-      const el = $(`#${id}-err`);
-      el.hidden = !msg;
-      el.innerHTML = msg ? ic("alert", "ic-sm") + esc(msg) : "";
-      $(`#${id}`).setAttribute("aria-invalid", msg ? "true" : "false");
-    };
-    fieldErr("a-name", d.name.trim() ? "" : "Give the archetype a name. The run form lists archetypes by name.");
-    fieldErr("a-ins", d.instruction.trim() ? "" : "Write the instruction. The model follows it to tell the story.");
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.id === "a-new") {
+      guard(() => {
+        a.draft = { key: null, name: "", desc: "", instruction: "", min: null, max: null, locked: false, steps: defaultSteps(), isNew: true };
+        render().then(() => {
+          dirty(true);
+          $("#a-name").focus();
+        });
+      });
+    } else if (b.id === "a-discard") {
+      a.draft = null;
+      a.dirty = false;
+      render();
+    } else if (b.id === "a-del") {
+      confirmDlg(`Delete “${d.name}”?`, "Past runs keep their slides and show the archetype as deleted. New runs cannot use it.", "Delete", async () => {
+        try {
+          await api(`/api/archetypes/${encodeURIComponent(d.key)}`, { method: "DELETE" });
+          await loadArchetypes();
+          a.draft = null;
+          a.key = null;
+          a.dirty = false;
+          render();
+          toast(`Deleted “${d.name}”.`);
+        } catch (err) {
+          toast(err.message);
+        }
+      });
+    } else if (b.id === "a-add") {
+      const t = allTypeNames();
+      d.steps.splice(Math.max(0, d.steps.length - 1), 0, { type: t[1] || t[0], min: 1, max: 1 });
+      $("#a-lockbody").innerHTML = lockBody(d);
+      sum();
+      dirty(true);
+      $(`#st-${Math.max(0, d.steps.length - 2)}`)?.focus();
+    } else if (b.dataset.mv || b.hasAttribute("data-rm")) {
+      const i = Number(b.closest(".step").dataset.i);
+      let f = i;
+      if (b.dataset.mv) {
+        const j = i + Number(b.dataset.mv);
+        [d.steps[i], d.steps[j]] = [d.steps[j], d.steps[i]];
+        f = j;
+      } else {
+        d.steps.splice(i, 1);
+        f = Math.max(0, i - 1);
+      }
+      $("#a-lockbody").innerHTML = lockBody(d);
+      sum();
+      dirty(true);
+      $(`#st-${f}`)?.focus();
+    }
+  };
+  const form = $("#af");
+  if (!form) return;
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const ne = $("#a-name-err");
+    const ie = $("#a-ins-err");
+    ne.hidden = !!d.name.trim();
+    ne.textContent = d.name.trim() ? "" : "Give the archetype a name.";
+    ie.hidden = !!d.instruction.trim();
+    ie.textContent = d.instruction.trim() ? "" : "Write the instruction for the model.";
     if (!d.name.trim()) return $("#a-name").focus();
     if (!d.instruction.trim()) return $("#a-ins").focus();
     if (archProblems(d).length) {
-      toast("The archetype is not saved. Fix the errors in the summary first.");
-      $("#a-sum").scrollIntoView({ block: "nearest" });
+      toast("Not saved. Fix the errors in the summary first.");
       return;
     }
-    const body = {
-      name: d.name.trim(),
-      description: d.desc.trim(),
-      instruction: d.instruction.trim(),
-      min_slides: d.min,
-      max_slides: d.max,
-      steps: d.locked ? d.steps : null,
-    };
+    const btn = $("#a-save");
     btn.disabled = true;
-    btn.innerHTML = `${ic("spin", "ic-spin")}Saving`;
     try {
       const saved = await api(d.isNew ? "/api/archetypes" : `/api/archetypes/${encodeURIComponent(d.key)}`, {
         method: d.isNew ? "POST" : "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        json: { name: d.name.trim(), description: d.desc.trim(), instruction: d.instruction.trim(), min_slides: d.min, max_slides: d.max, steps: d.locked ? d.steps : null },
       });
       await loadArchetypes();
       a.key = saved.key;
@@ -1274,39 +1605,201 @@ function bindArch() {
       toast(`Saved “${saved.name}”.`);
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = "Save archetype";
-      showErr(`The archetype is not saved. ${err.message}`);
+      toast(`Not saved. ${err.message}`);
     }
-  });
-  $("#a-discard").addEventListener("click", () => {
-    a.draft = null;
-    a.dirty = false;
-    render();
-  });
-  $("#a-del").addEventListener("click", () => {
-    if (d.isNew) {
-      a.draft = null;
-      a.dirty = false;
-      render();
-      return;
-    }
-    confirmDlg(`Delete “${d.name}”?`, "Past runs keep their slides. New runs cannot use this archetype.", "Delete archetype", async () => {
-      try {
-        await api(`/api/archetypes/${encodeURIComponent(d.key)}`, { method: "DELETE" });
-        await loadArchetypes();
-        if (state.form.archetype === d.key) state.form.archetype = "";
-        a.key = null;
-        a.draft = null;
-        a.dirty = false;
-        await render();
-        toast(`Deleted “${d.name}”.`);
-      } catch (err) {
-        showErr(`The archetype is not deleted. ${err.message}`);
-      }
-    });
-  });
+  };
 }
 
+function viewEditorTab() {
+  return `<div class="panel"><h2>Template editor</h2><p>The editor draws the text boxes on an image style. It opens on its own page. HTML styles get their layout from their design files, so you change them with an import.</p><a class="btn btn-primary" href="/editor.html">Open the template editor</a></div>`;
+}
+function viewImport() {
+  return `<div class="empty" style="padding-top:0"><h2>Import and match is coming</h2><p>This screen will turn an HTML slide design into a style, map its text to slots, and show the match scores next to the original design.</p><p>Until then, use <code>npm run import-html</code>, <code>npm run match</code> and <code>npm run check</code> in the terminal.</p></div>`;
+}
+function viewDesign(tab) {
+  const body = tab === "archetypes" ? viewArch() : tab === "editor" ? viewEditorTab() : tab === "import" ? viewImport() : viewStyles();
+  return `<div class="wrap"><div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">Design</h1></div>${designTabs(tab)}${body}</div>`;
+}
+
+/* ======================================================================
+   Polling, router, settings, theme
+   ====================================================================== */
+function stopPoll() {
+  clearTimeout(state.poll);
+  state.poll = null;
+}
+
+/** Updates the screen in view while a run on it is at work. */
+function schedulePoll() {
+  stopPoll();
+  const hash = location.hash;
+  state.poll = setTimeout(async () => {
+    if (location.hash !== hash) return;
+    try {
+      if (/^#\/runs\/\d+$/.test(hash) && state.run) {
+        await refreshRun(false);
+        if (isLive(state.run.status)) schedulePoll();
+        else await loadTranscripts();
+      } else if (/^#\/t\/\d+$/.test(hash) && state.t) {
+        if (!state.t.ideas.some((i) => i.run && isLive(i.run.status))) return;
+        const fresh = await api(`/api/transcripts/${state.t.id}`);
+        if (location.hash !== hash) return;
+        for (const idea of fresh.ideas) {
+          const old = state.t.ideas.find((x) => x.id === idea.id);
+          if (old && idea.run && JSON.stringify(old.run) !== JSON.stringify(idea.run)) {
+            old.run = idea.run;
+            $$(`[data-live-run="${idea.run.id}"]`).forEach((el) => (el.innerHTML = runLine(idea.run)));
+          }
+        }
+        const list = $("#ilist");
+        if (list && !list.contains(document.activeElement)) list.innerHTML = ideaList(state.t);
+        schedulePoll();
+      } else if (/^#\/t\/\d+\/results$/.test(hash) && state.results) {
+        let live = false;
+        for (const item of state.results) {
+          if (!isLive(item.run.status)) continue;
+          item.run = await api(`/api/runs/${item.run.id}`);
+          const li = $(`[data-res="${item.run.id}"]`);
+          if (li && !li.contains(document.activeElement)) li.innerHTML = resultBody(item.run, item.n);
+          if (isLive(item.run.status)) live = true;
+        }
+        if (live) schedulePoll();
+      }
+    } catch {
+      schedulePoll();
+    }
+  }, 1500);
+}
+
+/** Old links from the first dashboard still open the right screen. */
+function legacy(hash) {
+  const m = hash.match(/^#\/transcripts\/(\d+)/);
+  if (m) return `#/t/${m[1]}`;
+  if (/^#\/(transcripts|history)\/?$/.test(hash)) return "#/library";
+  if (/^#\/runs\/?$/.test(hash)) return "#/create";
+  if (/^#\/styles/.test(hash)) return "#/design/styles";
+  if (/^#\/archetypes/.test(hash)) return "#/design/archetypes";
+  return null;
+}
+
+let lastHash = "";
+let firstRender = true;
+async function render() {
+  const hash = location.hash || "#/create";
+  const moved = legacy(hash);
+  if (moved) {
+    history.replaceState(null, "", moved);
+    return render();
+  }
+  // An archetype with unsaved changes asks before the route changes.
+  if (state.arch.dirty && lastHash.startsWith("#/design/archetypes") && !hash.startsWith("#/design/archetypes")) {
+    history.replaceState(null, "", lastHash);
+    confirmDlg("Discard the unsaved changes?", "This archetype has changes that are not saved.", "Discard", () => {
+      state.arch.dirty = false;
+      state.arch.draft = null;
+      location.hash = hash;
+    });
+    return;
+  }
+  stopPoll();
+  const p = hash.replace(/^#\/?/, "").split("/");
+  const sec = p[0] || "create";
+  const main = $("#main");
+  main.onclick = null;
+  main.oninput = null;
+  main.onchange = null;
+  reviewKeys = null;
+  state.proposal = null;
+  let navSec = sec;
+  let title = "Create";
+  const stale = () => (location.hash || "#/create") !== hash;
+
+  if (sec === "create") {
+    await Promise.all([loadTranscripts(), loadLibraryRuns()]);
+    if (stale()) return;
+    main.innerHTML = viewCreate();
+    bindCreate();
+  } else if (sec === "t") {
+    const id = Number(p[1]);
+    let t;
+    try {
+      t = await api(`/api/transcripts/${id}`);
+    } catch {
+      toast(`Transcript ${id} was not found.`);
+      location.hash = "#/library";
+      return;
+    }
+    if (stale()) return;
+    if (!state.t || state.t.id !== t.id) state.editing = false;
+    state.t = t;
+    navSec = "library";
+    if (p[2] === "results") {
+      state.results = await loadResults(t);
+      if (stale()) return;
+      main.innerHTML = viewResults(t, state.results);
+      // A handler property that returns false cancels the click, so return nothing.
+      main.onclick = (e) => {
+        openFromClick(e);
+      };
+      title = "Results";
+      schedulePoll();
+    } else {
+      main.innerHTML = viewReview(t);
+      bindReview(t);
+      title = "Review";
+    }
+  } else if (sec === "runs") {
+    const id = Number(p[1]);
+    try {
+      state.run = await api(`/api/runs/${id}`);
+    } catch {
+      toast(`Run ${id} was not found.`);
+      location.hash = "#/library";
+      return;
+    }
+    if (stale()) return;
+    main.innerHTML = viewRun(state.run);
+    bindRun();
+    navSec = "library";
+    title = state.run.title || `Run ${id}`;
+  } else if (sec === "library") {
+    await Promise.all([loadTranscripts(), loadLibraryRuns()]);
+    if (stale()) return;
+    main.innerHTML = viewLibrary();
+    bindLibrary();
+    title = "Library";
+  } else if (sec === "design") {
+    const tab = p[1] || "styles";
+    main.innerHTML = viewDesign(tab);
+    title = "Design";
+    if (tab === "archetypes") bindArch();
+    else if (tab === "styles") {
+      main.onclick = (e) => {
+        const b = e.target.closest("[data-use]");
+        if (!b) return;
+        const s = styleById(b.dataset.use);
+        state.create.styleId = s.id;
+        if (state.create.archetype && !fitFor(archByKey(state.create.archetype), s)?.ok) state.create.archetype = "";
+        location.hash = "#/create";
+        toast(`${s.name} is selected for the next run.`);
+      };
+    }
+  } else {
+    location.hash = "#/create";
+    return;
+  }
+
+  $$(".nav a").forEach((x) => (x.dataset.nav === navSec ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current")));
+  document.title = `${title} · Edos`;
+  const changed = hash.split("/").slice(0, 3).join("/") !== lastHash.split("/").slice(0, 3).join("/");
+  lastHash = hash;
+  if (!firstRender && changed) {
+    $(".pfocus")?.focus();
+    window.scrollTo(0, 0);
+  }
+  firstRender = false;
+}
+window.addEventListener("hashchange", render);
 window.addEventListener("beforeunload", (e) => {
   if (state.arch.dirty) {
     e.preventDefault();
@@ -1314,634 +1807,63 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 
-/* ======================================================================
-   Screen: Transcripts
-   A transcript shows its split first. Each idea stays a draft until the
-   person refines and approves it. Approval starts the run for that idea.
-   ====================================================================== */
-const ISTATE = {
-  draft: ["Draft", "neutral", "text"],
-  approved: ["Approved", "ok", "check"],
-  rejected: ["Rejected", "err", "x"],
+// Settings popover
+const setBtn = $("#set-btn");
+const setPop = $("#set-pop");
+const closeSet = (focus) => {
+  setPop.hidden = true;
+  setBtn.setAttribute("aria-expanded", "false");
+  if (focus) setBtn.focus();
 };
-const IDEA_COLORS = 6;
-const ideaColor = (pos) => `var(--idea-${((pos - 1) % IDEA_COLORS) + 1})`;
-
-async function loadTranscripts() {
+setBtn.addEventListener("click", () => {
+  const open = setPop.hidden;
+  setPop.hidden = !open;
+  setBtn.setAttribute("aria-expanded", open);
+  if (open) setPop.querySelector("button").focus();
+});
+document.addEventListener("click", (e) => {
+  if (!setPop.hidden && !e.target.closest(".settings")) closeSet(false);
+  const mp = $("#t-more-pop");
+  if (mp && !mp.hidden && !e.target.closest(".morepop")) {
+    mp.hidden = true;
+    $("#t-more")?.setAttribute("aria-expanded", "false");
+  }
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !setPop.hidden) closeSet(true);
+});
+function syncTheme() {
+  let pref = "system";
   try {
-    state.txList = await api("/api/transcripts");
-  } catch {
-    state.txList = [];
-  }
+    pref = localStorage.getItem("edos2:theme") || "system";
+  } catch {}
+  $$("[data-theme-set]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.themeSet === pref));
 }
-
-function txCounts(c) {
-  const parts = [`${c.approved} approved`, `${c.draft} to review`];
-  if (c.rejected) parts.push(`${c.rejected} rejected`);
-  return parts.join(" · ");
-}
-
-function txLength(t) {
-  return t.timed ? `${t.duration_text} long` : "No timestamps";
-}
-
-function viewTranscripts() {
-  const list = state.txList;
-  return `<div class="page"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">Transcripts</h1><p>Each transcript shows how Edos split it into ideas. Refine each idea, then approve it to make its carousels.</p></div><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New transcript</a></div>
-    ${
-      list.length
-        ? `<ul class="tx-list">${list
-            .map(
-              (t) => `<li><a class="card tx-row" href="#/transcripts/${t.id}">
-                <span class="tx-row-top"><strong>${esc(t.title)}</strong>${t.counts.draft ? `<span class="badge" data-tone="warn">${ic("text")}${t.counts.draft} to review</span>` : ""}</span>
-                <span class="small muted">${esc(txLength(t))} · ${t.counts.total} ${t.counts.total === 1 ? "idea" : "ideas"} · ${esc(txCounts(t.counts))} · ${esc(when(t.created_at))}</span>
-              </a></li>`,
-            )
-            .join("")}</ul>`
-        : `<div class="card empty">${ic("text")}<h2>No transcripts yet</h2><p>Paste a transcript on the Runs screen. Edos splits it into ideas, and the split appears here.</p><a class="btn btn-primary" href="#/runs">${ic("plus", "ic-sm")}New transcript</a></div>`
-    }</div>`;
-}
-
-/* ---------------------------------------------------- one transcript */
-const segLabel = (t, i) => {
-  const s = t.segments[i];
-  const words = s.text.length > 48 ? `${s.text.slice(0, 46).trim()}…` : s.text;
-  return `${t.timed ? fmtTime(s.start) : `Part ${i + 1}`} · ${words}`;
-};
-
-function fmtTime(s) {
-  if (s === null || s === undefined) return "";
-  const t = Math.floor(s);
-  const h = Math.floor(t / 3600);
-  const m = Math.floor((t % 3600) / 60);
-  return h ? `${h}:${pad2(m)}:${pad2(t % 60)}` : `${m}:${pad2(t % 60)}`;
-}
-
-/** The place of an idea in words: its times, or its parts without timestamps. */
-function ideaPlace(t, i) {
-  if (t.timed && i.time_text) return i.time_text;
-  return i.ranges.map(([a, b]) => (a === b ? `part ${a + 1}` : `parts ${a + 1}–${b + 1}`)).join(", ");
-}
-
-function viewTranscript() {
-  const t = state.tx.data;
-  const style = styleById(t.template_id);
-  return `<div class="page tx-page">
-    <a class="linkbtn back" href="#/transcripts">${ic("left", "ic-sm")}All transcripts</a>
-    <div class="page-head"><div><h1 tabindex="-1" class="pfocus" id="tx-title">${esc(t.title)}</h1><p id="tx-meta">${esc(txMeta(t))}</p></div>
-      <div class="od-row" style="gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="tx-rename">Rename</button><button type="button" class="btn" id="tx-delete">${ic("trash", "ic-sm")}Delete</button></div></div>
-    <section class="card tx-settings" aria-labelledby="tx-set-h">
-      <h2 id="tx-set-h" class="sr-only">Settings for the runs</h2>
-      <div class="field"><label class="label" for="tx-style">Style for the runs</label><select class="select" id="tx-style">${style ? "" : `<option value="" selected>Pick a style</option>`}${styleOptions(t.template_id)}</select></div>
-      <div class="field"><label class="label" for="tx-var">Variants for each idea</label><input class="input" id="tx-var" type="number" inputmode="numeric" min="1" max="10" value="${t.variants}"></div>
-      <p class="small muted tx-set-hint">An approved idea uses these settings when its run starts.</p>
-    </section>
-    <section class="card tx-split" aria-labelledby="tx-split-h">
-      <div class="pane-head"><h2 id="tx-split-h" style="font-size:20px">The split</h2><span class="small muted" id="tx-counts">${esc(txCounts(t.counts))}</span></div>
-      <div id="tx-timeline">${timelineHTML(t)}</div>
-      <details class="disc"><summary>Full transcript · ${t.segments.length} ${t.segments.length === 1 ? "part" : "parts"}</summary><ol class="tx-segs" id="tx-segs">${segmentsHTML(t)}</ol></details>
-    </section>
-    <h2 class="tx-ideas-h" style="font-size:20px">Ideas</h2>
-    <ol class="tx-ideas" id="tx-ideas">${t.ideas.map((i) => ideaCardHTML(t, i)).join("")}</ol>
-  </div>`;
-}
-
-function txMeta(t) {
-  return `${t.timed ? `${t.duration_text} long` : "No timestamps found, so the split uses parts of the text"} · ${t.segments.length} parts · ${t.counts.total} ${t.counts.total === 1 ? "idea" : "ideas"} · ${when(t.created_at)}`;
-}
-
-/** The ideas as blocks on a bar that stands for the whole transcript. */
-function timelineHTML(t) {
-  const n = t.segments.length;
-  const total = t.timed ? Math.max(1, t.segments[n - 1].end || 1) : n;
-  const pos = (i) => (t.timed ? t.segments[i].start : i);
-  const end = (i) => (t.timed ? t.segments[i].end : i + 1);
-  const blocks = t.ideas
-    .flatMap((idea) =>
-      idea.ranges.map(([a, b]) => {
-        const left = (pos(a) / total) * 100;
-        const width = Math.max(1.2, ((end(b) - pos(a)) / total) * 100);
-        return `<button type="button" class="tl-block" data-status="${idea.status}" data-jump="${idea.id}" style="left:${left}%;width:${width}%;--ic:${ideaColor(idea.position)}" aria-label="Idea ${idea.position}: ${esc(idea.title)}, ${esc(ideaPlace(t, idea))}, ${ISTATE[idea.status][0]}">${idea.position}</button>`;
-      }),
-    )
-    .join("");
-  const ticks = t.timed
-    ? [0, 0.25, 0.5, 0.75, 1].map((f) => `<span style="left:${f * 100}%">${fmtTime(total * f)}</span>`).join("")
-    : `<span style="left:0">Start</span><span style="left:100%">End</span>`;
-  const legend = t.ideas
-    .map(
-      (i) => `<li data-status="${i.status}"><button type="button" class="tl-key" data-jump="${i.id}" style="--ic:${ideaColor(i.position)}"><span class="tl-dot">${i.position}</span><span class="tl-name">${esc(i.title)}</span><span class="mono small muted">${esc(ideaPlace(t, i))}</span>${badge(ISTATE, i.status)}</button></li>`,
-    )
-    .join("");
-  return `<div class="tl" role="group" aria-label="Where each idea is in the transcript"><div class="tl-bar">${blocks}</div><div class="tl-ticks" aria-hidden="true">${ticks}</div></div><ol class="tl-legend">${legend}</ol>`;
-}
-
-function segmentsHTML(t) {
-  const owner = new Map();
-  for (const i of t.ideas) if (i.status !== "rejected") for (const [a, b] of i.ranges) for (let k = a; k <= b; k++) if (!owner.has(k)) owner.set(k, i);
-  return t.segments
-    .map((s, k) => {
-      const i = owner.get(k);
-      return `<li ${i ? `style="--ic:${ideaColor(i.position)}" class="has-idea"` : ""}><span class="mono small muted">${t.timed ? fmtTime(s.start) : k + 1}</span>${i ? `<span class="tl-dot" title="Idea ${i.position}">${i.position}</span>` : `<span class="tl-dot is-none" title="No idea"></span>`}<span>${esc(s.text)}</span></li>`;
-    })
-    .join("");
-}
-
-function segOptions(t, sel) {
-  return t.segments.map((_, k) => `<option value="${k}" ${k === sel ? "selected" : ""}>${esc(segLabel(t, k))}</option>`).join("");
-}
-
-function ideaCardHTML(t, i) {
-  const head = `<div class="idea-top"><span class="tl-dot">${i.position}</span><span class="mono small">${esc(ideaPlace(t, i))}</span>${badge(ISTATE, i.status)}<span class="od-fill"></span><span class="small muted save-state" aria-live="polite"></span></div>`;
-  const attrs = `class="card idea" id="idea-${i.id}" data-id="${i.id}" data-status="${i.status}" style="--ic:${ideaColor(i.position)}"`;
-
-  if (i.status === "rejected") {
-    return `<li ${attrs}>${head}<p class="idea-title-ro">${esc(i.title)}</p><div class="od-row"><button type="button" class="btn btn-sm" data-act="restore">Restore</button></div></li>`;
-  }
-  if (i.status === "approved") {
-    const r = i.run;
-    return `<li ${attrs}>${head}<p class="idea-title-ro">${esc(i.title)}</p>${i.summary ? `<p class="small muted">${esc(i.summary)}</p>` : ""}
-      ${r ? `<div class="idea-run">${badge(RSTATE, r.status)}<span class="small">${r.passed} / ${r.total} variants passed</span><a class="btn btn-sm" href="#/runs/${r.id}">Open run ${r.id}</a></div>` : ""}
-      <p class="small muted">Archetype: ${esc(i.archetype ? archByKey(i.archetype)?.name || i.archetype : "Let the model choose")}</p></li>`;
-  }
-
-  const style = styleById(t.template_id);
-  const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
-  const sug = i.suggested ? archByKey(i.suggested) : null;
-  const why = i.suggested_reason ? `<span class="why">${esc(i.suggested_reason)}</span>` : "";
-  const note = !sug
-    ? ""
-    : fitFor(sug, style)?.ok || !style
-      ? `<p class="hint sug">The model suggests <strong>${esc(sug.name)}</strong>.${why}</p>`
-      : `<p class="hint sug">The model suggests <strong>${esc(sug.name)}</strong>, which this style cannot use.${why}</p>`;
-  const k = i.id;
-  return `<li ${attrs}>${head}
-    <div class="field"><label class="label" for="it-${k}">Title</label><input class="input" id="it-${k}" data-f="title" maxlength="120" value="${esc(i.title)}"></div>
-    <div class="field"><label class="label" for="is-${k}">Summary</label><textarea class="textarea idea-sum" id="is-${k}" data-f="summary" rows="2" maxlength="300">${esc(i.summary)}</textarea></div>
-    <div class="idea-range">
-      <div class="field"><label class="label" for="if-${k}">From</label><select class="select" id="if-${k}" data-f="from">${segOptions(t, span[0])}</select></div>
-      <div class="field"><label class="label" for="io-${k}">To</label><select class="select" id="io-${k}" data-f="to">${segOptions(t, span[1])}</select></div>
-    </div>
-    ${i.ranges.length > 1 ? `<p class="hint">This idea has ${i.ranges.length} parts that are apart. A new From or To makes it one part.</p>` : ""}
-    <div class="field"><label class="label" for="ia-${k}">Narrative archetype</label><select class="select" id="ia-${k}" data-f="archetype" ${style ? "" : "disabled"}>${style ? archOptions(style, i.archetype || "") : "<option>Pick a style first</option>"}</select>${note}</div>
-    <details class="disc"><summary>Text for the run · <span data-len>${i.text.length}</span> characters${i.text_edited ? " · changed by hand" : ""}</summary>
-      <textarea class="textarea" id="ix-${k}" data-f="text" rows="8" aria-label="Text for the run of idea ${i.position}">${esc(i.text)}</textarea>
-      ${i.text_edited ? `<button type="button" class="linkbtn" data-act="reset-text">Use the transcript text again</button>` : ""}
-    </details>
-    <div class="field idea-refine"><label class="label" for="ir-${k}">Refine with the model</label><div class="od-row"><input class="input" id="ir-${k}" data-refine placeholder="For example: end before the story about the farmer" maxlength="1000"><button type="button" class="btn" data-act="refine">Refine</button></div></div>
-    <div class="form-err" data-err role="alert"></div>
-    <div class="od-row idea-actions"><button type="button" class="btn btn-primary" data-act="approve">${ic("check")}Approve and generate</button><button type="button" class="btn" data-act="reject">${ic("x", "ic-sm")}Reject</button></div>
-  </li>`;
-}
-
-/** Replaces one idea in the state and redraws the parts that show it. */
-function putIdea(idea, redrawCard = true) {
-  const t = state.tx.data;
-  const k = t.ideas.findIndex((x) => x.id === idea.id);
-  if (k < 0) return;
-  t.ideas[k] = idea;
-  t.counts = {
-    draft: t.ideas.filter((x) => x.status === "draft").length,
-    approved: t.ideas.filter((x) => x.status === "approved").length,
-    rejected: t.ideas.filter((x) => x.status === "rejected").length,
-    total: t.ideas.length,
-  };
-  $("#tx-timeline").innerHTML = timelineHTML(t);
-  $("#tx-segs").innerHTML = segmentsHTML(t);
-  $("#tx-counts").textContent = txCounts(t.counts);
-  if (redrawCard) {
-    const li = $(`#idea-${idea.id}`);
-    if (!li) return;
-    // Keep the open panels and the focus through the redraw.
-    const open = $$("details", li).map((d) => d.open);
-    const focusId = li.contains(document.activeElement) ? document.activeElement.id : "";
-    li.outerHTML = ideaCardHTML(t, idea);
-    const fresh = $(`#idea-${idea.id}`);
-    $$("details", fresh).forEach((d, k) => (d.open = !!open[k]));
-    if (focusId && document.getElementById(focusId)) document.getElementById(focusId).focus();
-  }
-}
-
-function ideaErr(li, msg) {
-  const el = $("[data-err]", li);
-  if (el) el.innerHTML = msg ? `<p class="err">${ic("alert", "ic-sm")}${esc(msg)}</p>` : "";
-}
-
-function saveState(li, text) {
-  const el = $(".save-state", li);
-  if (el) el.textContent = text;
-}
-
-/** Saves one change to an idea. Approval waits for the saves of its idea. */
-function saveIdea(li, body, redraw) {
-  const id = Number(li.dataset.id);
-  const prev = state.tx.pending[id] || Promise.resolve();
-  const p = prev.then(async () => {
-    saveState(li, "Saving…");
-    try {
-      const idea = await api(`/api/ideas/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      putIdea(idea, redraw);
-      const cur = $(`#idea-${id}`);
-      if (cur) {
-        ideaErr(cur, "");
-        saveState(cur, "Saved");
-      }
-    } catch (error) {
-      ideaErr(li, `The change is not saved. ${error.message}`);
-      saveState(li, "");
-      throw error;
-    }
-  });
-  state.tx.pending[id] = p.catch(() => {});
-  return p;
-}
-
-async function ideaAction(li, act, btn) {
-  const id = Number(li.dataset.id);
-  const t = state.tx.data;
-  const idea = t.ideas.find((x) => x.id === id);
-  const post = (path, body) => api(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body || {}) });
-  ideaErr(li, "");
-  if (act === "reset-text") {
-    await saveIdea(li, { ranges: idea.ranges }, true).catch(() => {});
-    return;
-  }
-  btn.disabled = true;
-  try {
-    await (state.tx.pending[id] || Promise.resolve());
-    if (act === "refine") {
-      const note = $("[data-refine]", li).value.trim();
-      if (note.length < 3) {
-        ideaErr(li, "Write what the model must change first.");
-        return;
-      }
-      btn.innerHTML = `${ic("spin", "ic-spin")}Refining`;
-      putIdea(await post(`/api/ideas/${id}/refine`, { note }));
-      toast(`Idea ${idea.position} is refined. Check the new range and text.`);
-      $(`#idea-${id} [data-f="title"]`)?.focus();
-    } else if (act === "approve") {
-      if (!t.template_id) {
-        ideaErr(li, "Pick a style for the runs at the top of the page first.");
-        $("#tx-style").focus();
-        return;
-      }
-      putIdea(await post(`/api/ideas/${id}/approve`));
-      toast(`Idea ${idea.position} is approved. Its run started.`);
-      schedulePollTx();
-    } else if (act === "reject" || act === "restore") {
-      putIdea(await post(`/api/ideas/${id}/status`, { status: act === "reject" ? "rejected" : "draft" }));
-    }
-  } catch (error) {
-    const cur = $(`#idea-${id}`) || li;
-    ideaErr(cur, error.message);
-  } finally {
-    const cur = $(`#idea-${id} [data-act="${act}"]`);
-    if (cur) {
-      cur.disabled = false;
-      if (act === "refine") cur.textContent = "Refine";
-    }
-  }
-}
-
-function bindTranscript() {
-  const t = state.tx.data;
-  const putTx = async (body) => {
-    try {
-      state.tx.data = { ...(await api(`/api/transcripts/${t.id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) })), };
-      return true;
-    } catch (error) {
-      toast(`The change is not saved. ${error.message}`);
-      return false;
-    }
-  };
-
-  $("#tx-style").addEventListener("change", async (e) => {
-    if (!(await putTx({ template_id: Number(e.target.value) }))) return;
-    // Clear the archetypes that the new style cannot use.
-    const style = styleById(state.tx.data.template_id);
-    for (const i of state.tx.data.ideas) {
-      if (i.status === "draft" && i.archetype && !fitFor(archByKey(i.archetype), style)?.ok) {
-        const li = $(`#idea-${i.id}`);
-        await saveIdea(li, { archetype: null }, false).catch(() => {});
-      }
-    }
-    $("#tx-ideas").innerHTML = state.tx.data.ideas.map((i) => ideaCardHTML(state.tx.data, i)).join("");
-    toast("The runs of approved ideas from now on use this style.");
-  });
-  $("#tx-var").addEventListener("change", async (e) => {
-    const n = clamp(Math.round(Number(e.target.value) || 2), 1, 10);
-    e.target.value = n;
-    await putTx({ variants: n });
-  });
-  $("#tx-rename").addEventListener("click", () => {
-    const h = $("#tx-title");
-    const input = document.createElement("input");
-    input.className = "input tx-title-input";
-    input.value = state.tx.data.title;
-    input.setAttribute("aria-label", "Transcript title");
-    h.replaceWith(input);
-    input.focus();
-    input.select();
-    const done = async (save) => {
-      const v = input.value.trim();
-      if (save && v && v !== state.tx.data.title) await putTx({ title: v });
-      const nh = document.createElement("h1");
-      nh.id = "tx-title";
-      nh.className = "pfocus";
-      nh.tabIndex = -1;
-      nh.textContent = state.tx.data.title;
-      input.replaceWith(nh);
-      nh.focus();
-    };
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") done(true);
-      if (e.key === "Escape") done(false);
-    });
-    input.addEventListener("blur", () => input.isConnected && done(true));
-  });
-  $("#tx-delete").addEventListener("click", () => {
-    confirmDlg("Delete this transcript?", "The transcript and its ideas go away. The runs that started stay in Run history.", "Delete", async () => {
-      try {
-        await api(`/api/transcripts/${t.id}`, { method: "DELETE" });
-        toast("The transcript is deleted.");
-        location.hash = "#/transcripts";
-      } catch (error) {
-        toast(`The transcript is not deleted. ${error.message}`);
-      }
-    });
-  });
-
-  const page = $(".tx-page");
-  page.addEventListener("click", (e) => {
-    const jump = e.target.closest("[data-jump]");
-    if (jump) {
-      const li = $(`#idea-${jump.dataset.jump}`);
-      if (li) {
-        li.scrollIntoView({ behavior: "smooth", block: "start" });
-        const f = $("input, button, a", li);
-        if (f) f.focus({ preventScroll: true });
-      }
-      return;
-    }
-    const b = e.target.closest("[data-act]");
-    const li = b && b.closest(".idea");
-    if (b && li) ideaAction(li, b.dataset.act, b);
-  });
-  page.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && e.target.matches("[data-refine]")) {
-      e.preventDefault();
-      const li = e.target.closest(".idea");
-      ideaAction(li, "refine", $('[data-act="refine"]', li));
-    }
-  });
-  page.addEventListener("input", (e) => {
-    if (e.target.dataset.f === "text") {
-      const n = $("[data-len]", e.target.closest(".idea"));
-      if (n) n.textContent = e.target.value.trim().length;
-    }
-  });
-  page.addEventListener("change", (e) => {
-    const el = e.target;
-    const li = el.closest(".idea");
-    if (!li || !el.dataset.f) return;
-    const f = el.dataset.f;
-    if (f === "from" || f === "to") {
-      let a = Number($('[data-f="from"]', li).value);
-      let b = Number($('[data-f="to"]', li).value);
-      if (b < a) [a, b] = f === "from" ? [a, a] : [b, b];
-      saveIdea(li, { ranges: [[a, b]] }, true).catch(() => {});
-    } else if (f === "archetype") {
-      saveIdea(li, { archetype: el.value || null }, false).catch(() => {});
-    } else if (f === "text") {
-      saveIdea(li, { text: el.value }, true).catch(() => {});
-    } else {
-      saveIdea(li, { [f]: el.value }, f === "title").catch(() => {});
-    }
-  });
-  schedulePollTx();
-}
-
-/** Updates the runs of approved ideas while they work. */
-function schedulePollTx() {
-  clearTimeout(state.tx.poll);
-  const busy = state.tx.data.ideas.some((i) => i.run && (i.run.status === "running" || i.run.status === "pending"));
-  if (!busy && !state.tx.data.ideas.some((i) => i.status === "approved" && !i.run)) return;
-  const id = state.tx.id;
-  state.tx.poll = setTimeout(async () => {
-    if (state.tx.id !== id || !$(".tx-page")) return;
-    let fresh;
-    try {
-      fresh = await api(`/api/transcripts/${id}`);
-    } catch {
-      schedulePollTx();
-      return;
-    }
-    if (state.tx.id !== id || !$(".tx-page")) return;
-    for (const idea of fresh.ideas) {
-      const old = state.tx.data.ideas.find((x) => x.id === idea.id);
-      if (idea.status === "approved" && JSON.stringify(old?.run) !== JSON.stringify(idea.run)) {
-        const li = $(`#idea-${idea.id}`);
-        if (li && !li.contains(document.activeElement)) li.outerHTML = ideaCardHTML(fresh, idea);
-        Object.assign(old, idea);
-      }
-    }
-    schedulePollTx();
-  }, 2000);
-}
-
-/* ======================================================================
-   Sections for later stages
-   ====================================================================== */
-const LATER = {
-  import: {
-    title: "Import and match",
-    body: "Upload a design, map its text to slots, and read the match report in the browser. Until then, use <code>npm run import-html</code>, <code>npm run match</code> and <code>npm run check</code>. See \"Importing a design\" in README.md.",
-  },
-};
-function viewLater(sec) {
-  const s = LATER[sec];
-  return `<div class="page soon"><div class="page-head"><div><h1 tabindex="-1" class="pfocus">${esc(s.title)}</h1></div></div>
-    <div class="card empty">${ic("history")}<h2>This screen comes in a later stage</h2><p>${s.body}</p><a class="btn" href="#/runs">${ic("left", "ic-sm")}Back to Runs</a></div></div>`;
-}
-
-/* ======================================================================
-   Router and shell
-   ====================================================================== */
-const currentRunId = () => {
-  const m = location.hash.match(/^#\/runs\/(\d+)/);
-  return m ? Number(m[1]) : null;
-};
-
-async function loadRuns() {
-  try {
-    state.runs = await api("/api/runs");
-  } catch {
-    state.runs = [];
-  }
-}
-
-let firstRender = true;
-let lastSec = null;
-let lastHash = "";
-
-async function render() {
-  // An archetype with unsaved changes asks before the route changes.
-  if (state.arch.dirty && lastHash.startsWith("#/archetypes") && location.hash !== lastHash) {
-    const target = location.hash;
-    history.replaceState(null, "", lastHash);
-    confirmDlg("Discard unsaved changes?", "This archetype has changes that are not saved.", "Discard", () => {
-      state.arch.dirty = false;
-      state.arch.draft = null;
-      location.hash = target;
-    });
-    return;
-  }
-  stopPolling();
-  clearTimeout(state.tx.poll);
-  const parts = (location.hash || "#/runs").replace(/^#\//, "").split("/");
-  const sec = parts[0] || "runs";
-  const main = $("#main");
-  const names = { runs: "Runs", transcripts: "Transcripts", history: "Run history", styles: "Styles library", archetypes: "Archetypes", import: "Import and match" };
-
-  if (sec === "runs") {
-    const id = parts[1] ? Number(parts[1]) : null;
-    state.run = null;
-    if (id) {
-      try {
-        state.run = await api(`/api/runs/${id}`);
-      } catch {
-        toast(`Run ${id} was not found.`);
-      }
-    }
-    if (currentRunId() !== id) return; // the route changed while loading
-    main.innerHTML = viewRuns();
-    bindRuns();
-    if (state.run && !["complete", "failed"].includes(state.run.status)) state.poll = setTimeout(() => poll(id), 1500);
-  } else if (sec === "transcripts") {
-    const id = parts[1] ? Number(parts[1]) : null;
-    clearTimeout(state.tx.poll);
-    if (id) {
-      try {
-        state.tx = { id, data: await api(`/api/transcripts/${id}`), pending: {}, poll: null };
-      } catch {
-        toast(`Transcript ${id} was not found.`);
-        location.hash = "#/transcripts";
-        return;
-      }
-      if (location.hash !== `#/transcripts/${id}`) return; // the route changed while loading
-      main.innerHTML = viewTranscript();
-      bindTranscript();
-      document.title = `${state.tx.data.title} · Edos`;
-    } else {
-      await loadTranscripts();
-      if (location.hash.replace(/\/$/, "") !== "#/transcripts") return;
-      main.innerHTML = viewTranscripts();
-    }
-  } else if (sec === "history") {
-    main.innerHTML = viewHistory();
-    bindHistory();
-  } else if (sec === "styles") {
-    main.innerHTML = viewStyles();
-    bindStyles();
-  } else if (sec === "archetypes") {
-    main.innerHTML = viewArch();
-    bindArch();
-  } else if (LATER[sec]) {
-    main.innerHTML = viewLater(sec);
-  } else {
-    location.hash = "#/runs";
-    return;
-  }
-
-  $$(".nav a").forEach((a) => (a.dataset.nav === sec ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
-  if (!(sec === "transcripts" && parts[1])) document.title = `${names[sec]} · Edos`;
-  closeNav();
-  lastHash = location.hash;
-
-  const changed = sec !== lastSec;
-  lastSec = sec;
-  if (!firstRender && changed) {
-    const h1 = $(".pfocus");
-    if (h1) h1.focus();
-    window.scrollTo(0, 0);
-  }
-  firstRender = false;
-}
-window.addEventListener("hashchange", render);
-
-/* ---------------------------------------------------- theme and drawer */
-function syncThemeBtns() {
-  const dark = document.documentElement.getAttribute("data-theme") === "dark";
-  $$(".theme-btn").forEach((b) => {
-    b.setAttribute("aria-label", dark ? "Switch to light theme" : "Switch to dark theme");
-    $("use", b).setAttribute("href", dark ? "#i-sun" : "#i-moon");
-    const l = $(".theme-lbl", b);
-    if (l) l.textContent = dark ? "Light theme" : "Dark theme";
-  });
-}
-$$(".theme-btn").forEach((b) =>
+$$("[data-theme-set]").forEach((b) =>
   b.addEventListener("click", () => {
-    const t = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+    const v = b.dataset.themeSet;
+    try {
+      localStorage.setItem("edos2:theme", v);
+    } catch {}
+    const t = v === "system" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : v;
     document.documentElement.setAttribute("data-theme", t);
-    try { localStorage.setItem("edos:theme", t); } catch {}
-    syncThemeBtns();
+    syncTheme();
   }),
 );
-syncThemeBtns();
+syncTheme();
 
-function openNav() {
-  $("#sidebar").classList.add("is-open");
-  $("#scrim").classList.add("is-open");
-  $("#menu-btn").setAttribute("aria-expanded", "true");
-  ($(".nav a[aria-current]") || $(".nav a")).focus();
-}
-function closeNav() {
-  const s = $("#sidebar");
-  if (!s.classList.contains("is-open")) return;
-  s.classList.remove("is-open");
-  $("#scrim").classList.remove("is-open");
-  $("#menu-btn").setAttribute("aria-expanded", "false");
-}
-$("#menu-btn").addEventListener("click", openNav);
-$("#scrim").addEventListener("click", () => { closeNav(); $("#menu-btn").focus(); });
-document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && $("#sidebar").classList.contains("is-open")) { closeNav(); $("#menu-btn").focus(); }
-});
-
-/* ---------------------------------------------------- system status */
-function showHealth() {
-  const h = state.health;
-  if (!h) {
-    $("#st-source").innerHTML = '<span class="dot off"></span>Server unreachable';
-    $("#st-vision").textContent = "—";
-    $("#st-workers").textContent = "—";
-    return;
-  }
-  const source = h.contentSource === "mock" ? "Mock" : h.contentSource === "deepseek" ? "DeepSeek" : h.contentSource;
-  const dd = $("#st-source");
-  dd.innerHTML = `<span class="dot ${h.contentSource === "mock" ? "off" : ""}"></span>${esc(source)}`;
-  // Mock mode writes test text locally, so a run costs nothing.
-  dd.title = h.contentSource === "mock" ? "Free test mode: no API key is set, so runs use local test text." : "";
-  $("#st-vision").innerHTML = `<span class="dot ${h.visionCheck === "off" ? "off" : ""}"></span>${h.visionCheck === "off" ? "Off" : "On"}`;
-  $("#st-workers").textContent = String(h.jobConcurrency);
+function showHealth(h) {
+  $("#set-src").textContent = !h ? "Unknown" : h.contentSource === "mock" ? "Mock (free test). Set DEEPSEEK_API_KEY on the server to use DeepSeek." : "DeepSeek";
+  $("#set-vision").textContent = !h ? "Unknown" : h.visionCheck === "off" ? "Off. Set OPENAI_API_KEY on the server to turn it on." : `On (${h.visionCheck})`;
+  $("#set-workers").textContent = h ? `${plural(h.jobConcurrency, "worker")}. An operator sets this on the server.` : "Unknown";
 }
 
-/* ---------------------------------------------------- start */
 (async function start() {
-  const [templates, health] = await Promise.all([
-    api("/api/templates").catch(() => []),
-    api("/api/health").catch(() => null),
-    loadRuns(),
-    loadArchetypes(),
-  ]);
+  const [templates, health] = await Promise.all([api("/api/templates").catch(() => []), api("/api/health").catch(() => null), loadArchetypes()]);
   state.templates = templates;
   state.health = health;
-  showHealth();
-  // Start on a style with slide types, because that is the main use.
-  const first = templates.find(isTypedStyle) || templates[0];
-  state.form.styleId = first ? first.id : null;
-  if (!location.hash) {
-    history.replaceState(null, "", state.runs[0] ? `#/runs/${state.runs[0].id}` : "#/runs");
-  }
-  render();
+  showHealth(health);
+  const first = templates.find(isTyped) || templates[0];
+  state.create.styleId = first ? first.id : null;
+  await render();
 })();

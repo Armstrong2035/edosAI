@@ -252,6 +252,20 @@ export function updateVariant(
   db().prepare(`UPDATE carousel_variants SET ${sets.join(", ")} WHERE id = ?`).run(...values);
 }
 
+/** Clears a variant for a rerun. Its slides and their vision checks go. */
+export function resetVariant(id: number): void {
+  db().transaction(() => {
+    db().prepare(`DELETE FROM slides WHERE variant_id = ?`).run(id);
+    db()
+      .prepare(
+        `UPDATE carousel_variants
+         SET status = 'pending', slide_count = NULL, deepseek_raw_response = NULL, zip_path = NULL, error = NULL
+         WHERE id = ?`,
+      )
+      .run(id);
+  })();
+}
+
 /* --------------------------------------------------------------------- slides */
 
 interface SlideRow {

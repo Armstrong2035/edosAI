@@ -2,7 +2,10 @@ import { config } from "../config.js";
 import {
   createRun,
   createVariant,
+  getRun,
   getTemplate,
+  getVariant,
+  resetVariant,
   listVariantsForRun,
   setRunStatus,
   updateVariant,
@@ -11,7 +14,7 @@ import { getArchetype } from "../archetypes/store.js";
 import { fitProblem } from "../templates/archetype.js";
 import { JobQueue } from "./queue.js";
 import { runVariantJob } from "./variantJob.js";
-import type { GenerationRun } from "../types.js";
+import type { CarouselVariant, GenerationRun, TemplateRecord } from "../types.js";
 
 export const queue = new JobQueue(config.jobConcurrency);
 
@@ -67,30 +70,52 @@ export function startRun(input: StartRunInput): GenerationRun {
 
   setRunStatus(run.id, "running");
 
-  const variants = listVariantsForRun(run.id);
-  const jobs = variants.map((variant) => {
+  for (const variant of listVariantsForRun(run.id)) {
     const template = templates.find((t) => t.id === variant.template_id)!;
-    return queue.enqueue(async () => {
+    enqueueVariant(variant, template, input.inputText);
+  }
+
+  return run;
+}
+
+const isDone = (status: string) => status === "passed" || status === "failed_validation";
+
+/** Queues one variant job. When the last variant of the run is done, the run gets its status. */
+function enqueueVariant(variant: CarouselVariant, template: TemplateRecord, inputText: string): void {
+  void queue
+    .enqueue(async () => {
       try {
-        await runVariantJob(variant, template, input.inputText);
+        await runVariantJob(variant, template, inputText);
       } catch (err) {
         const message = (err as Error).message ?? String(err);
         console.error(`[variant ${variant.id}] ${message}`);
         updateVariant(variant.id, { status: "failed_validation", error: message });
       }
-    });
-  });
+    })
+    .finally(() => settleRun(variant.run_id));
+}
 
-  void Promise.allSettled(jobs).then(() => {
-    const finished = listVariantsForRun(run.id);
-    const anyPassed = finished.some((v) => v.status === "passed");
-    setRunStatus(run.id, anyPassed ? "complete" : "failed");
-    console.log(
-      `[run ${run.id}] done — ${finished.filter((v) => v.status === "passed").length}/${
-        finished.length
-      } variants passed`,
-    );
-  });
+/** Sets the status of a run when each of its variants is done. A rerun can still be at work. */
+function settleRun(runId: number): void {
+  const finished = listVariantsForRun(runId);
+  if (!finished.every((v) => isDone(v.status))) return;
+  const passed = finished.filter((v) => v.status === "passed").length;
+  setRunStatus(runId, passed ? "complete" : "failed");
+  console.log(`[run ${runId}] done — ${passed}/${finished.length} variants passed`);
+}
 
-  return run;
+/**
+ * Runs one finished variant again with the same input, style and archetype.
+ * The model writes new wording. Throws when the variant is still at work.
+ */
+export function rerunVariant(variantId: number): void {
+  const variant = getVariant(variantId);
+  if (!variant) throw new Error("variant not found");
+  if (!isDone(variant.status)) throw new Error("this variant is still at work");
+  const run = getRun(variant.run_id);
+  const template = getTemplate(variant.template_id);
+  if (!run || !template) throw new Error("the run or its style is gone");
+  resetVariant(variant.id);
+  setRunStatus(run.id, "running");
+  enqueueVariant(getVariant(variant.id)!, template, run.input_text);
 }

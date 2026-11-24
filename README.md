@@ -54,7 +54,7 @@ npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
-npm run thumbs                      # re-render template thumbnails and Styles library previews
+npm run thumbs                      # re-render template thumbnails and style previews
 ```
 
 ---
@@ -411,14 +411,13 @@ a later version adds reaches an old database at the next start.
 
 ### Editing archetypes in the dashboard
 
-1. Open the Archetypes screen.
+1. Open Design, then the Archetypes tab.
 2. Select an archetype, or click "New archetype".
 3. Change the name, the description, the instruction, the slide range or the locked order.
-4. Click "Save archetype".
+4. Click "Save".
 
-The summary shows the slide range and which styles can use the archetype. With a locked order,
-it also shows the shortest set with the preview images of the first style that can use it.
-The server checks each save. It refuses an archetype that no style can use.
+The summary shows the slide range and which styles can use the archetype. The server checks
+each save. It refuses an archetype that no style can use.
 
 The key of a new archetype comes from its name, for example `short_story`. A new name does
 not change the key, so past runs keep their link to the archetype. A deleted archetype does
@@ -426,33 +425,50 @@ not change past runs. They show it as "(deleted)".
 
 ### Picking an archetype
 
-On the Runs screen, the "Narrative archetype" dropdown lists every archetype. An archetype
-that the selected style cannot use is disabled. The default is "Let the model choose". In the
-terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
+For a single text, open the settings line under the text box on Create. The "Narrative
+archetype" dropdown lists every archetype. An archetype that the selected style cannot use is
+disabled. The default is "Let the model choose". For a transcript, each idea gets its own
+archetype in the review. In the terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
 start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
+
+## The dashboard
+
+The dashboard has three sections in the top bar:
+
+- **Create.** Paste a transcript or a short text.
+- **Library.** Every transcript and every single-text run, newest first. A count on the tab
+  shows how many ideas wait for review. Search and filter by state: to review, running, done
+  or failed.
+- **Design.** The styles, the archetypes, the template editor and Import and match.
+
+The gear button at the right of the top bar shows the content source, the vision check and
+the workers. It also sets the theme: light, dark or the system setting.
 
 ## From a transcript to carousels
 
 The main input is a transcript. Edos splits it into ideas, and you review each idea before
 Edos makes its carousels. Nothing is generated until you approve an idea.
 
-### 1. Split the transcript
+### 1. Paste the text
 
-1. On the Runs screen, select "Transcript". It is the default mode.
-2. Paste the transcript. It must have at least 200 characters.
-3. Pick the style for the runs, the most ideas and the variants for each idea.
-4. Click "Split the transcript".
+1. Open Create.
+2. Paste the text. Edos decides from the length: 1,500 characters or more splits into ideas,
+   and a shorter text makes one run.
+3. To change the style, the variants, the most ideas or the decision, click "Change" on the
+   settings line under the text box.
+4. Click "Split into ideas", or "Generate" for one run.
 
-The transcript page opens when the split is ready. The Transcripts screen lists every
-transcript and shows how many ideas wait for review.
+A split needs at least 200 characters. The review opens when the split is ready.
 
 ### 2. Read the split
 
-The transcript page shows the split first:
+The review shows the split first:
 
-- A timeline of the whole transcript, with a block for each idea.
-- A list of the ideas with their timestamps and their state.
-- The full transcript, with each part marked by the idea that uses it.
+- The approval count, and a timeline with a block for each idea. A block is solid when the idea
+  is approved, and hatched when it is skipped.
+- A list of the ideas on the left, with their state.
+- One idea at a time on the right: its title, its summary, its part of the transcript with the
+  timestamps, and the planned slides with the suggested archetype and its reason.
 
 Edos reads these timestamp forms:
 
@@ -469,35 +485,37 @@ Edos cuts the transcript into numbered segments. The model names each idea by se
 and does not copy text. Thus the text and the timestamps of an idea come from the transcript
 exactly.
 
-### 3. Refine and approve each idea
+### 3. Approve, skip or edit each idea
 
-Each idea is a draft. You can change these items, and each change saves at once:
+- **Approve and generate** (key <kbd>A</kbd>) starts the run for this idea with the style and
+  the variants of the transcript. The review moves to the next idea.
+- **Skip** (key <kbd>S</kbd>) puts the idea aside. "Restore" brings it back.
+- **Edit** (key <kbd>E</kbd>) opens the editor. Each change saves at once.
+- The arrow keys, or <kbd>J</kbd> and <kbd>K</kbd>, move between the ideas.
+- "Approve the N remaining ideas" approves every draft at once, after a confirmation.
+
+The editor changes these items:
 
 - The title and the summary.
 - The range, with "From" and "To". A new range gives new text and new timestamps.
-- The narrative archetype. The model suggests one and gives a one-line reason, which shows
-  under the dropdown. The model suggests only archetypes that the style of the transcript can
-  use. A refine with a note can change the suggestion and its reason.
-- The text for the run. A hand edit shows as "changed by hand". "Use the transcript text
-  again" removes the hand edit.
+- The narrative archetype. The model suggests only archetypes that the style can use.
+- The text for the run. "Use the transcript text again" removes a hand edit.
+- "Refine with the model". Write a note, such as "end before the story about the farmer", and
+  click "Refine". The model shows a proposal. Click "Use this" to take it, or "Keep mine".
 
-To let the model change an idea, write a note under "Refine with the model" and click
-"Refine". For example, write "end before the story about the farmer".
+"Runs use … for each idea" under the title opens the style and the variants of the transcript.
+"More" holds Rename and Delete.
 
-When an idea is ready, click "Approve and generate". Edos starts the run for that idea with
-the style and the variants at the top of the page. An approved idea cannot change. Click
-"Reject" to put an idea aside. "Restore" makes it a draft again.
+### 4. See the results
 
-The run of an idea shows its title, its timestamps and a link back to the transcript. Run
-history shows the title, and the search finds it.
+"See the results" shows the best variant of each approved idea, with "Download .zip". "Compare
+all variants" opens the run. The run page shows each variant with its slides, its text and its
+checks, and a List and Compare switch. "Rerun this variant" makes new wording for one variant,
+for example after a failed validation. A click on a slide opens a large view with the text of
+each slot.
 
 Without a DeepSeek key, the mock cuts the segments into groups of about the same size, and
 suggests the usable archetypes in turn. Its refine follows the words "shorter" and "longer".
-
-### Single text
-
-Select "Single text" on the Runs screen to make one run from a short text, as before. You pick
-the archetype in the form, and the run starts at once.
 
 ## Validation layers
 
@@ -592,8 +610,8 @@ src/
     templateRoutes.ts      create / edit / preview / delete templates
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 public/
-  index.html + app.js      dashboard: Runs, Run history and Styles library (hash routes)
-  app.css                  dashboard styles, from the design handoff
+  index.html + app.js      dashboard: Create, Library and Design (hash routes)
+  app.css                  dashboard styles, from the v2 design export
   fonts/                   Geist for the dashboard UI, with its OFL licence
   editor.html + editor.js  template editor: upload, drag boxes, save
   styles.css + editor.css  template editor styles (the old look, until stage 2+)
@@ -620,12 +638,13 @@ scripts/
 | `PUT /api/transcripts/:id` | Change `title`, `template_id` or `variants` |
 | `DELETE /api/transcripts/:id` | Delete a transcript and its ideas. The runs stay |
 | `PUT /api/ideas/:id` | Change a draft idea: `title`, `summary`, `ranges`, `archetype` or `text` |
-| `POST /api/ideas/:id/refine` | `{ note }`: the model changes the idea as the note says |
+| `POST /api/ideas/:id/refine` | `{ note, preview? }`: the model changes the idea as the note says. With `preview: true`, the reply is a proposal and nothing is saved |
 | `POST /api/ideas/:id/status` | `{ status: "rejected" \| "draft" }`: reject or restore an idea |
 | `POST /api/ideas/:id/approve` | Approve a draft idea and start its run |
 | `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype?, title?, source_id? }` → `{ id }` |
 | `GET /api/runs/:id` | Run status with variants grouped by template |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
+| `POST /api/variants/:id/rerun` | Run one finished variant again with new wording |
 
 Archetypes:
 
