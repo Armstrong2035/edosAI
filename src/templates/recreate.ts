@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { templateDirFor, SLUG_PATTERN, writeSchema } from "./scaffold.js";
+import { MAX_IMAGE_BYTES, MAX_IMAGE_MB, templateDirFor, SLUG_PATTERN, writeSchema } from "./scaffold.js";
 import type { AppliesTo, FontFace, SlotDef, SlotSchema, SlotStyle } from "../types.js";
 
 /**
@@ -84,7 +84,7 @@ function pngBuffer(dataUri: unknown, label: string): Buffer {
   }
   const buf = Buffer.from(dataUri.slice("data:image/png;base64,".length), "base64");
   if (buf.byteLength < 100) throw new RecreateError(`${label} is empty`);
-  if (buf.byteLength > 20 * 1024 * 1024) throw new RecreateError(`${label} is larger than 20 MB`);
+  if (buf.byteLength > MAX_IMAGE_BYTES) throw new RecreateError(`${label} is larger than ${MAX_IMAGE_MB} MB`);
   return buf;
 }
 

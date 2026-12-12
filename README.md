@@ -52,6 +52,7 @@ npm run new-template -- --image design.png --slug my-brand-v1
 npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
+npm test                            # check the rules of src/behaviour/ and of the tools
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails and style previews
@@ -605,15 +606,17 @@ Settings are split by what they are, not by what is convenient.
 | Kind | Where it lives | Committed? |
 |---|---|---|
 | Secrets — the two API keys | `.env` | No. `.env` is in `.gitignore`. |
+| What shapes the AI — models, limits, switches, prompts | `src/behaviour/` | **Yes**, on purpose. |
 | Everything else | `src/app.config.ts` | **Yes**, on purpose. |
 
 Behaviour settings belong in git. Git records each change, a reviewer sees it in a pull
 request, and TypeScript checks it at build time. A temperature or a sample rate is a product
 decision, so it should not hide in an untracked file on one machine.
 
-`src/app.config.ts` holds the single default for every setting. `src/config.ts` merges those
-defaults with the environment. An environment variable overrides any default for one run or
-for one deployment:
+`src/behaviour/` and `src/app.config.ts` hold the single default for every setting.
+`src/behaviour/README.md` says what is in each file. `npm test` fails when a prompt or a
+setting of the AI is outside `src/behaviour/`. `src/config.ts` merges the defaults with the
+environment. An environment variable overrides a default for one run or for one deployment:
 
 ```bash
 VISION_SAMPLE_RATE=1 npm run generate -- --text "..."   # one run
@@ -632,16 +635,19 @@ templates/<slug>/          template.html + schema.json — the only design surfa
 templates/_fonts/          shared embedded fonts (Cinzel, EB Garamond) and their licences
 design-sources/            designs to import, with slots.map.json and reference images
 src/
-  app.config.ts            committed settings — every default lives here
+  app.config.ts            committed settings that do not shape the AI
+  behaviour/               what shapes the AI: models, limits, switches, prompts
   config.ts                merges the defaults with the environment
-  llm/                     prompts, DeepSeek client, schema validation, mock generator
+  tools/                   one folder per model step or connector, each with
+                           Input, Output and run(); registry.ts lists them
+  llm/                     DeepSeek client, JSON reading, prompt builders and
+                           schema validation that more than one tool uses
   templates/               registry (disk → DB) and slot injection
   render/                  browser pool, auto-fit source, slide renderer, font guard,
                            previews (one image per slide type for the Styles library)
   import/                  npm run import-html: strip, measure, wrap, write
   match/                   npm run match: SSIM, heat map, side-by-side
   pipeline/                queue, per-variant job, run orchestration
-  vision/                  sampled layout judgment
   storage/                 path helpers, zip
   server/                  express API + static dashboard
     templateRoutes.ts      create / edit / preview / delete templates
@@ -660,6 +666,7 @@ scripts/
   import-html.ts           npm run import-html
   match-template.ts        npm run match
   fixtures/typed-test-v1/  the typed test template that verify uses
+tests/                     npm test: the guards of src/behaviour/ and of the tools
 ```
 
 ## API

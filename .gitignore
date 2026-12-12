@@ -1,6 +1,6 @@
 node_modules/
 dist/
-storage/
+/storage/
 *.db
 *.db-journal
 *.db-wal

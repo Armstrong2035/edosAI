@@ -10,13 +10,15 @@
     "build": "tsc -p tsconfig.json",
     "generate": "tsx src/cli.ts",
     "verify": "tsx scripts/verify-validation.ts",
+    "prompts": "tsx scripts/record-prompts.ts",
     "preview": "tsx scripts/preview-template.ts",
     "check": "tsx scripts/check-template.ts",
     "import-html": "tsx scripts/import-html.ts",
     "match": "tsx scripts/match-template.ts",
     "new-template": "tsx scripts/new-template.ts",
     "thumbs": "tsx src/cli.ts --thumbnails-only",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"tests/*.test.ts\""
   },
   "dependencies": {
     "archiver": "^7.0.1",

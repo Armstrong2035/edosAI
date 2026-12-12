@@ -1,8 +1,7 @@
+import { SchemaViolation } from "./json.js";
 import { describeSteps, effectiveRange, followsSteps } from "../templates/archetype.js";
 import { isTyped, slotsForSlide } from "../templates/inject.js";
 import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
-
-export class SchemaViolation extends Error {}
 
 /**
  * Spec section 9, parsing rule: always validate the model response against the
@@ -136,31 +135,4 @@ function checkSlideType(
   }
 
   return type.trim();
-}
-
-/** Pulls the first JSON object out of a response that may be fenced or prefixed. */
-export function parseJsonLoose(text: string): unknown {
-  const trimmed = text.trim();
-  try {
-    return JSON.parse(trimmed);
-  } catch {
-    // fall through to brace extraction
-  }
-
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/);
-  if (fenced?.[1]) {
-    try {
-      return JSON.parse(fenced[1].trim());
-    } catch {
-      // fall through
-    }
-  }
-
-  const start = trimmed.indexOf("{");
-  const end = trimmed.lastIndexOf("}");
-  if (start !== -1 && end > start) {
-    return JSON.parse(trimmed.slice(start, end + 1));
-  }
-
-  throw new SchemaViolation("no JSON object found in response");
 }

@@ -7,6 +7,8 @@ import { renderSlide } from "../render/renderer.js";
 import { compileImageTemplate, sampleContentFor } from "../templates/imageTemplate.js";
 import { readTemplateHtml, syncTemplates, validateSchema } from "../templates/registry.js";
 import {
+  MAX_IMAGE_BYTES,
+  MAX_IMAGE_MB,
   createImageTemplate,
   readSchema,
   templateDirFor,
@@ -17,8 +19,6 @@ import { RecreateError, referenceFile, writeRecreatedTemplate, type RecreateInpu
 import type { SlideContent, SlotSchema } from "../types.js";
 
 export const templateApi = express.Router();
-
-const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 
 function fail(res: express.Response, status: number, message: string): void {
   res.status(status).json({ error: message });
@@ -41,7 +41,7 @@ templateApi.post("/", async (req, res) => {
   const buffer = Buffer.from(base64, "base64");
   if (buffer.byteLength === 0) return fail(res, 400, "The uploaded image was empty.");
   if (buffer.byteLength > MAX_IMAGE_BYTES) {
-    return fail(res, 413, "That image is larger than 20MB.");
+    return fail(res, 413, `That image is larger than ${MAX_IMAGE_MB}MB.`);
   }
 
   const extension = path.extname(body.filename ?? "").toLowerCase() || ".png";

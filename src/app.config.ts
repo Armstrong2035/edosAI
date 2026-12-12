@@ -8,8 +8,11 @@
  * Secrets are NOT here. The two API keys come from the environment only, and
  * `.env` stays out of git.
  *
+ * What shapes how the AI behaves (the models, the limits, the switches and the
+ * prompts) is not here either. It is in `src/behaviour/`.
+ *
  * Every value below is also the single source of the default. An environment
- * variable can override any of them for one run or for one deployment. See
+ * variable can override some of them for one run or for one deployment. See
  * `src/config.ts` for the merge, and `.env.example` for the common overrides.
  */
 
@@ -17,30 +20,11 @@ export interface AppConfig {
   /** DeepSeek. Produces slide content. Never produces layout. */
   content: {
     baseUrl: string;
-    model: string;
-    /** Higher values spread the variants of one template further apart. */
-    temperature: number;
-  };
-
-  /** OpenAI. Sampled layout judgment. DeepSeek has no vision model. */
-  vision: {
-    model: string;
-    /** The fraction of rendered slides to check. 0 turns the pass off. */
-    sampleRate: number;
-    /**
-     * "low" downsamples the image and hides a clipped character, which is one
-     * of the faults this pass exists to find. Use "high" unless cost forces it.
-     */
-    detail: "auto" | "low" | "high";
-    /** A cap on the reply. The schema keeps the reply short. */
-    maxOutputTokens: number;
   };
 
   render: {
     /** 1 renders at the template's own pixel size. 2 renders for retina. */
     deviceScaleFactor: number;
-    /** Rewrite a slot that overflows, once, before the variant fails. */
-    enableRetry: boolean;
   };
 
   /** npm run match: compares an imported template with its original design. */
@@ -72,18 +56,9 @@ export interface AppConfig {
 export const appConfig: AppConfig = {
   content: {
     baseUrl: "https://api.deepseek.com",
-    model: "deepseek-chat",
-    temperature: 1.1,
-  },
-  vision: {
-    model: "gpt-5.4-mini",
-    sampleRate: 0,
-    detail: "high",
-    maxOutputTokens: 600,
   },
   render: {
     deviceScaleFactor: 1,
-    enableRetry: true,
   },
   match: {
     threshold: 0.97,

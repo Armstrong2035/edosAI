@@ -1,0 +1,102 @@
+/**
+ * `npm run prompts -- <out.json>`: records every model request that the tools
+ * send for a fixed set of inputs, with the network stubbed. No key and no
+ * money are needed.
+ *
+ * Use it to prove that a change to src/behaviour/ or to a prompt builder
+ * changed no text: record before the change, record after it, and compare the
+ * two files. The script prints a fingerprint, so equal fingerprints mean equal
+ * requests.
+ */
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+
+// Real keys turn the mocks off. The stubbed fetch below means no call leaves this machine.
+process.env.DEEPSEEK_API_KEY = "stub";
+process.env.OPENAI_API_KEY = "stub";
+process.env.VISION_SAMPLE_RATE = "1";
+
+const outFile = process.argv[2];
+if (!outFile) {
+  console.error("Usage: npm run prompts -- <out.json>");
+  process.exit(1);
+}
+
+const requests: unknown[] = [];
+let reply = "{}";
+
+globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
+  const url = typeof input === "string" ? input : String((input as { url?: string }).url ?? input);
+  requests.push({ url, body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
+  const content = url.includes("openai") ? '{"verdict":"pass","issues":[],"note":""}' : reply;
+  const body = url.includes("openai")
+    ? { id: "stub", object: "chat.completion", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content, refusal: null }, finish_reason: "stop" }] }
+    : { choices: [{ message: { content } }] };
+  return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+}) as typeof fetch;
+
+// After the stub and the keys, so that the config reads them.
+const { config } = await import("../src/config.js");
+const { TOOLS } = await import("../src/tools/registry.js");
+const { templateRecordFromDir } = await import("../src/templates/registry.js");
+const { parseTranscript } = await import("../src/transcripts/parse.js");
+type Archetype = import("../src/types.js").Archetype;
+
+const typed = templateRecordFromDir(path.join(config.templatesDir, "god-protocol-editorial-v1"));
+const role = templateRecordFromDir(path.join(config.templatesDir, "bold-quote-v1"));
+const starters = (JSON.parse(fs.readFileSync(path.join(config.root, "archetypes", "starters.json"), "utf8")) as { archetypes: Archetype[] }).archetypes;
+const withSteps = starters.find((a) => a.steps) ?? null;
+const noSteps = starters.find((a) => !a.steps) ?? null;
+const input = "Faith grows while you wait. Abraham waited twenty five years. Waiting is not passive. Pray. Serve. Hope.";
+const transcript = Array.from({ length: 14 }, (_, i) => `[${i}:0${i % 10}] Sentence ${i} about faith and waiting.`).join("\n");
+const segments = parseTranscript(transcript).segments;
+const slide = path.join(config.templatesDir, "god-protocol-editorial-v1", "fixtures", "reference");
+const slideImage = path.join(slide, fs.readdirSync(slide).find((f) => f.endsWith(".png"))!);
+
+const recorded: Record<string, unknown> = {};
+async function record(name: string, replyText: string, call: () => Promise<unknown>): Promise<void> {
+  requests.length = 0;
+  reply = replyText;
+  const output = await call();
+  recorded[name] = { requests: structuredClone(requests), output };
+}
+
+const variants: Array<[string, typeof typed, number, Archetype | null]> = [
+  ["typed, no archetype, first variant", typed, 0, null],
+  ["typed, no archetype, second variant", typed, 1, null],
+  ["typed, locked order", typed, 0, withSteps],
+  ["typed, archetype without order", typed, 1, noSteps],
+  ["roles, no archetype", role, 0, null],
+  ["roles, archetype, third variant", role, 2, noSteps],
+];
+for (const [name, t, variantIndex, archetype] of variants) {
+  await record(`write_slides: ${name}`, "{}", () =>
+    TOOLS.write_slides({ inputText: input, schema: t.slot_schema, variantIndex, archetype }),
+  );
+}
+for (const [name, t, archetype] of [["typed", typed, withSteps], ["roles", role, null]] as const) {
+  await record(`rewrite_slot: ${name}`, "Shorter text", () =>
+    TOOLS.rewrite_slot({ inputText: input, schema: t.slot_schema, archetype, slideIndex: 2, slotName: "body", currentText: "A long body text here", targetChars: 12 }),
+  );
+}
+await record("find_ideas", JSON.stringify({ ideas: [{ title: "T", summary: "S", ranges: [[0, 1]], archetype: starters[0]!.key, archetype_reason: "Fits." }] }), () =>
+  TOOLS.find_ideas({ segments, maxIdeas: 4, archetypes: starters }),
+);
+await record("refine_idea", JSON.stringify({ title: "T2", summary: "S2", ranges: [[0, 1]], archetype: null, archetype_reason: "" }), () =>
+  TOOLS.refine_idea({
+    segments,
+    idea: { title: "T", summary: "S", ranges: [[0, 2]], archetype: starters[0]!.key },
+    otherRanges: [[[5, 6]]],
+    note: "make it shorter",
+    archetypes: starters,
+  }),
+);
+await record("check_slide", "", () => TOOLS.check_slide({ imagePath: slideImage, slideIndex: 1 }));
+
+const json = JSON.stringify(recorded, null, 2);
+fs.writeFileSync(outFile, json);
+const count = Object.values(recorded).reduce((n, r) => n + (r as { requests: unknown[] }).requests.length, 0);
+const fingerprint = crypto.createHash("sha256").update(json).digest("hex").slice(0, 16);
+console.log(`${count} model requests in ${Object.keys(recorded).length} records -> ${outFile}`);
+console.log(`fingerprint ${fingerprint}`);

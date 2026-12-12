@@ -28,7 +28,8 @@ import {
   listVisionChecksForVariant,
 } from "../db/repo.js";
 import { rerunVariant, startRun } from "../pipeline/runner.js";
-import { MAX_IDEAS, MAX_SOURCE_CHARS, findIdeas, refineIdea } from "../llm/ideas.js";
+import { DEFAULT_IDEAS, IDEA_REASON_CHARS, MAX_IDEAS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
+import { TOOLS } from "../tools/registry.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
 import {
   type IdeaRecord,
@@ -318,15 +319,15 @@ api.get("/transcripts", (_req, res) => {
 api.post("/transcripts", async (req, res) => {
   const body = req.body as { input_text?: unknown; max_ideas?: unknown; template_id?: unknown; variants?: unknown };
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
-  if (text.length < 200) {
-    res.status(400).json({ error: "the transcript must have at least 200 characters" });
+  if (text.length < MIN_SOURCE_CHARS) {
+    res.status(400).json({ error: `the transcript must have at least ${MIN_SOURCE_CHARS} characters` });
     return;
   }
   if (text.length > MAX_SOURCE_CHARS) {
     res.status(400).json({ error: `the transcript must have at most ${MAX_SOURCE_CHARS} characters` });
     return;
   }
-  const max = body.max_ideas === undefined ? 5 : Number(body.max_ideas);
+  const max = body.max_ideas === undefined ? DEFAULT_IDEAS : Number(body.max_ideas);
   if (!Number.isInteger(max) || max < 1 || max > MAX_IDEAS) {
     res.status(400).json({ error: `max_ideas must be an integer from 1 to ${MAX_IDEAS}` });
     return;
@@ -341,8 +342,16 @@ api.post("/transcripts", async (req, res) => {
     res.status(400).json({ error: "the transcript has no text" });
     return;
   }
+  const found = await TOOLS.find_ideas({
+    segments: parsed.segments,
+    maxIdeas: max,
+    archetypes: usableArchetypes(settings.templateId ?? null),
+  });
+  if (!found.ok) {
+    res.status(502).json({ error: `The model did not split the transcript. ${found.error.message}` });
+    return;
+  }
   try {
-    const ideas = await findIdeas(parsed.segments, max, usableArchetypes(settings.templateId ?? null));
     const first = parsed.segments[0]!.text;
     const id = createTranscript({
       text,
@@ -352,10 +361,11 @@ api.post("/transcripts", async (req, res) => {
       templateId: settings.templateId ?? null,
       variants: settings.variants ?? 2,
     });
-    addIdeas(id, ideas, parsed.segments);
+    addIdeas(id, found.ideas, parsed.segments);
     res.status(201).json({ id });
   } catch (err) {
-    res.status(502).json({ error: `The model did not split the transcript. ${(err as Error).message}` });
+    // The handler is async, so Express does not catch a database error here.
+    res.status(500).json({ error: `The transcript was not saved. ${(err as Error).message}` });
   }
 });
 
@@ -450,7 +460,7 @@ api.put("/ideas/:id", (req, res) => {
   // A refine preview that the person used brings its suggestion and reason.
   if (body.suggestion && typeof body.suggestion.archetype === "string" && getArchetype(body.suggestion.archetype)) {
     f.suggested = body.suggestion.archetype;
-    f.suggested_reason = typeof body.suggestion.reason === "string" ? body.suggestion.reason.slice(0, 160) : "";
+    f.suggested_reason = typeof body.suggestion.reason === "string" ? body.suggestion.reason.slice(0, IDEA_REASON_CHARS) : "";
   }
   if (body.ranges !== undefined) {
     try {
@@ -490,13 +500,24 @@ api.post("/ideas/:id/refine", async (req, res) => {
   const others = listIdeas(t.id)
     .filter((i) => i.id !== idea.id && i.status !== "rejected")
     .flatMap((i) => i.ranges);
+  const refined = await TOOLS.refine_idea({
+    segments: t.segments,
+    idea,
+    otherRanges: others.map((r) => [r]),
+    note,
+    archetypes: usableArchetypes(t.template_id),
+  });
+  if (!refined.ok) {
+    res.status(502).json({ error: `The model did not refine the idea. ${refined.error.message}` });
+    return;
+  }
+  const out = refined.idea;
+  if (preview) {
+    const times = timesOf(t.segments, out.ranges);
+    res.json({ ...out, text: textOf(t.segments, out.ranges), ...times, time_text: timeText(times) });
+    return;
+  }
   try {
-    const out = await refineIdea(t.segments, idea, others.map((r) => [r]), note, usableArchetypes(t.template_id));
-    if (preview) {
-      const times = timesOf(t.segments, out.ranges);
-      res.json({ ...out, text: textOf(t.segments, out.ranges), ...times, time_text: timeText(times) });
-      return;
-    }
     updateIdea(idea.id, {
       title: out.title,
       summary: out.summary,
@@ -509,7 +530,8 @@ api.post("/ideas/:id/refine", async (req, res) => {
     });
     res.json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {
-    res.status(502).json({ error: `The model did not refine the idea. ${(err as Error).message}` });
+    // The handler is async, so Express does not catch a database error here.
+    res.status(500).json({ error: `The refined idea was not saved. ${(err as Error).message}` });
   }
 });
 

@@ -1,7 +1,5 @@
 import path from "node:path";
-import { config, usingMockLLM } from "../config.js";
-import { generateContent, rewriteSlot } from "../llm/deepseek.js";
-import { generateMockContent, mockRewriteSlot } from "../llm/mock.js";
+import { config, visionEnabled } from "../config.js";
 import {
   listSlidesForVariant,
   recordVisionCheck,
@@ -13,33 +11,20 @@ import { readTemplateHtml } from "../templates/registry.js";
 import { renderSlide, renderSlides, type RenderedSlide } from "../render/renderer.js";
 import { toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
-import { sampleSlideIndices, visionCheckSlide } from "../vision/check.js";
 import { getArchetype } from "../archetypes/store.js";
-import type { Archetype, CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
+import { TOOLS } from "../tools/registry.js";
+import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
 
-function generate(
-  inputText: string,
-  template: TemplateRecord,
-  variantIndex: number,
-  archetype: Archetype | null,
-) {
-  return usingMockLLM
-    ? Promise.resolve(generateMockContent(inputText, template.slot_schema, variantIndex, archetype))
-    : generateContent(inputText, template.slot_schema, variantIndex, archetype);
-}
+/** Picks the slides that the layout checker reads, at the configured sample rate. */
+function sampleSlideIndices(count: number): Set<number> {
+  const picked = new Set<number>();
+  if (!visionEnabled || count === 0) return picked;
 
-function rewrite(
-  inputText: string,
-  template: TemplateRecord,
-  slideIndex: number,
-  slot: string,
-  current: string,
-  target: number,
-  archetype: Archetype | null,
-): Promise<string> {
-  return usingMockLLM
-    ? Promise.resolve(mockRewriteSlot(current, target))
-    : rewriteSlot(inputText, template.slot_schema, slideIndex, slot, current, target, archetype);
+  const target = Math.max(1, Math.round(count * config.vision.sampleRate));
+  while (picked.size < Math.min(target, count)) {
+    picked.add(1 + Math.floor(Math.random() * count));
+  }
+  return picked;
 }
 
 /**
@@ -51,6 +36,8 @@ function rewrite(
  * A variant that still overflows after the retry is marked failed_validation
  * rather than blocking the run. Because several variants exist per template,
  * losing one means fewer options in the batch, not a stalled batch.
+ *
+ * The tools return what they made. This job is the one place that saves it.
  */
 export async function runVariantJob(
   variant: CarouselVariant,
@@ -63,12 +50,15 @@ export async function runVariantJob(
   const archetype = variant.archetype ? getArchetype(variant.archetype) : null;
 
   // --- 1. content -----------------------------------------------------------
-  const { validated, raw } = await generate(
+  const written = await TOOLS.write_slides({
     inputText,
-    template,
-    variant.variant_index,
+    schema: template.slot_schema,
+    variantIndex: variant.variant_index,
     archetype,
-  );
+  });
+  // The runner records the message on the variant and marks it failed_validation.
+  if (!written.ok) throw new Error(written.error.message);
+  const { content: validated, raw } = written;
 
   updateVariant(variant.id, {
     slide_count: validated.slide_count,
@@ -100,26 +90,24 @@ export async function runVariantJob(
         const current = content[offender.slot];
         if (typeof current !== "string") continue;
 
-        try {
-          const shorter = await rewrite(
-            inputText,
-            template,
-            slide.slide_index,
-            offender.slot,
-            current,
-            offender.suggestedCharTarget,
-            archetype,
-          );
-          if (shorter && shorter.length < current.length) {
-            content[offender.slot] = shorter;
-            changed = true;
-          }
-        } catch (err) {
+        const rewritten = await TOOLS.rewrite_slot({
+          inputText,
+          schema: template.slot_schema,
+          archetype,
+          slideIndex: slide.slide_index,
+          slotName: offender.slot,
+          currentText: current,
+          targetChars: offender.suggestedCharTarget,
+        });
+        if (!rewritten.ok) {
           console.warn(
-            `[variant ${variant.id}] slot rewrite failed for slide ${slide.slide_index}.${offender.slot}: ${
-              (err as Error).message
-            }`,
+            `[variant ${variant.id}] slot rewrite failed for slide ${slide.slide_index}.${offender.slot}: ${rewritten.error.message}`,
           );
+          continue;
+        }
+        if (rewritten.text && rewritten.text.length < current.length) {
+          content[offender.slot] = rewritten.text;
+          changed = true;
         }
       }
 
@@ -172,8 +160,10 @@ export async function runVariantJob(
     const row = slideRows.find((s) => s.slide_index === slideIndex);
     if (!slide || !row) continue;
 
-    const verdict = await visionCheckSlide(slide.image_path, slideIndex);
-    if (verdict) recordVisionCheck(row.id, verdict);
+    // A failed check never fails a variant that rendered clean. This layer advises; it does not gate.
+    const checked = await TOOLS.check_slide({ imagePath: slide.image_path, slideIndex });
+    if (checked.ok) recordVisionCheck(row.id, checked.verdict);
+    else console.warn(`[vision] slide ${slideIndex}: ${checked.error.message}`);
   }
 
   // --- 5. zip deliverable ---------------------------------------------------

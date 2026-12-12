@@ -1,0 +1,34 @@
+# The behaviour manifest
+
+This folder holds everything that shapes how the AI behaves. There is one file for each part:
+
+- `models.ts`: which model does which job, and how it reads or writes.
+- `limits.ts`: every number that bounds a model step or a reply.
+- `switches.ts`: every setting that turns a model step on or off.
+- `prompts/`: every instruction text that a model reads. There is one file for each reader:
+  - `slides.ts`: the slide writer (DeepSeek). It writes the slides and rewrites a slot that overflows.
+  - `ideas.ts`: the idea finder (DeepSeek). It finds the ideas in a transcript and refines one idea.
+  - `vision.ts`: the layout checker (OpenAI). It reads one rendered slide.
+
+To change how the AI behaves, change it here. Import each name from its own file, for example
+`import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.
+
+A prompt is a template. Its `{names}` are filled in by the calling code with `fillPrompt` from
+`src/llm/fill.ts`. The code that builds the data for a prompt (the transcript segments, the slot
+schema, the archetype list) stays in its own module.
+
+`src/config.ts` merges each default here with its environment variable. Each setting has the
+name of its environment variable, for example `DEEPSEEK_MODEL`. The code reads the merged value
+from `config`.
+
+No file in this folder imports from the app. `tests/behaviour.test.ts` checks these rules.
+
+## What is not here, and where it is
+
+- The API keys and the provider address: `src/config.ts` and `src/app.config.ts`.
+- The archetypes: the `archetypes` table, seeded from `archetypes/starters.json`. They are data
+  that the slide prompt and the idea prompt use.
+- The slot schema of each style: `templates/<slug>/schema.json`. It is data that the slide
+  prompt uses, and the guidance of each slot comes from it.
+- The settings that do not change the AI: the render, the pipeline, the match test and the
+  YouTube connector, in `src/app.config.ts`.

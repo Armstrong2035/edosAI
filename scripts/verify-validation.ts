@@ -11,7 +11,8 @@ import path from "node:path";
 import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
 import { getTemplateBySlug } from "../src/db/repo.js";
-import { SchemaViolation, validateResponse } from "../src/llm/validate.js";
+import { SchemaViolation } from "../src/llm/json.js";
+import { validateResponse } from "../src/llm/validate.js";
 import { shutdownBrowser, withPage } from "../src/render/browser.js";
 import { renderSlide } from "../src/render/renderer.js";
 import {
@@ -21,11 +22,14 @@ import {
   validateSchema,
 } from "../src/templates/registry.js";
 import { injectSlide } from "../src/templates/inject.js";
-import { generateMockContent } from "../src/llm/mock.js";
-import { buildUserPrompt } from "../src/llm/prompts.js";
+import { generateMockContent } from "../src/tools/write_slides/mock.js";
+import { buildSlidesPrompt } from "../src/llm/slidePrompt.js";
 import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
 import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js";
-import { buildIdeasPrompt, findIdeasMock, parseIdeas, parseRefined, refineMock } from "../src/llm/ideas.js";
+import { buildIdeasPrompt, parseIdeas } from "../src/tools/find_ideas/tool.js";
+import { findIdeasMock } from "../src/tools/find_ideas/mock.js";
+import { parseRefined } from "../src/tools/refine_idea/tool.js";
+import { refineMock } from "../src/tools/refine_idea/mock.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../src/transcripts/parse.js";
 import Database from "better-sqlite3";
 import { PNG } from "pngjs";
@@ -532,7 +536,7 @@ function verifyArchetypes(roleSchema: SlotSchema): void {
   );
 
   // Prompt.
-  const prompt = buildUserPrompt("Some input text.", schema, 0, standard);
+  const prompt = buildSlidesPrompt("Some input text.", schema, 0, standard);
   check(
     "the prompt gives the instruction, the count and the locked order",
     prompt.includes("NARRATIVE ARCHETYPE: Standard") &&
@@ -540,14 +544,14 @@ function verifyArchetypes(roleSchema: SlotSchema): void {
       prompt.includes("2. point: 1 to 3 slides") &&
       prompt.includes("The set has 3 to 5 slides."),
   );
-  const rolePrompt = buildUserPrompt("Some input text.", roleSchema, 0, short);
+  const rolePrompt = buildSlidesPrompt("Some input text.", roleSchema, 0, short);
   check(
     "a role style gets the instruction and no type order",
     rolePrompt.includes(base.instruction) && !rolePrompt.includes("exactly this order"),
   );
   check(
     "without an archetype the prompt has no archetype block",
-    !buildUserPrompt("Some input text.", schema, 0).includes("ARCHETYPE"),
+    !buildSlidesPrompt("Some input text.", schema, 0).includes("ARCHETYPE"),
   );
 
   // Mock: for short and long input, the plan must pass the same validation.

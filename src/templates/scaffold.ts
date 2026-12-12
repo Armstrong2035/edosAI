@@ -13,6 +13,10 @@ import type { SlotSchema } from "../types.js";
 
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,48}$/;
 
+/** The largest image that a person can upload for a template: a design export or an image of a slide. */
+export const MAX_IMAGE_MB = 20;
+export const MAX_IMAGE_BYTES = MAX_IMAGE_MB * 1024 * 1024;
+
 const EXT_MIME: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",

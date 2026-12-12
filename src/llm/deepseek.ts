@@ -1,9 +1,13 @@
 import { config } from "../config.js";
-import { SYSTEM_PROMPT, buildRetryPrompt, buildUserPrompt } from "./prompts.js";
-import { SchemaViolation, parseJsonLoose, validateResponse } from "./validate.js";
-import type { Archetype, LLMSlideResponse, SlotSchema } from "../types.js";
+import { LONG_MODEL_CALL_SECONDS, MODEL_ATTEMPTS, MODEL_CALL_SECONDS } from "../behaviour/limits.js";
+import { SchemaViolation, parseJsonLoose } from "./json.js";
 
-interface ChatMessage {
+/**
+ * The DeepSeek client. The tools call DeepSeek through this file only, so the
+ * address, the key, the model and the time limits have one place.
+ */
+
+export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
 }
@@ -19,6 +23,7 @@ interface DeepSeekResponse {
 
 /** One chat call. `maxTokens` raises the output limit for a long reply. */
 export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens?: number): Promise<string> {
+  const seconds = maxTokens ? LONG_MODEL_CALL_SECONDS : MODEL_CALL_SECONDS;
   const res = await fetch(`${config.deepseek.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -32,7 +37,7 @@ export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       ...(maxTokens ? { max_tokens: maxTokens } : {}),
     }),
-    signal: AbortSignal.timeout(maxTokens ? 300_000 : 120_000),
+    signal: AbortSignal.timeout(seconds * 1000),
   });
 
   if (!res.ok) {
@@ -49,70 +54,21 @@ export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens
 }
 
 /**
- * One call per variant, so each variant is an independent sample and the
- * batch shows real spread rather than near-duplicates.
- *
- * Per spec section 9: if the response fails schema validation, the full call
- * is retried once before the variant is given up on.
+ * One JSON call, read by `parse`. Spec section 9: when `parse` throws a
+ * SchemaViolation, the full call is made again, up to MODEL_ATTEMPTS calls.
+ * Any other error, or the last violation, goes to the caller.
  */
-export async function generateContent(
-  inputText: string,
-  schema: SlotSchema,
-  variantIndex: number,
-  archetype?: Archetype | null,
-): Promise<{ validated: LLMSlideResponse; raw: unknown }> {
-  const userPrompt = buildUserPrompt(inputText, schema, variantIndex, archetype);
-  let lastError: unknown;
-
-  for (let attempt = 0; attempt < 2; attempt++) {
-    let raw: unknown;
+export async function chatJson<T>(
+  messages: ChatMessage[],
+  parse: (raw: unknown) => T,
+  options: { tag: string; maxTokens?: number },
+): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
     try {
-      const text = await chat(
-        [
-          { role: "system", content: SYSTEM_PROMPT },
-          { role: "user", content: userPrompt },
-        ],
-        true,
-      );
-      raw = parseJsonLoose(text);
-      return { validated: validateResponse(raw, schema, archetype), raw };
+      return parse(parseJsonLoose(await chat(messages, true, options.maxTokens)));
     } catch (err) {
-      lastError = err;
-      const retryable = err instanceof SchemaViolation;
-      if (!retryable || attempt === 1) break;
-      console.warn(
-        `[deepseek] schema violation on attempt ${attempt + 1}, retrying full call: ${
-          (err as Error).message
-        }`,
-      );
+      if (!(err instanceof SchemaViolation) || attempt >= MODEL_ATTEMPTS) throw err;
+      console.warn(`[${options.tag}] unusable reply on attempt ${attempt}, calling again: ${err.message}`);
     }
   }
-
-  throw lastError instanceof Error ? lastError : new Error(String(lastError));
-}
-
-/** Rewrites a single overflowing slot. Returns plain text, no JSON wrapper. */
-export async function rewriteSlot(
-  inputText: string,
-  schema: SlotSchema,
-  slideIndex: number,
-  slotName: string,
-  currentText: string,
-  targetCharCount: number,
-  archetype?: Archetype | null,
-): Promise<string> {
-  const text = await chat(
-    [
-      { role: "system", content: SYSTEM_PROMPT },
-      { role: "user", content: buildUserPrompt(inputText, schema, 0, archetype) },
-      {
-        role: "assistant",
-        content: JSON.stringify({ slide_index: slideIndex, [slotName]: currentText }),
-      },
-      { role: "user", content: buildRetryPrompt(slideIndex, slotName, targetCharCount) },
-    ],
-    false,
-  );
-
-  return text.trim().replace(/^["']|["']$/g, "");
 }

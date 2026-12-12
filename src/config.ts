@@ -1,6 +1,9 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appConfig } from "./app.config.js";
+import { VISION_MAX_OUTPUT_TOKENS } from "./behaviour/limits.js";
+import { DEEPSEEK_MODEL, DEEPSEEK_TEMPERATURE, VISION_DETAIL, VISION_MODEL } from "./behaviour/models.js";
+import { ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
 
 // Node 22 loads .env natively; no dotenv dependency is needed.
 try {
@@ -14,7 +17,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 /**
  * The merge layer.
  *
- * Defaults come from `app.config.ts`, which is committed. An environment
+ * Defaults come from `app.config.ts` and, for what shapes how the AI behaves,
+ * from `src/behaviour/`. Both are committed. An environment
  * variable overrides one of them for a single run or for one deployment. The
  * two API keys are the exception: they come from the environment only, because
  * they are secret.
@@ -59,23 +63,23 @@ export const config = {
   jobConcurrency: Math.max(1, num("JOB_CONCURRENCY", appConfig.pipeline.jobConcurrency)),
   renderConcurrency: Math.max(1, num("RENDER_CONCURRENCY", appConfig.pipeline.renderConcurrency)),
   deviceScaleFactor: Math.max(1, num("DEVICE_SCALE_FACTOR", appConfig.render.deviceScaleFactor)),
-  enableRetry: bool("ENABLE_RETRY", appConfig.render.enableRetry),
+  enableRetry: bool("ENABLE_RETRY", ENABLE_RETRY),
 
   deepseek: {
     // Secret. The environment is the only source.
     apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
     baseUrl: str("DEEPSEEK_BASE_URL", appConfig.content.baseUrl).replace(/\/+$/, ""),
-    model: str("DEEPSEEK_MODEL", appConfig.content.model),
-    temperature: num("DEEPSEEK_TEMPERATURE", appConfig.content.temperature),
+    model: str("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+    temperature: num("DEEPSEEK_TEMPERATURE", DEEPSEEK_TEMPERATURE),
   },
 
   vision: {
     // Secret. The environment is the only source.
     apiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
-    model: str("VISION_MODEL", appConfig.vision.model),
-    sampleRate: Math.min(1, Math.max(0, num("VISION_SAMPLE_RATE", appConfig.vision.sampleRate))),
-    detail: appConfig.vision.detail,
-    maxOutputTokens: appConfig.vision.maxOutputTokens,
+    model: str("VISION_MODEL", VISION_MODEL),
+    sampleRate: Math.min(1, Math.max(0, num("VISION_SAMPLE_RATE", VISION_SAMPLE_RATE))),
+    detail: VISION_DETAIL,
+    maxOutputTokens: VISION_MAX_OUTPUT_TOKENS,
   },
 } as const;
 

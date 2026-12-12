@@ -1,6 +1,7 @@
-import { effectiveRange, planTypes } from "../templates/archetype.js";
-import { isTyped, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
+import { clampToLimit } from "../../llm/text.js";
+import { effectiveRange, planTypes } from "../../templates/archetype.js";
+import { isTyped, slotsForSlide, softLimitFor } from "../../templates/inject.js";
+import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../../types.js";
 
 /**
  * Offline stand-in for the DeepSeek call.
@@ -18,17 +19,6 @@ function sentences(text: string): string[] {
     .map((s) => s.trim())
     .filter((s) => s.length > 0);
   return parts.length > 0 ? parts : [text.trim() || "Untitled"];
-}
-
-function clampToLimit(text: string, limit: number): string {
-  const clean = text.replace(/\s+/g, " ").trim();
-  if (clean.length <= limit) return clean;
-
-  // Cut on a word boundary just under the limit rather than mid-word.
-  const cut = clean.slice(0, limit);
-  const lastSpace = cut.lastIndexOf(" ");
-  const trimmed = (lastSpace > limit * 0.6 ? cut.slice(0, lastSpace) : cut).trim();
-  return trimmed.replace(/[,;:.\-–—]$/, "");
 }
 
 /** Packs consecutive sentences up to the limit so bodies read as paragraphs. */
@@ -111,9 +101,4 @@ export function generateMockContent(
 
   const validated: LLMSlideResponse = { slide_count: slideCount, slides };
   return { validated, raw: { ...validated, _source: "mock" } };
-}
-
-/** Mock counterpart to the retry prompt: hard-trim to the target length. */
-export function mockRewriteSlot(currentText: string, targetCharCount: number): string {
-  return clampToLimit(currentText, Math.max(12, targetCharCount));
 }
