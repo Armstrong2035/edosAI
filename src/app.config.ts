@@ -22,6 +22,24 @@ export interface AppConfig {
     baseUrl: string;
   };
 
+  /** YouTube transcript connector. Both backends return the same segments. */
+  youtube: {
+    /**
+     * "library" fetches captions with the youtube-transcript package.
+     * "apify" fetches them with the karamelo Apify actor, which uses proxy
+     * IPs. Use apify when YouTube blocks this machine or a cloud server.
+     */
+    captionsBackend: "library" | "apify";
+    /**
+     * When YouTube answers 429, the library backend waits this many seconds
+     * and tries again, once for each wait. These are the waits of the poysis
+     * connector.
+     */
+    retryWaitSeconds: number[];
+    /** The apify backend waits this many seconds for the actor run. */
+    apifyTimeoutSeconds: number;
+  };
+
   render: {
     /** 1 renders at the template's own pixel size. 2 renders for retina. */
     deviceScaleFactor: number;
@@ -56,6 +74,11 @@ export interface AppConfig {
 export const appConfig: AppConfig = {
   content: {
     baseUrl: "https://api.deepseek.com",
+  },
+  youtube: {
+    captionsBackend: "library",
+    retryWaitSeconds: [30, 60, 120],
+    apifyTimeoutSeconds: 300,
   },
   render: {
     deviceScaleFactor: 1,

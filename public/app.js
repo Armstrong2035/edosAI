@@ -61,7 +61,7 @@ const state = {
   templates: [],
   archetypes: [],
   transcripts: [],
-  create: { text: "", styleId: null, variants: 2, most: 5, archetype: "", route: null },
+  create: { text: "", styleId: null, variants: 2, most: 5, archetype: "", route: null, ytUrl: "", ytTitle: "" },
   focus: {}, // transcript id → index of the idea in view
   done: {}, // transcript id → true after the last decision
   editing: false,
@@ -259,6 +259,10 @@ function viewCreate() {
       <label class="sr-only" for="cf-text">Input text</label>
       <textarea class="textarea" id="cf-text" placeholder="Paste here" aria-describedby="cf-count cf-route cf-err">${esc(c.text)}</textarea>
       <div class="compose-meta"><span id="cf-count" aria-live="polite"></span><span id="cf-route" class="route" aria-live="polite"></span></div>
+      <div class="ytrow">
+        <input class="input" id="cf-yt" type="text" placeholder="Or paste a YouTube link — Edos fetches the transcript" aria-label="YouTube link" value="${esc(c.ytUrl)}">
+        <button type="button" class="btn" id="cf-yt-go">${ic("play")} Fetch transcript</button>
+      </div>
       <p class="err" id="cf-err" hidden></p>
       <div id="cf-setline"></div>
       <div class="create-act"><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Split into ideas</button><button type="button" class="link" id="cf-ex-t">Use an example transcript</button><button type="button" class="link" id="cf-ex-s">Use an example short text</button></div>
@@ -351,6 +355,34 @@ function bindCreate() {
     err("");
     ta.focus();
   });
+  const yt = $("#cf-yt");
+  const ytGo = $("#cf-yt-go");
+  const ytLabel = ytGo.innerHTML;
+  yt.addEventListener("input", () => {
+    c.ytUrl = yt.value;
+  });
+  ytGo.addEventListener("click", async () => {
+    const url = yt.value.trim();
+    if (!url) {
+      yt.focus();
+      return;
+    }
+    ytGo.disabled = true;
+    ytGo.innerHTML = `${ic("spin", "ic-spin")} Fetching`;
+    try {
+      const out = await api("/api/youtube/transcript", { method: "POST", json: { url } });
+      c.ytTitle = out.title || "";
+      ta.value = c.text = out.text;
+      paint(false);
+      err("");
+      toast("Transcript fetched. Split it into ideas when you are ready.");
+    } catch (e) {
+      err(`The transcript did not load. ${e.message}`);
+    } finally {
+      ytGo.disabled = false;
+      ytGo.innerHTML = ytLabel;
+    }
+  });
   $("#cf-setline").addEventListener("change", (e) => {
     const id = e.target.id;
     if (id === "cf-style") {
@@ -409,9 +441,11 @@ async function startSplit() {
     }
   }, 2500);
   try {
-    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, max_ideas: c.most, template_id: c.styleId, variants: c.variants } });
+    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, max_ideas: c.most, template_id: c.styleId, variants: c.variants, title: c.ytTitle || undefined } });
     clearInterval(timer);
     c.text = "";
+    c.ytTitle = "";
+    c.ytUrl = "";
     const t = await api(`/api/transcripts/${id}`);
     await loadTranscripts();
     toast(`Edos found ${plural(t.ideas.length, "idea")}. Review them one at a time.`);

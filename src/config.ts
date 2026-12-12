@@ -73,6 +73,13 @@ export const config = {
     temperature: num("DEEPSEEK_TEMPERATURE", DEEPSEEK_TEMPERATURE),
   },
 
+  youtube: {
+    /** "library" uses the youtube-transcript package. "apify" uses the karamelo actor. */
+    captionsBackend: str("YT_CAPTIONS_BACKEND", appConfig.youtube.captionsBackend) as "library" | "apify",
+    retryWaitSeconds: appConfig.youtube.retryWaitSeconds,
+    apifyTimeoutSeconds: appConfig.youtube.apifyTimeoutSeconds,
+  },
+
   vision: {
     // Secret. The environment is the only source.
     apiKey: process.env.OPENAI_API_KEY?.trim() ?? "",

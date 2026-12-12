@@ -30,6 +30,7 @@ import {
 import { rerunVariant, startRun } from "../pipeline/runner.js";
 import { DEFAULT_IDEAS, IDEA_REASON_CHARS, MAX_IDEAS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
 import { TOOLS } from "../tools/registry.js";
+import type { YoutubeErrorCode } from "../tools/fetch_youtube_transcript/tool.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
 import {
   type IdeaRecord,
@@ -229,6 +230,35 @@ api.get("/runs", (req, res) => {
 
 /* ------------------------------------------------------------ transcripts */
 
+/** The HTTP status for each error of the YouTube tool. */
+const YOUTUBE_STATUS: Record<YoutubeErrorCode, number> = {
+  bad_link: 400,
+  blocked: 429,
+  captions_off: 422,
+  unavailable: 422,
+  no_captions: 422,
+  failed: 502,
+};
+
+/**
+ * Fetches the captions of a YouTube link. It returns timed transcript text
+ * that the create form shows, so the person can split it like any other text.
+ */
+api.post("/youtube/transcript", async (req, res) => {
+  const url = typeof (req.body as { url?: unknown }).url === "string" ? (req.body as { url: string }).url.trim() : "";
+  if (!url) {
+    res.status(400).json({ error: "send a YouTube link in the url field" });
+    return;
+  }
+  const out = await TOOLS.fetch_youtube_transcript({ link: url });
+  if (!out.ok) {
+    const { code, message } = out.error;
+    res.status(YOUTUBE_STATUS[code]).json({ error: code === "failed" ? `The transcript fetch failed. ${message}` : message });
+    return;
+  }
+  res.json(out.transcript);
+});
+
 /** The idea of a run, with its place in the transcript. Null for a run from one text. */
 function ideaInfo(runId: number) {
   const idea = ideaForRun(runId);
@@ -317,7 +347,7 @@ api.get("/transcripts", (_req, res) => {
  * drafts. Nothing is generated until the person approves an idea.
  */
 api.post("/transcripts", async (req, res) => {
-  const body = req.body as { input_text?: unknown; max_ideas?: unknown; template_id?: unknown; variants?: unknown };
+  const body = req.body as { input_text?: unknown; max_ideas?: unknown; template_id?: unknown; variants?: unknown; title?: unknown };
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
   if (text.length < MIN_SOURCE_CHARS) {
     res.status(400).json({ error: `the transcript must have at least ${MIN_SOURCE_CHARS} characters` });
@@ -353,9 +383,12 @@ api.post("/transcripts", async (req, res) => {
   }
   try {
     const first = parsed.segments[0]!.text;
+    // A YouTube fetch names the video. Other texts keep the first words.
+    const givenTitle =
+      typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
     const id = createTranscript({
       text,
-      title: first.length > 60 ? `${first.slice(0, 57).trim()}…` : first,
+      title: givenTitle || (first.length > 60 ? `${first.slice(0, 57).trim()}…` : first),
       timed: parsed.timed,
       segments: parsed.segments,
       templateId: settings.templateId ?? null,

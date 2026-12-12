@@ -191,6 +191,9 @@ main { outline: none; }
 .compose { display: grid; gap: var(--s3); }
 .compose .textarea { min-height: 280px; font-size: 17px; padding: var(--s4); border-radius: var(--r-panel); }
 .compose-meta { display: flex; justify-content: space-between; gap: var(--s3); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--muted); }
+.ytrow { display: flex; gap: var(--s3); align-items: center; }
+.ytrow .input { flex: 1 1 auto; min-width: 0; }
+.ytrow .btn { white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; }
 .route { color: var(--text); font-weight: 500; }
 .setline { display: flex; align-items: baseline; gap: var(--s2); flex-wrap: wrap; font-size: var(--fs-md); padding: var(--s3) 0; }
 .setline strong { font-weight: 600; }
