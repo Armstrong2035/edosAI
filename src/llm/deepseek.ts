@@ -1,10 +1,13 @@
 import { config } from "../config.js";
 import { LONG_MODEL_CALL_SECONDS, MODEL_ATTEMPTS, MODEL_CALL_SECONDS } from "../behaviour/limits.js";
+import { messageOf } from "../tools/contract.js";
+import { promptFingerprint, reportModelCall, type ModelToolName, type TokenUsage } from "./gateway.js";
 import { SchemaViolation, parseJsonLoose } from "./json.js";
 
 /**
- * The DeepSeek client. The tools call DeepSeek through this file only, so the
- * address, the key, the model and the time limits have one place.
+ * The DeepSeek gateway client. Tools call DeepSeek through this file only, so
+ * the address, the key, the timeouts, the retries and the call reports have
+ * one place.
  */
 
 export interface ChatMessage {
@@ -12,18 +15,65 @@ export interface ChatMessage {
   content: string;
 }
 
-interface DeepSeekChoice {
-  message?: { content?: string };
+export interface ChatOptions {
+  tool: ModelToolName;
+  temperature: number;
+  maxTokens?: number;
+}
+
+interface DeepSeekUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  prompt_cache_hit_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number };
 }
 
 interface DeepSeekResponse {
-  choices?: DeepSeekChoice[];
+  model?: string;
+  system_fingerprint?: string;
+  choices?: Array<{ message?: { content?: string } }>;
+  usage?: DeepSeekUsage;
   error?: { message?: string };
 }
 
-/** One chat call. `maxTokens` raises the output limit for a long reply. */
-export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens?: number): Promise<string> {
-  const seconds = maxTokens ? LONG_MODEL_CALL_SECONDS : MODEL_CALL_SECONDS;
+interface RawReply {
+  content: string;
+  responseModel: string | null;
+  systemFingerprint: string | null;
+  usage: TokenUsage;
+  durationMs: number;
+}
+
+const NO_USAGE: TokenUsage = { inputTokens: null, cachedTokens: null, outputTokens: null };
+
+function readUsage(usage?: DeepSeekUsage): TokenUsage {
+  if (!usage || typeof usage.prompt_tokens !== "number" || typeof usage.completion_tokens !== "number") {
+    return NO_USAGE;
+  }
+  const hit = usage.prompt_cache_hit_tokens ?? usage.prompt_tokens_details?.cached_tokens ?? 0;
+  return {
+    inputTokens: usage.prompt_tokens,
+    cachedTokens: typeof hit === "number" ? hit : 0,
+    outputTokens: usage.completion_tokens,
+  };
+}
+
+class EmptyReplyError extends Error {
+  constructor(
+    message: string,
+    readonly meta: Omit<RawReply, "content">,
+  ) {
+    super(message);
+  }
+}
+
+async function sendChat(
+  messages: ChatMessage[],
+  jsonMode: boolean,
+  options: ChatOptions,
+): Promise<RawReply> {
+  const seconds = options.maxTokens ? LONG_MODEL_CALL_SECONDS : MODEL_CALL_SECONDS;
+  const started = performance.now();
   const res = await fetch(`${config.deepseek.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -33,9 +83,9 @@ export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens
     body: JSON.stringify({
       model: config.deepseek.model,
       messages,
-      temperature: config.deepseek.temperature,
+      temperature: options.temperature,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
-      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
     }),
     signal: AbortSignal.timeout(seconds * 1000),
   });
@@ -46,29 +96,149 @@ export async function chat(messages: ChatMessage[], jsonMode: boolean, maxTokens
   }
 
   const body = (await res.json()) as DeepSeekResponse;
+  const durationMs = Math.max(0, Math.round(performance.now() - started));
+  const responseModel = typeof body.model === "string" && body.model ? body.model : null;
+  const systemFingerprint =
+    typeof body.system_fingerprint === "string" && body.system_fingerprint ? body.system_fingerprint : null;
+  const usage = readUsage(body.usage);
   const content = body.choices?.[0]?.message?.content;
+
   if (typeof content !== "string" || content.trim() === "") {
-    throw new Error(`DeepSeek returned no content: ${JSON.stringify(body).slice(0, 400)}`);
+    throw new EmptyReplyError(`DeepSeek returned no content: ${JSON.stringify(body).slice(0, 400)}`, {
+      responseModel,
+      systemFingerprint,
+      usage,
+      durationMs,
+    });
   }
-  return content;
+
+  return { content, responseModel, systemFingerprint, usage, durationMs };
+}
+
+function recordFailure(
+  options: ChatOptions,
+  fingerprint: string,
+  attempt: number,
+  started: number,
+  err: unknown,
+): void {
+  if (err instanceof EmptyReplyError) {
+    reportModelCall({
+      tool: options.tool,
+      provider: "deepseek",
+      requestedModel: config.deepseek.model,
+      responseModel: err.meta.responseModel,
+      systemFingerprint: err.meta.systemFingerprint,
+      temperature: options.temperature,
+      promptFingerprint: fingerprint,
+      attempt,
+      durationMs: err.meta.durationMs,
+      ...err.meta.usage,
+      status: "empty",
+      error: err.message,
+    });
+    return;
+  }
+  reportModelCall({
+    tool: options.tool,
+    provider: "deepseek",
+    requestedModel: config.deepseek.model,
+    responseModel: null,
+    systemFingerprint: null,
+    temperature: options.temperature,
+    promptFingerprint: fingerprint,
+    attempt,
+    durationMs: Math.max(0, Math.round(performance.now() - started)),
+    ...NO_USAGE,
+    status: "failed",
+    error: messageOf(err),
+  });
+}
+
+/** One plain-text chat call. */
+export async function chat(messages: ChatMessage[], options: ChatOptions): Promise<string> {
+  const fingerprint = promptFingerprint(messages);
+  const started = performance.now();
+  let reply: RawReply;
+  try {
+    reply = await sendChat(messages, false, options);
+  } catch (err) {
+    recordFailure(options, fingerprint, 1, started, err);
+    throw err;
+  }
+  reportModelCall({
+    tool: options.tool,
+    provider: "deepseek",
+    requestedModel: config.deepseek.model,
+    responseModel: reply.responseModel,
+    systemFingerprint: reply.systemFingerprint,
+    temperature: options.temperature,
+    promptFingerprint: fingerprint,
+    attempt: 1,
+    durationMs: reply.durationMs,
+    ...reply.usage,
+    status: "ok",
+    error: null,
+  });
+  return reply.content;
 }
 
 /**
  * One JSON call, read by `parse`. Spec section 9: when `parse` throws a
  * SchemaViolation, the full call is made again, up to MODEL_ATTEMPTS calls.
- * Any other error, or the last violation, goes to the caller.
+ * Each attempt is reported separately so retry tokens and costs are kept.
  */
 export async function chatJson<T>(
   messages: ChatMessage[],
   parse: (raw: unknown) => T,
-  options: { tag: string; maxTokens?: number },
+  options: ChatOptions,
 ): Promise<T> {
+  const fingerprint = promptFingerprint(messages);
   for (let attempt = 1; ; attempt++) {
+    const started = performance.now();
+    let reply: RawReply;
     try {
-      return parse(parseJsonLoose(await chat(messages, true, options.maxTokens)));
+      reply = await sendChat(messages, true, options);
     } catch (err) {
-      if (!(err instanceof SchemaViolation) || attempt >= MODEL_ATTEMPTS) throw err;
-      console.warn(`[${options.tag}] unusable reply on attempt ${attempt}, calling again: ${err.message}`);
+      recordFailure(options, fingerprint, attempt, started, err);
+      throw err;
+    }
+
+    try {
+      const parsed = parse(parseJsonLoose(reply.content));
+      reportModelCall({
+        tool: options.tool,
+        provider: "deepseek",
+        requestedModel: config.deepseek.model,
+        responseModel: reply.responseModel,
+        systemFingerprint: reply.systemFingerprint,
+        temperature: options.temperature,
+        promptFingerprint: fingerprint,
+        attempt,
+        durationMs: reply.durationMs,
+        ...reply.usage,
+        status: "ok",
+        error: null,
+      });
+      return parsed;
+    } catch (err) {
+      const retryable = err instanceof SchemaViolation;
+      reportModelCall({
+        tool: options.tool,
+        provider: "deepseek",
+        requestedModel: config.deepseek.model,
+        responseModel: reply.responseModel,
+        systemFingerprint: reply.systemFingerprint,
+        temperature: options.temperature,
+        promptFingerprint: fingerprint,
+        attempt,
+        durationMs: reply.durationMs,
+        ...reply.usage,
+        status: retryable ? "bad_reply" : "failed",
+        error: messageOf(err),
+      });
+      if (!retryable || attempt >= MODEL_ATTEMPTS) throw err;
+      console.warn(`[${options.tool}] unusable reply on attempt ${attempt}, calling again: ${err.message}`);
     }
   }
 }

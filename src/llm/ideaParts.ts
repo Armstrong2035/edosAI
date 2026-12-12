@@ -68,13 +68,17 @@ export function readIdea(o: Record<string, unknown>, segments: Segment[], archet
 }
 
 /** Sends one prompt to the idea finder. It calls again once when the reply is not usable. */
-export function askIdeaFinder<T>(prompt: string, parse: (raw: unknown) => T, tag: string): Promise<T> {
+export function askIdeaFinder<T>(
+  prompt: string,
+  parse: (raw: unknown) => T,
+  options: { tool: "find_ideas" | "refine_idea"; temperature: number },
+): Promise<T> {
   return chatJson(
     [
       { role: "system", content: IDEAS_SYSTEM_PROMPT },
       { role: "user", content: prompt },
     ],
     parse,
-    { tag, maxTokens: IDEAS_MAX_OUTPUT_TOKENS },
+    { tool: options.tool, temperature: options.temperature, maxTokens: IDEAS_MAX_OUTPUT_TOKENS },
   );
 }

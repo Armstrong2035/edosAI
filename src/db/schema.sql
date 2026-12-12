@@ -108,3 +108,27 @@ CREATE TABLE IF NOT EXISTS archetypes (
 CREATE INDEX IF NOT EXISTS idx_variants_run ON carousel_variants(run_id);
 CREATE INDEX IF NOT EXISTS idx_slides_variant ON slides(variant_id);
 CREATE INDEX IF NOT EXISTS idx_vision_slide ON vision_checks(slide_id);
+
+-- Every live model call through src/llm/gateway.ts, for cost, latency and drift tracking.
+CREATE TABLE IF NOT EXISTS model_calls (
+  id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+  tool               TEXT NOT NULL,
+  provider           TEXT NOT NULL,          -- deepseek or openai
+  requested_model    TEXT NOT NULL,
+  response_model     TEXT,                   -- resolved model name in the reply
+  system_fingerprint TEXT,                   -- provider build fingerprint, when sent
+  temperature        REAL,                   -- NULL when the model takes no temperature
+  prompt_fingerprint TEXT NOT NULL,          -- 16-char SHA-256 of the request payload
+  attempt            INTEGER NOT NULL DEFAULT 1,
+  duration_ms        INTEGER NOT NULL,
+  input_tokens       INTEGER,
+  cached_tokens      INTEGER,
+  output_tokens      INTEGER,
+  cost_usd           REAL,                   -- NULL when no price entry matches
+  status             TEXT NOT NULL,          -- ok, bad_reply, refused, too_long, empty, failed
+  error              TEXT,
+  created_at         TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_model_calls_tool ON model_calls(tool);
+CREATE INDEX IF NOT EXISTS idx_model_calls_created ON model_calls(created_at);

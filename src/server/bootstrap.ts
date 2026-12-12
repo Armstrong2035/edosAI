@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { listTemplates, setTemplateThumbnail } from "../db/repo.js";
+import { installModelCallRecorder, listTemplates, setTemplateThumbnail } from "../db/repo.js";
 import { syncTemplates } from "../templates/registry.js";
 import { previewsStale, renderPreviews } from "../render/previews.js";
 import { ensureStorage, thumbnailPath, toStorageRelative } from "../storage/paths.js";
@@ -27,6 +27,7 @@ export async function refreshThumbnail(template: TemplateRecord): Promise<void> 
  */
 export async function bootstrap({ force = false } = {}): Promise<void> {
   ensureStorage();
+  installModelCallRecorder();
   syncTemplates();
 
   for (const template of listTemplates()) {

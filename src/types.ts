@@ -270,3 +270,24 @@ export interface VisionVerdict {
   issues: string[];
   note: string;
 }
+
+/** One row of the `model_calls` table, recorded by the model gateway. */
+export interface ModelCallRecord {
+  id: number;
+  tool: string;
+  provider: "deepseek" | "openai";
+  requested_model: string;
+  response_model: string | null;
+  system_fingerprint: string | null;
+  temperature: number | null;
+  prompt_fingerprint: string;
+  attempt: number;
+  duration_ms: number;
+  input_tokens: number | null;
+  cached_tokens: number | null;
+  output_tokens: number | null;
+  cost_usd: number | null;
+  status: string;
+  error: string | null;
+  created_at: string;
+}

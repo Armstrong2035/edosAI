@@ -1,4 +1,4 @@
-import { usingMockLLM } from "../../config.js";
+import { config, usingMockLLM } from "../../config.js";
 import { REWRITE_SLOT_PROMPT, SLIDES_SYSTEM_PROMPT } from "../../behaviour/prompts/slides.js";
 import { chat } from "../../llm/deepseek.js";
 import { fillPrompt } from "../../llm/fill.js";
@@ -58,7 +58,7 @@ export async function run(input: Input): Promise<Output> {
           }),
         },
       ],
-      false,
+      { tool: "rewrite_slot", temperature: config.temperatures.rewrite_slot },
     );
     return { ok: true, text: reply.trim().replace(/^["']|["']$/g, "") };
   } catch (err) {

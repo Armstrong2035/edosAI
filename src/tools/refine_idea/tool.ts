@@ -1,4 +1,4 @@
-import { usingMockLLM } from "../../config.js";
+import { config, usingMockLLM } from "../../config.js";
 import { IDEAS_EMPTY_LIST, REFINE_IDEA_PROMPT } from "../../behaviour/prompts/ideas.js";
 import { fillPrompt } from "../../llm/fill.js";
 import { askIdeaFinder, archetypeList, ideaFields, readIdea, segmentBlock } from "../../llm/ideaParts.js";
@@ -72,7 +72,7 @@ export async function run(input: Input): Promise<Output> {
     const idea = await askIdeaFinder(
       buildRefinePrompt(input),
       (raw) => parseRefined(raw, keys, input.segments),
-      "refine_idea",
+      { tool: "refine_idea", temperature: config.temperatures.refine_idea },
     );
     return { ok: true, idea };
   } catch (err) {

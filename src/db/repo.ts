@@ -1,7 +1,9 @@
 import { db } from "./index.js";
+import { setModelCallRecorder, type ModelCallReport } from "../llm/gateway.js";
 import type {
   CarouselVariant,
   GenerationRun,
+  ModelCallRecord,
   RunStatus,
   SlideContent,
   SlideRecord,
@@ -337,4 +339,36 @@ export function listVisionChecksForVariant(
   }>;
 
   return rows.map((r) => ({ ...r, issues: JSON.parse(r.issues) as string[] }));
+}
+
+/* --------------------------------------------------------------- model calls */
+
+export function recordModelCall(call: ModelCallReport): number {
+  const info = db()
+    .prepare(
+      `INSERT INTO model_calls (
+         tool, provider, requested_model, response_model, system_fingerprint,
+         temperature, prompt_fingerprint, attempt, duration_ms,
+         input_tokens, cached_tokens, output_tokens, cost_usd, status, error
+       ) VALUES (
+         @tool, @provider, @requestedModel, @responseModel, @systemFingerprint,
+         @temperature, @promptFingerprint, @attempt, @durationMs,
+         @inputTokens, @cachedTokens, @outputTokens, @costUsd, @status, @error
+       )`,
+    )
+    .run(call);
+  return Number(info.lastInsertRowid);
+}
+
+export function listModelCalls(limit = 100): ModelCallRecord[] {
+  return db()
+    .prepare(`SELECT * FROM model_calls ORDER BY id DESC LIMIT ?`)
+    .all(limit) as ModelCallRecord[];
+}
+
+/** Connects the model gateway in src/llm/ to the `model_calls` table. */
+export function installModelCallRecorder(): void {
+  setModelCallRecorder((call) => {
+    recordModelCall(call);
+  });
 }

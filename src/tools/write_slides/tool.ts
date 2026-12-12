@@ -1,4 +1,4 @@
-import { usingMockLLM } from "../../config.js";
+import { config, usingMockLLM } from "../../config.js";
 import { SLIDES_SYSTEM_PROMPT } from "../../behaviour/prompts/slides.js";
 import { chatJson } from "../../llm/deepseek.js";
 import { SchemaViolation } from "../../llm/json.js";
@@ -54,7 +54,7 @@ export async function run(input: Input): Promise<Output> {
     const reply = await chatJson(
       messages,
       (raw) => ({ content: validateResponse(raw, input.schema, input.archetype), raw }),
-      { tag: "write_slides" },
+      { tool: "write_slides", temperature: config.temperatures.write_slides },
     );
     return { ok: true, ...reply };
   } catch (err) {

@@ -1,12 +1,14 @@
 import express from "express";
 import { config, usingMockLLM, visionEnabled } from "../config.js";
 import { closeDb } from "../db/index.js";
+import { installModelCallRecorder } from "../db/repo.js";
 import { shutdownBrowser } from "../render/browser.js";
 import { api } from "./routes.js";
 import { templateApi } from "./templateRoutes.js";
 import { bootstrap } from "./bootstrap.js";
 
 const app = express();
+installModelCallRecorder();
 
 // Design exports arrive as base64 JSON, so the limit has to clear a large PNG.
 app.use(express.json({ limit: "30mb" }));

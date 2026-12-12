@@ -2,7 +2,16 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appConfig } from "./app.config.js";
 import { VISION_MAX_OUTPUT_TOKENS } from "./behaviour/limits.js";
-import { DEEPSEEK_MODEL, DEEPSEEK_TEMPERATURE, VISION_DETAIL, VISION_MODEL } from "./behaviour/models.js";
+import {
+  CHECK_SLIDE_TEMPERATURE,
+  DEEPSEEK_MODEL,
+  FIND_IDEAS_TEMPERATURE,
+  REFINE_IDEA_TEMPERATURE,
+  REWRITE_SLOT_TEMPERATURE,
+  VISION_DETAIL,
+  VISION_MODEL,
+  WRITE_SLIDES_TEMPERATURE,
+} from "./behaviour/models.js";
 import { ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
 
 // Node 22 loads .env natively; no dotenv dependency is needed.
@@ -32,6 +41,17 @@ function num(name: string, fallback: number): number {
   const parsed = Number(raw);
   if (!Number.isFinite(parsed)) {
     console.warn(`[config] ${name}="${raw}" is not a number. Using ${fallback}.`);
+    return fallback;
+  }
+  return parsed;
+}
+
+function optionalNum(name: string, fallback: number | null): number | null {
+  const raw = process.env[name];
+  if (raw === undefined || raw.trim() === "") return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed)) {
+    console.warn(`[config] ${name}="${raw}" is not a number. Using ${String(fallback)}.`);
     return fallback;
   }
   return parsed;
@@ -70,7 +90,14 @@ export const config = {
     apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
     baseUrl: str("DEEPSEEK_BASE_URL", appConfig.content.baseUrl).replace(/\/+$/, ""),
     model: str("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
-    temperature: num("DEEPSEEK_TEMPERATURE", DEEPSEEK_TEMPERATURE),
+  },
+
+  temperatures: {
+    find_ideas: num("FIND_IDEAS_TEMPERATURE", FIND_IDEAS_TEMPERATURE),
+    refine_idea: num("REFINE_IDEA_TEMPERATURE", REFINE_IDEA_TEMPERATURE),
+    write_slides: num("WRITE_SLIDES_TEMPERATURE", WRITE_SLIDES_TEMPERATURE),
+    rewrite_slot: num("REWRITE_SLOT_TEMPERATURE", REWRITE_SLOT_TEMPERATURE),
+    check_slide: optionalNum("CHECK_SLIDE_TEMPERATURE", CHECK_SLIDE_TEMPERATURE),
   },
 
   youtube: {

@@ -641,8 +641,8 @@ src/
   config.ts                merges the defaults with the environment
   tools/                   one folder per model step or connector, each with
                            Input, Output and run(); registry.ts lists them
-  llm/                     DeepSeek client, JSON reading, prompt builders and
-                           schema validation that more than one tool uses
+  llm/                     model gateway (DeepSeek and OpenAI), JSON reading, prompt
+                           builders and schema validation that more than one tool uses
   templates/               registry (disk → DB) and slot injection
   render/                  browser pool, auto-fit source, slide renderer, font guard,
                            previews (one image per slide type for the Styles library)

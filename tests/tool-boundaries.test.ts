@@ -34,6 +34,9 @@ const ALLOWED_DIRS = [path.join(SRC, "behaviour"), LLM_DIR];
 // The raw database client. A module that holds it can write.
 const FORBIDDEN_PACKAGES = ["better-sqlite3"];
 
+// Model SDKs belong in src/llm/ so every live call passes through the gateway.
+const MODEL_SDKS = ["openai"];
+
 function toolFolders(): string[] {
   return fs
     .readdirSync(TOOLS_DIR, { withFileTypes: true })
@@ -44,7 +47,10 @@ function toolFolders(): string[] {
 
 /** True when a module in `ownDir` may not import `target` (an absolute .ts path or a package name). */
 function breaksARule(target: string, ownDir: string): boolean {
-  if (!path.isAbsolute(target)) return FORBIDDEN_PACKAGES.includes(target);
+  if (!path.isAbsolute(target)) {
+    if (FORBIDDEN_PACKAGES.includes(target)) return true;
+    return ownDir !== LLM_DIR && MODEL_SDKS.includes(target);
+  }
   if (target.startsWith(ownDir + path.sep)) return false;
   if (ALLOWED_FILES.includes(target)) return false;
   return !ALLOWED_DIRS.some((dir) => target.startsWith(dir + path.sep));
@@ -106,6 +112,8 @@ test("the check catches a broken rule", () => {
   assert.ok(breaksARule(at("pipeline/runner.ts"), own), "the pipeline");
   assert.ok(breaksARule(at("server/routes.ts"), own), "the server");
   assert.ok(breaksARule("better-sqlite3", own), "the database package");
+  assert.ok(breaksARule("openai", own), "a model SDK outside src/llm/");
+  assert.ok(!breaksARule("openai", LLM_DIR), "a model SDK inside src/llm/");
   assert.ok(!breaksARule(at("tools/find_ideas/mock.ts"), own), "its own folder");
   assert.ok(!breaksARule(at("llm/ideaParts.ts"), own), "the model layer");
   assert.ok(!breaksARule(at("behaviour/limits.ts"), own), "the manifest");
