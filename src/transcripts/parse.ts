@@ -30,7 +30,9 @@ export interface ParsedTranscript {
 /** A segment grows to about this length before a new one starts. */
 const TARGET_CHARS = 450;
 
-const TS = String.raw`(\d{1,2}:)?(\d{1,2}):(\d{2})(?:[.,](\d{1,3}))?`;
+// The minutes have up to three digits, because some copies of a long video
+// write "107:51" and not "1:47:51".
+const TS = String.raw`(\d{1,2}:)?(\d{1,3}):(\d{2})(?:[.,](\d{1,3}))?`;
 
 function seconds(m: RegExpMatchArray, at: number): number {
   const h = m[at] ? Number(m[at]!.slice(0, -1)) : 0;

@@ -11,6 +11,7 @@
     "generate": "tsx src/cli.ts",
     "verify": "tsx scripts/verify-validation.ts",
     "prompts": "tsx scripts/record-prompts.ts",
+    "eval:review": "tsx scripts/eval-review.ts",
     "preview": "tsx scripts/preview-template.ts",
     "check": "tsx scripts/check-template.ts",
     "import-html": "tsx scripts/import-html.ts",

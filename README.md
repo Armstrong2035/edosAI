@@ -53,6 +53,7 @@ npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
 npm test                            # check the rules of src/behaviour/ and of the tools
+npm run eval:review                 # check the reference arcs in evals/ and write their review pages
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails and style previews
@@ -665,8 +666,10 @@ scripts/
   check-template.ts        npm run check
   import-html.ts           npm run import-html
   match-template.ts        npm run match
+  eval-review.ts           npm run eval:review
   fixtures/typed-test-v1/  the typed test template that verify uses
-tests/                     npm test: the guards of src/behaviour/ and of the tools
+tests/                     npm test: the guards of src/behaviour/ and of the tools, and the parser
+evals/                     the reference arcs for scores; evals/README.md has the rubric
 ```
 
 ## API
