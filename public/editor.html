@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Template Editor</title>
+<title>Box editor</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='13' font-size='13'>🎠</text></svg>">
 <link rel="stylesheet" href="/styles.css">
 <link rel="stylesheet" href="/editor.css">
@@ -11,11 +11,11 @@
 <body>
   <header class="topbar">
     <div class="topbar__title">
-      <h1>Template Editor</h1>
-      <p>Upload a design export, drag the text boxes onto it, save.</p>
+      <h1>Box editor</h1>
+      <p>Drag the text boxes onto the background, then save.</p>
     </div>
     <div class="topbar__status">
-      <a class="btn btn--small" href="/">&larr; Back to runs</a>
+      <a class="btn btn--small" href="/#/design/brands">&larr; Brands</a>
     </div>
   </header>
 
@@ -25,31 +25,9 @@
       <h2 id="tpl-heading">Templates</h2>
       <ul class="tpl-list" id="tpl-list"></ul>
 
-      <h2 class="panel__subhead">New from image</h2>
-      <form id="upload-form">
-        <label class="field">
-          <span class="field__label">Design export</span>
-          <input type="file" id="upload-file" accept="image/png,image/jpeg,image/webp" required>
-          <span class="field__hint">Remove the text layers first. PNG, JPG or WEBP.</span>
-        </label>
-
-        <label class="field">
-          <span class="field__label">Slug</span>
-          <!-- The dash goes first: browsers parse `pattern` with the `v` flag,
-               where an unescaped dash inside a class is a syntax error. -->
-          <input type="text" id="upload-slug" placeholder="my-brand-v1"
-                 pattern="[a-z0-9][-a-z0-9]*" required>
-          <span class="field__hint">Lower-case letters, digits and dashes.</span>
-        </label>
-
-        <label class="field">
-          <span class="field__label">Display name</span>
-          <input type="text" id="upload-name" placeholder="My Brand">
-        </label>
-
-        <button type="submit" class="btn btn--primary" id="upload-btn">Create template</button>
-        <p class="form-error" id="upload-error" role="alert"></p>
-      </form>
+      <h2 class="panel__subhead">New style</h2>
+      <p class="field__hint">A new style starts on the New style screen of a brand. Upload a clean background there, and the style opens here.</p>
+      <a class="btn btn--small" href="/#/design/new-style/background">Add a style</a>
     </section>
 
     <!-- ------------------------------------------------- centre: canvas -->
@@ -68,7 +46,7 @@
       </div>
 
       <div class="canvas-wrap" id="canvas-wrap">
-        <p class="empty" id="stage-empty">Pick a template on the left, or upload a design.</p>
+        <p class="empty" id="stage-empty">Pick a template on the left.</p>
         <div class="canvas" id="canvas" hidden>
           <img id="canvas-bg" alt="">
           <!-- box divs are injected here -->

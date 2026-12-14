@@ -25,11 +25,12 @@ if (!outFile) {
 
 const requests: unknown[] = [];
 let reply = "{}";
+let openaiReply = "";
 
 globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
   const url = typeof input === "string" ? input : String((input as { url?: string }).url ?? input);
   requests.push({ url, body: typeof init?.body === "string" ? JSON.parse(init.body) : null });
-  const content = url.includes("openai") ? '{"verdict":"pass","issues":[],"note":""}' : reply;
+  const content = url.includes("openai") ? openaiReply || '{"verdict":"pass","issues":[],"note":""}' : reply;
   const body = url.includes("openai")
     ? { id: "stub", object: "chat.completion", created: 0, model: "stub", choices: [{ index: 0, message: { role: "assistant", content, refusal: null }, finish_reason: "stop" }] }
     : { choices: [{ message: { content } }] };
@@ -83,6 +84,15 @@ for (const [name, t, archetype] of [["typed", typed, withSteps], ["roles", role,
 await record("find_ideas", JSON.stringify({ ideas: [{ title: "T", summary: "S", ranges: [[0, 1]], archetype: starters[0]!.key, archetype_reason: "Fits." }] }), () =>
   TOOLS.find_ideas({ segments, maxIdeas: 4, archetypes: starters }),
 );
+const lastSegment = segments.length - 1;
+await record(
+  "find_arcs",
+  JSON.stringify({
+    sections: [{ first: 0, last: lastSegment, teaching: true, label: "L" }],
+    arcs: [{ title: "T", central_idea: "C", primary: [[0, 1]], context: [] }],
+  }),
+  () => TOOLS.find_arcs({ segments }),
+);
 await record("refine_idea", JSON.stringify({ title: "T2", summary: "S2", ranges: [[0, 1]], archetype: null, archetype_reason: "" }), () =>
   TOOLS.refine_idea({
     segments,
@@ -93,6 +103,64 @@ await record("refine_idea", JSON.stringify({ title: "T2", summary: "S2", ranges:
   }),
 );
 await record("check_slide", "", () => TOOLS.check_slide({ imagePath: slideImage, slideIndex: 1 }));
+openaiReply = JSON.stringify({
+  hook_text: "Faith waits well",
+  hook_mechanism: "Contrarian claim",
+  narrative_arc: "Claim to proof to action",
+  visual_style: "Dark serif layout",
+  cta_mechanism: "Save prompt",
+  why_it_performed: "Clear tension",
+  slides: [{ slide_index: 1, role: "hook", extracted_text: "Faith waits well", word_count: 3 }],
+});
+await record("analyze_carousel", "", () =>
+  TOOLS.analyze_carousel({
+    platform: "instagram",
+    kind: "carousel",
+    authorHandle: "thegodprotocol",
+    outlierReason: "4.0× creator median",
+    metricsSummary: "5,000 likes · 200 comments",
+    caption: "Faith grows while you wait.",
+    totalSlides: 5,
+    imagePaths: [slideImage],
+  }),
+);
+openaiReply = "";
+await record(
+  "write_carousel_study",
+  JSON.stringify({
+    headline: "Distinctions win",
+    executive_summary: "Short hooks won.",
+    hook_patterns: [{ name: "Contrast", formula: "X is not Y", why_it_works: "Clear", examples: ["@a"] }],
+    pacing_and_structure: { ideal_slide_range: [5, 7], density_rule: "Short", progression_patterns: ["A->B"], cta_patterns: ["Save"] },
+    visual_principles: ["High contrast"],
+    topic_and_angle_signals: ["Key terms"],
+    proposed_archetypes: [{ name: "Contrast Arc", description: "D", instruction: "Open with contrast.", min_slides: 5, max_slides: 7 }],
+  }),
+  () =>
+    TOOLS.write_carousel_study({
+      studyTitle: "Faith study",
+      posts: [
+        {
+          platform: "instagram",
+          kind: "carousel",
+          externalId: "1",
+          url: "https://www.instagram.com/p/abc/",
+          authorHandle: "thegodprotocol",
+          authorFollowers: 10000,
+          title: "Faith waits",
+          caption: "Faith grows while you wait.",
+          publishedAt: null,
+          slideUrls: ["https://example.com/1.png", "https://example.com/2.png"],
+          metrics: { views: null, likes: 5000, comments: 200, shares: null, saves: null },
+          engagementValue: 5600,
+          outlierMultiplier: 4,
+          outlierScore: 16,
+          outlierReason: "4.0× creator median",
+        },
+      ],
+      deconstructed: [],
+    }),
+);
 
 const json = JSON.stringify(recorded, null, 2);
 fs.writeFileSync(outFile, json);

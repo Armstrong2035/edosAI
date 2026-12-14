@@ -9,10 +9,9 @@ export const LONG_MODEL_CALL_SECONDS = 300;
 // step makes at most this many calls.
 export const MODEL_ATTEMPTS = 2;
 
-// The idea finder. It finds at most MAX_IDEAS ideas, and DEFAULT_IDEAS when the
-// person does not choose a number.
+// The idea finder finds at most MAX_IDEAS ideas. The app uses the arc finder
+// now, so only npm run eval calls the idea finder, as the baseline.
 export const MAX_IDEAS = 10;
-export const DEFAULT_IDEAS = 5;
 
 // The shortest and the longest transcript that the idea finder accepts, in characters.
 export const MIN_SOURCE_CHARS = 200;
@@ -30,9 +29,48 @@ export const IDEA_REASON_CHARS = 160;
 // An idea with no title gets the first words of its text, up to this many characters.
 export const IDEA_FALLBACK_TITLE_CHARS = 60;
 
+// The arc finder. The prompt gives no number of arcs, because the model takes a
+// number as a target. MAX_ARCS only stops a reply that runs away.
+export const MAX_ARCS = 40;
+
+// The output cap of the arc finder. The reply holds a map of the whole
+// transcript and every arc, so it is longer than a list of ideas.
+export const ARCS_MAX_OUTPUT_TOKENS = 8000;
+
+// The longest title, central idea and section label of the arc finder, in characters.
+// The arc prompt tells the model these numbers, and the code cuts a longer reply.
+export const ARC_TITLE_CHARS = 80;
+export const ARC_IDEA_CHARS = 200;
+export const SECTION_LABEL_CHARS = 60;
+
+// The usual size of one arc, which the arc prompt tells the model. One arc
+// carries one carousel. The reference arcs in evals/ are 250 to 1,300 words
+// long, and the median is about 600 words (about 4 minutes of speech).
+export const ARC_MIN_MINUTES = 2;
+export const ARC_MAX_MINUTES = 6;
+export const ARC_MIN_WORDS = 300;
+export const ARC_MAX_WORDS = 900;
+
+// A reply whose median arc is longer than this did not follow the size rule:
+// the model cut the talk into big parts, not into arcs. The arc finder asks
+// again, and it keeps the reply of the last attempt. In the first evals, the
+// coarse replies had median arcs of 1,190 to 1,890 words, and the good
+// replies 340 to 830.
+export const MAX_MEDIAN_ARC_WORDS = 1100;
+
 // An archetype with no description shows the model the start of its instruction,
 // up to this many characters.
 export const ARCHETYPE_EXCERPT_CHARS = 160;
 
 // The output cap of the layout checker. The schema keeps the reply short.
 export const VISION_MAX_OUTPUT_TOKENS = 600;
+
+// The carousel intelligence module: bounds on scraped posts, visual slide
+// inspection, and study synthesis replies.
+export const INTEL_SLIDES_PER_POST = 6;
+export const INTEL_TOP_OUTLIERS_DEFAULT = 6;
+export const INTEL_TOP_OUTLIERS_MAX = 15;
+export const INTEL_POSTS_PER_TARGET_DEFAULT = 15;
+export const INTEL_POSTS_PER_TARGET_MAX = 50;
+export const ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS = 1600;
+export const STUDY_MAX_OUTPUT_TOKENS = 5000;

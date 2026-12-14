@@ -187,10 +187,13 @@ export async function chat(messages: ChatMessage[], options: ChatOptions): Promi
  * One JSON call, read by `parse`. Spec section 9: when `parse` throws a
  * SchemaViolation, the full call is made again, up to MODEL_ATTEMPTS calls.
  * Each attempt is reported separately so retry tokens and costs are kept.
+ *
+ * `lastAttempt` tells `parse` that no call comes after this one. So a step
+ * can ask again for a reply that is usable but weak, and keep it at the end.
  */
 export async function chatJson<T>(
   messages: ChatMessage[],
-  parse: (raw: unknown) => T,
+  parse: (raw: unknown, lastAttempt: boolean) => T,
   options: ChatOptions,
 ): Promise<T> {
   const fingerprint = promptFingerprint(messages);
@@ -205,7 +208,7 @@ export async function chatJson<T>(
     }
 
     try {
-      const parsed = parse(parseJsonLoose(reply.content));
+      const parsed = parse(parseJsonLoose(reply.content), attempt >= MODEL_ATTEMPTS);
       reportModelCall({
         tool: options.tool,
         provider: "deepseek",

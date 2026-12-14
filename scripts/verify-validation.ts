@@ -11,7 +11,7 @@ import path from "node:path";
 import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
 import { getTemplateBySlug } from "../src/db/repo.js";
-import { SchemaViolation } from "../src/llm/json.js";
+import { SchemaViolation, parseJsonLoose } from "../src/llm/json.js";
 import { validateResponse } from "../src/llm/validate.js";
 import { shutdownBrowser, withPage } from "../src/render/browser.js";
 import { renderSlide } from "../src/render/renderer.js";
@@ -28,6 +28,8 @@ import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/temp
 import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js";
 import { buildIdeasPrompt, parseIdeas } from "../src/tools/find_ideas/tool.js";
 import { findIdeasMock } from "../src/tools/find_ideas/mock.js";
+import { buildArcsPrompt, medianArcWords, parseArcs } from "../src/tools/find_arcs/tool.js";
+import { findArcsMock } from "../src/tools/find_arcs/mock.js";
 import { parseRefined } from "../src/tools/refine_idea/tool.js";
 import { refineMock } from "../src/tools/refine_idea/mock.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../src/transcripts/parse.js";
@@ -176,6 +178,7 @@ async function main(): Promise<void> {
   verifyStarters();
   verifyTranscripts();
   verifyIdeas();
+  verifyArcs();
   await verifyRecreate();
 
   console.log(
@@ -695,6 +698,67 @@ function verifyIdeas(): void {
   check("the ideas prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
   check("the ideas prompt lists the archetypes and the limit", prompt.includes("- k1: Name") && prompt.includes("at most 4"));
   check("the ideas prompt asks for the archetype reason", prompt.includes('"archetype_reason"'));
+}
+
+/** The arc finder: the map rules, the arc rules, the mock and the prompt. */
+function verifyArcs(): void {
+  console.log("\nArcs from a transcript");
+  const segs = Array.from({ length: 9 }, (_, i) => ({ start: i * 30, end: i * 30 + 30, text: `Segment ${i}. More.` }));
+  const map = [
+    { first: 0, last: 1, teaching: false, label: "Greeting" },
+    { first: 2, last: 8, teaching: true, label: "Teaching" },
+  ];
+  const arc = (primary: unknown, extra: Record<string, unknown> = {}) => ({ title: "T", central_idea: "A claim.", primary, context: [], ...extra });
+
+  const found = parseArcs(
+    {
+      sections: map,
+      arcs: [
+        arc([[6, 8]], { title: "" }),
+        arc([[2, 3], [7, 7]], { context: [[0, 0]] }),
+        arc([[5, 20]]),
+        arc([[4, 4]], { central_idea: "" }),
+        arc([[5, 5]], { context: "0-1" }),
+      ],
+    },
+    segs,
+  );
+  check("drops an arc with ranges outside the transcript, and an arc with no central idea", found.arcs.length === 3);
+  check("puts the arcs in the order of the transcript", JSON.stringify(found.arcs.map((a) => a.primary[0]![0])) === "[2,5,6]");
+  check("keeps an arc that comes back to its idea later", JSON.stringify(found.arcs[0]!.primary) === "[[2,3],[7,7]]");
+  check("keeps good context ranges", JSON.stringify(found.arcs[0]!.context) === "[[0,0]]");
+  check("sets bad context ranges to none", JSON.stringify(found.arcs[1]!.context) === "[]");
+  check("gives an arc with no title the start of its central idea", found.arcs[2]!.title === "A claim.");
+  check("keeps the map", found.sections.length === 2 && found.sections[0]!.teaching === false);
+
+  const good = [arc([[2, 4]])];
+  expectViolation("rejects a reply with no map", () => parseArcs({ arcs: good }, segs));
+  expectViolation("rejects a map that stops before the last segment", () =>
+    parseArcs({ sections: [{ first: 0, last: 5, teaching: true }], arcs: good }, segs),
+  );
+  expectViolation("rejects a map with a gap", () =>
+    parseArcs({ sections: [{ first: 0, last: 2 }, { first: 4, last: 8 }], arcs: good }, segs),
+  );
+  expectViolation("rejects a map with an overlap", () =>
+    parseArcs({ sections: [{ first: 0, last: 4 }, { first: 3, last: 8 }], arcs: good }, segs),
+  );
+  expectViolation("rejects a reply with no usable arc", () => parseArcs({ sections: map, arcs: [arc([[9, 9]])] }, segs));
+  // The arc finder once gave its map and its arcs as two JSON objects. Broken JSON must get the second try.
+  expectViolation("treats a reply in two JSON objects as a bad reply", () => parseJsonLoose('{"sections": []}\n{"arcs": []}'));
+
+  check("measures the median arc in words", medianArcWords(found.arcs, segs) === 9);
+  const long = segs.map((s) => ({ ...s, text: "word ".repeat(400) }));
+  const coarse = { sections: map, arcs: [arc([[2, 4]]), arc([[5, 8]])] };
+  expectViolation("asks again for arcs that are too long", () => parseArcs(coarse, long, false));
+  check("keeps arcs that are too long on the last attempt", parseArcs(coarse, long, true).arcs.length === 2);
+
+  const mock = findArcsMock(segs);
+  check("the mock maps the whole transcript", mock.sections.length === 1 && mock.sections[0]!.last === 8);
+  check("the mock cuts the transcript into arcs in order", JSON.stringify(mock.arcs.map((a) => a.primary)) === "[[[0,4]],[[5,8]]]");
+  const prompt = buildArcsPrompt(segs);
+  check("the arcs prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
+  check("the arcs prompt names the last segment", /ends at\ssegment 8\./.test(prompt) && prompt.includes("numbered 0 to 8"));
+  check("the arcs prompt asks for no number of arcs", !/at most \d+ (arcs|ideas)/.test(prompt));
 }
 
 /**

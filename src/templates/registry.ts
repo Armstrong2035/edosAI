@@ -15,6 +15,7 @@ const RESERVED_SLOT_NAMES = new Set([
   "slide_index",
   "slide_role",
   "slide_type",
+  "slide_palette",
   "slide_number",
   "slide_count",
 ]);
@@ -52,8 +53,42 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   if (s.group !== undefined && (typeof s.group !== "string" || s.group.trim() === "")) {
     fail("group must be a non-empty string");
   }
+  if (s.direction !== undefined && (typeof s.direction !== "string" || s.direction.trim() === "")) {
+    fail("direction must be a non-empty string");
+  }
   if (s.description !== undefined && typeof s.description !== "string") {
     fail("description must be a string");
+  }
+  if (s.palette !== undefined) {
+    if (!Array.isArray(s.palette) || s.palette.length === 0) {
+      fail("palette must be a non-empty array when provided");
+    }
+    const hex = /^#[0-9a-fA-F]{6}$/;
+    for (let i = 0; i < s.palette!.length; i++) {
+      const sw = s.palette![i];
+      if (
+        !sw ||
+        typeof sw !== "object" ||
+        !hex.test(sw.ground) ||
+        !hex.test(sw.ink) ||
+        !hex.test(sw.card_bg) ||
+        !hex.test(sw.card_ink) ||
+        !hex.test(sw.accent)
+      ) {
+        fail(`palette[${i}] must hold 6-digit hex colours for ground, ink, card_bg, card_ink and accent`);
+      }
+    }
+  }
+  if (s.visuals !== undefined) {
+    if (!s.visuals || typeof s.visuals !== "object" || !["3d_mascot", "3d_object"].includes(s.visuals.mode)) {
+      fail('visuals.mode must be "3d_mascot" or "3d_object"');
+    }
+    if (s.visuals.character_brief !== undefined && typeof s.visuals.character_brief !== "string") {
+      fail("visuals.character_brief must be a string");
+    }
+    if (s.visuals.character_sheet !== undefined && typeof s.visuals.character_sheet !== "string") {
+      fail("visuals.character_sheet must be a string");
+    }
   }
   if (typeof s.width !== "number" || typeof s.height !== "number") {
     fail("width and height must be numbers");
@@ -85,8 +120,11 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   }
 
   for (const [name, def] of Object.entries(s.slots!)) {
-    if (!["short_text", "paragraph", "auto"].includes(def.type)) {
+    if (!["short_text", "paragraph", "image", "auto"].includes(def.type)) {
       fail(`slot "${name}" has unknown type "${def.type}"`);
+    }
+    if (kind === "image" && def.type === "image") {
+      fail(`slot "${name}" has type "image", which is only supported in html templates`);
     }
     if (def.type !== "auto" && RESERVED_SLOT_NAMES.has(name)) {
       fail(`slot "${name}" uses a reserved name. The system fills that name.`);
@@ -327,6 +365,14 @@ export function syncTemplates(): TemplateRecord[] {
       templates.map((t) => `${t.slug}(${t.slot_schema.kind ?? "html"})`).join(", "),
   );
   return templates;
+}
+
+/** The character sheet of a style with a mascot, on disk. Null when the style has none. */
+export function characterSheetPath(template: TemplateRecord): string | null {
+  const sheet = template.slot_schema.visuals?.character_sheet;
+  if (!sheet) return null;
+  const file = path.join(path.dirname(path.resolve(config.root, template.html_path)), sheet);
+  return fs.existsSync(file) ? file : null;
 }
 
 /**

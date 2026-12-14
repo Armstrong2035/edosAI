@@ -4,6 +4,9 @@ import { closeDb } from "../db/index.js";
 import { installModelCallRecorder } from "../db/repo.js";
 import { shutdownBrowser } from "../render/browser.js";
 import { api } from "./routes.js";
+import { brandApi } from "./brandRoutes.js";
+import { directionApi } from "./directionRoutes.js";
+import { intelApi } from "./intelRoutes.js";
 import { templateApi } from "./templateRoutes.js";
 import { bootstrap } from "./bootstrap.js";
 
@@ -13,6 +16,9 @@ installModelCallRecorder();
 // Design exports arrive as base64 JSON, so the limit has to clear a large PNG.
 app.use(express.json({ limit: "30mb" }));
 app.use("/api/templates", templateApi);
+app.use("/api/directions", directionApi);
+app.use("/api/brands", brandApi);
+app.use("/api/intel", intelApi);
 app.use("/api", api);
 app.use("/storage", express.static(config.storageDir, { maxAge: "1h" }));
 app.use(express.static(config.publicDir));

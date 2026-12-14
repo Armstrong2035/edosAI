@@ -2,12 +2,6 @@ const $ = (s) => document.querySelector(s);
 
 const els = {
   list: $("#tpl-list"),
-  uploadForm: $("#upload-form"),
-  uploadFile: $("#upload-file"),
-  uploadSlug: $("#upload-slug"),
-  uploadName: $("#upload-name"),
-  uploadBtn: $("#upload-btn"),
-  uploadError: $("#upload-error"),
   stageTitle: $("#stage-heading"),
   stageEmpty: $("#stage-empty"),
   stageHint: $("#stage-hint"),
@@ -102,6 +96,7 @@ els.list.addEventListener("click", (event) => {
 
 function reset() {
   slug = null;
+  history.replaceState(null, "", location.pathname);
   schema = null;
   selected = null;
   setDirty(false);
@@ -118,6 +113,8 @@ function reset() {
 async function selectTemplate(next) {
   const data = await api(`/api/templates/${next}/edit`);
   slug = next;
+  // The address names the template, so a reload or a shared link opens it again.
+  history.replaceState(null, "", `?slug=${encodeURIComponent(next)}`);
   schema = data.schema;
   selected = null;
   role = "first";
@@ -484,50 +481,6 @@ els.btnRender.addEventListener("click", async () => {
   }
 });
 
-/* ---------------------------------------------------------------- upload */
-
-els.uploadForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  els.uploadError.textContent = "";
-
-  const file = els.uploadFile.files?.[0];
-  if (!file) return;
-
-  els.uploadBtn.disabled = true;
-  els.uploadBtn.textContent = "Reading image…";
-
-  try {
-    const image_base64 = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error("Could not read that file."));
-      reader.readAsDataURL(file);
-    });
-
-    els.uploadBtn.textContent = "Creating…";
-    const created = await api("/api/templates", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        slug: els.uploadSlug.value.trim(),
-        name: els.uploadName.value.trim(),
-        filename: file.name,
-        image_base64,
-      }),
-    });
-
-    els.uploadForm.reset();
-    await loadTemplates(false);
-    await selectTemplate(created.slug);
-    toast(`Created ${created.slug} at ${created.width}×${created.height}.`);
-  } catch (err) {
-    els.uploadError.textContent = err.message;
-  } finally {
-    els.uploadBtn.disabled = false;
-    els.uploadBtn.textContent = "Create template";
-  }
-});
-
 /* ------------------------------------------------------------------ init */
 
 window.addEventListener("resize", layout);
@@ -537,4 +490,13 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-void loadTemplates();
+/** Opens the template that the address names, for example from the Brands screen. */
+async function init() {
+  await loadTemplates();
+  const wanted = new URLSearchParams(location.search).get("slug");
+  if (!wanted) return;
+  if (templates.some((t) => t.slug === wanted)) await selectTemplate(wanted);
+  else toast(`No template is named "${wanted}".`, true);
+}
+
+void init();

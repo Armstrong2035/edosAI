@@ -78,7 +78,8 @@ export function startRun(input: StartRunInput): GenerationRun {
   return run;
 }
 
-const isDone = (status: string) => status === "passed" || status === "failed_validation";
+/** True when a variant is not at work: it passed, or it failed. */
+export const isDone = (status: string) => status === "passed" || status === "failed_validation";
 
 /** Queues one variant job. When the last variant of the run is done, the run gets its status. */
 function enqueueVariant(variant: CarouselVariant, template: TemplateRecord, inputText: string): void {
@@ -96,7 +97,7 @@ function enqueueVariant(variant: CarouselVariant, template: TemplateRecord, inpu
 }
 
 /** Sets the status of a run when each of its variants is done. A rerun can still be at work. */
-function settleRun(runId: number): void {
+export function settleRun(runId: number): void {
   const finished = listVariantsForRun(runId);
   if (!finished.every((v) => isDone(v.status))) return;
   const passed = finished.filter((v) => v.status === "passed").length;

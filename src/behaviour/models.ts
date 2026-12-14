@@ -14,9 +14,18 @@ export const DEEPSEEK_MODEL = "deepseek-chat";
 // and slot rewrites steady across runs, while staying above 0 so a retry after
 // an unusable reply does not repeat the same fault.
 export const FIND_IDEAS_TEMPERATURE = 0.2;
+// Tested at 0 (npm run eval, 5 runs): the runs agreed no more (0.75 against
+// 0.72) and F1 fell from 0.55 to 0.50. DeepSeek does not give the same reply
+// at 0, so 0 has no gain here.
+export const FIND_ARCS_TEMPERATURE = 0.2;
 export const REFINE_IDEA_TEMPERATURE = 0.3;
 export const WRITE_SLIDES_TEMPERATURE = 1.1;
 export const REWRITE_SLOT_TEMPERATURE = 0.3;
+
+// The carousel intelligence module: steady text-fallback deconstruction and
+// analytical synthesis across outlier posts.
+export const ANALYZE_CAROUSEL_TEXT_TEMPERATURE = 0.2;
+export const WRITE_STUDY_TEMPERATURE = 0.4;
 
 // The layout checker. DeepSeek has no vision model, so this pass runs on OpenAI.
 export const VISION_MODEL = "gpt-5.4-mini";
@@ -25,8 +34,13 @@ export const VISION_MODEL = "gpt-5.4-mini";
 // default is null (do not send one). Set a number when VISION_MODEL is a
 // non-reasoning model such as gpt-4o.
 export const CHECK_SLIDE_TEMPERATURE: number | null = null;
+export const ANALYZE_CAROUSEL_TEMPERATURE: number | null = null;
 
 // How closely the layout checker looks at the image. "low" downsamples the
 // image and hides a clipped character, which is one of the faults this pass
 // exists to find. Use "high" unless cost forces it. No environment variable.
 export const VISION_DETAIL: "auto" | "low" | "high" = "high";
+
+// 3D cutout visuals and brand mascot sheets for image slots (OpenAI GPT Image).
+export const IMAGE_MODEL = "gpt-image-2";
+export const IMAGE_QUALITY: "low" | "medium" | "high" = "medium";

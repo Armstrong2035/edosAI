@@ -1,0 +1,98 @@
+/**
+ * Compiles one or more brand templates from a Design Direction (such as Revibe).
+ *
+ *   npm run new-direction -- --brand "Atarodo" --brief "Scotch bonnet hot sauce from Ibadan" --handle "@atarodo" --web "atarodo.ng"
+ *
+ * The dashboard Directions tab calls the same compiler (`src/directions/registry.ts`).
+ */
+import { closeDb } from "../src/db/index.js";
+import { getTemplateBySlug } from "../src/db/repo.js";
+import {
+  parseBrandDirectionInput,
+  writeDirectionTemplates,
+} from "../src/directions/registry.js";
+import { shutdownBrowser } from "../src/render/browser.js";
+import { renderPreviews } from "../src/render/previews.js";
+import { syncTemplates } from "../src/templates/registry.js";
+
+function arg(name: string): string | undefined {
+  const i = process.argv.indexOf(`--${name}`);
+  return i !== -1 ? process.argv[i + 1] : undefined;
+}
+
+function hasFlag(name: string): boolean {
+  return process.argv.includes(`--${name}`);
+}
+
+const USAGE = `
+Compile brand templates from a Design Direction.
+
+  npm run new-direction -- --brand "<Brand Name>" [options]
+
+Options
+  --direction <id>      Direction id (default: revibe)
+  --brand "<name>"      Brand or series name (required)
+  --brief "<text>"      One-line description and voice
+  --handle "<@handle>"  Social handle for the slide footer
+  --web "<domain>"      Website for the footer and close slide
+  --palette <id>        Preset id: lagos_flyer | cobalt_mint | atarodo_heat | studio_ink
+  --colors "<hex,...>"  Comma-separated brand hex colours (overrides --palette)
+  --fonts <id>          Font pairing: archivo_radio | bricolage_radio | dela_radio
+  --visuals <mode>      3d_object | 3d_mascot | type_only (default: 3d_object)
+  --character "<text>"  Recurring 3D mascot description (when --visuals 3d_mascot)
+  --editions "<list>"   3d_flyer,bold_type (default: both unless type_only)
+  --rounded             Use rounded card and tile corners
+  --overwrite           Overwrite existing template folders with the same slug
+`;
+
+async function main(): Promise<void> {
+  const brand = arg("brand");
+  if (!brand) {
+    console.log(USAGE);
+    process.exitCode = 1;
+    return;
+  }
+
+  const colorsArg = arg("colors");
+  const editionsArg = arg("editions");
+
+  const parsed = parseBrandDirectionInput({
+    direction_id: arg("direction") ?? "revibe",
+    brand_name: brand,
+    brand_brief: arg("brief") ?? "",
+    handle: arg("handle") ?? "",
+    website: arg("web") ?? "",
+    palette_preset_id: arg("palette"),
+    colors: colorsArg ? colorsArg.split(",").map((s) => s.trim()).filter(Boolean) : [],
+    font_pairing_id: arg("fonts"),
+    rounded_corners: hasFlag("rounded"),
+    visual_mode: arg("visuals") ?? "3d_object",
+    character_brief: arg("character") ?? "",
+    editions: editionsArg ? editionsArg.split(",").map((s) => s.trim()) : undefined,
+    slug_prefix: arg("slug"),
+  });
+
+  const bundles = writeDirectionTemplates(parsed, { overwrite: hasFlag("overwrite") });
+  syncTemplates();
+
+  for (const bundle of bundles) {
+    const rec = getTemplateBySlug(bundle.slug);
+    if (rec) await renderPreviews(rec);
+  }
+
+  console.log(`\nCreated ${bundles.length} template(s) for "${parsed.brandName}":\n`);
+  for (const b of bundles) {
+    console.log(`  templates/${b.slug}/   (${b.edition})`);
+  }
+  console.log(`\nCheck against TEMPLATE-CONTRACT.md:\n  npm run check -- ${bundles.map((b) => b.slug).join(" ")}\n`);
+}
+
+main()
+  .catch((err) => {
+    console.error(`\n${(err as Error).message}\n`);
+    process.exitCode = 1;
+  })
+  .finally(async () => {
+    await shutdownBrowser();
+    closeDb();
+  });

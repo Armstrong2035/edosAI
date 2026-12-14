@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { adoptStyleGroups } from "../brands/service.js";
 import { installModelCallRecorder, listTemplates, setTemplateThumbnail } from "../db/repo.js";
 import { syncTemplates } from "../templates/registry.js";
 import { previewsStale, renderPreviews } from "../render/previews.js";
@@ -29,6 +30,8 @@ export async function bootstrap({ force = false } = {}): Promise<void> {
   ensureStorage();
   installModelCallRecorder();
   syncTemplates();
+  // A style group with no brand record, such as one from a copied template folder, becomes a brand.
+  for (const name of adoptStyleGroups()) console.log(`[brands] added the brand "${name}" for its styles`);
 
   for (const template of listTemplates()) {
     const fresh =

@@ -43,6 +43,27 @@ export function thumbnailPath(templateSlug: string): string {
   return path.join(dir, `${templateSlug}.png`);
 }
 
+/** The folder for the files of one brand, such as its mascot sheet. */
+export function brandDir(brandId: number): string {
+  return path.join(config.storageDir, "brands", String(brandId));
+}
+
+export function brandMascotPath(brandId: number): string {
+  return path.join(brandDir(brandId), "character-sheet.png");
+}
+
+/**
+ * Adds the file's change time to a storage URL. Storage files are cached for
+ * an hour, so without it a browser shows an old preview after a re-render.
+ */
+export function versioned(url: string, file: string): string {
+  try {
+    return `${url}?v=${Math.round(fs.statSync(file).mtimeMs)}`;
+  } catch {
+    return url;
+  }
+}
+
 export function ensureStorage(): void {
   fs.mkdirSync(config.storageDir, { recursive: true });
 }

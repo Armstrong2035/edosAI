@@ -1,6 +1,7 @@
 import express from "express";
 import fs from "node:fs";
 import path from "node:path";
+import { brandView, moveStyle } from "../brands/service.js";
 import { config } from "../config.js";
 import { getTemplateBySlug, listTemplates } from "../db/repo.js";
 import { renderSlide } from "../render/renderer.js";
@@ -15,6 +16,7 @@ import {
   writeSchema,
 } from "../templates/scaffold.js";
 import { refreshThumbnail } from "./bootstrap.js";
+import { readBrandId, sendBrandError } from "./brandRoutes.js";
 import { RecreateError, referenceFile, writeRecreatedTemplate, type RecreateInput } from "../templates/recreate.js";
 import type { SlideContent, SlotSchema } from "../types.js";
 
@@ -24,14 +26,42 @@ function fail(res: express.Response, status: number, message: string): void {
   res.status(status).json({ error: message });
 }
 
-/** Creates an image template from an uploaded design export. */
+/**
+ * The brand that a new style joins, from the brand_id of a request: a brand
+ * id, or null for no brand. It throws a BrandError for a brand that does not
+ * exist, so the route refuses the request before it writes a template.
+ */
+function brandForNewStyle(raw: unknown): number | null {
+  const id = raw === undefined ? null : readBrandId(raw);
+  if (id !== null) brandView(id);
+  return id;
+}
+
+/** Puts a new style into its brand, then loads it and draws its thumbnail. */
+async function finishNewStyle(slug: string, brandId: number | null) {
+  syncTemplates();
+  // The group in schema.json names the brand, so the brand service writes it.
+  if (brandId !== null) moveStyle(slug, brandId);
+  const template = getTemplateBySlug(slug);
+  if (template) await refreshThumbnail(template);
+  return template;
+}
+
+/** Creates an image template from an uploaded design export with no text, for a brand or for none. */
 templateApi.post("/", async (req, res) => {
   const body = req.body as {
     slug?: string;
     name?: string;
     filename?: string;
     image_base64?: string;
+    brand_id?: unknown;
   };
+  let brandId: number | null;
+  try {
+    brandId = brandForNewStyle(body.brand_id);
+  } catch (err) {
+    return sendBrandError(res, err);
+  }
 
   if (typeof body.image_base64 !== "string" || body.image_base64 === "") {
     return fail(res, 400, "No image was uploaded.");
@@ -54,27 +84,29 @@ templateApi.post("/", async (req, res) => {
       extension,
     });
 
-    syncTemplates();
-    const template = getTemplateBySlug(schema.template_id);
-    if (template) await refreshThumbnail(template);
-
-    res.status(201).json({ slug: schema.template_id, width: schema.width, height: schema.height });
+    const template = await finishNewStyle(schema.template_id, brandId);
+    res.status(201).json({ slug: schema.template_id, id: template?.id ?? null, width: schema.width, height: schema.height });
   } catch (err) {
     fail(res, 400, (err as Error).message);
   }
 });
 
 /**
- * Makes an image template from images of a finished design. The browser has
- * found the text, removed it, and placed a box for each slot.
+ * Makes an image template from images of a finished design, for a brand or
+ * for none. The browser has found the text, removed it, and placed a box for
+ * each slot.
  */
 templateApi.post("/recreate", async (req, res) => {
+  let brandId: number | null;
+  try {
+    brandId = brandForNewStyle((req.body as { brand_id?: unknown }).brand_id);
+  } catch (err) {
+    return sendBrandError(res, err);
+  }
   try {
     const schema = writeRecreatedTemplate(req.body as RecreateInput);
-    syncTemplates();
-    const template = getTemplateBySlug(schema.template_id);
+    const template = await finishNewStyle(schema.template_id, brandId);
     if (!template) return fail(res, 500, "The template was written, but the registry did not load it.");
-    await refreshThumbnail(template);
     res.status(201).json({ slug: schema.template_id, id: template.id });
   } catch (err) {
     fail(res, err instanceof RecreateError ? 400 : 500, (err as Error).message);

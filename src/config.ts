@@ -1,16 +1,26 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { appConfig } from "./app.config.js";
-import { VISION_MAX_OUTPUT_TOKENS } from "./behaviour/limits.js";
 import {
+  ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS,
+  STUDY_MAX_OUTPUT_TOKENS,
+  VISION_MAX_OUTPUT_TOKENS,
+} from "./behaviour/limits.js";
+import {
+  ANALYZE_CAROUSEL_TEMPERATURE,
+  ANALYZE_CAROUSEL_TEXT_TEMPERATURE,
   CHECK_SLIDE_TEMPERATURE,
   DEEPSEEK_MODEL,
+  FIND_ARCS_TEMPERATURE,
   FIND_IDEAS_TEMPERATURE,
+  IMAGE_MODEL,
+  IMAGE_QUALITY,
   REFINE_IDEA_TEMPERATURE,
   REWRITE_SLOT_TEMPERATURE,
   VISION_DETAIL,
   VISION_MODEL,
   WRITE_SLIDES_TEMPERATURE,
+  WRITE_STUDY_TEMPERATURE,
 } from "./behaviour/models.js";
 import { ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
 
@@ -73,10 +83,10 @@ export const ROOT = path.resolve(here, "..");
 
 export const config = {
   root: ROOT,
-  templatesDir: path.join(ROOT, "templates"),
+  // TEMPLATES_DIR, STORAGE_DIR and DB_PATH let tests use scratch directories and a scratch database.
+  templatesDir: process.env.TEMPLATES_DIR ? path.resolve(process.env.TEMPLATES_DIR) : path.join(ROOT, "templates"),
   publicDir: path.join(ROOT, "public"),
-  storageDir: path.join(ROOT, "storage"),
-  // DB_PATH lets a test use its own database.
+  storageDir: process.env.STORAGE_DIR ? path.resolve(process.env.STORAGE_DIR) : path.join(ROOT, "storage"),
   dbPath: process.env.DB_PATH ? path.resolve(process.env.DB_PATH) : path.join(ROOT, "storage", "carousel.db"),
 
   port: num("PORT", appConfig.pipeline.port),
@@ -94,10 +104,14 @@ export const config = {
 
   temperatures: {
     find_ideas: num("FIND_IDEAS_TEMPERATURE", FIND_IDEAS_TEMPERATURE),
+    find_arcs: num("FIND_ARCS_TEMPERATURE", FIND_ARCS_TEMPERATURE),
     refine_idea: num("REFINE_IDEA_TEMPERATURE", REFINE_IDEA_TEMPERATURE),
     write_slides: num("WRITE_SLIDES_TEMPERATURE", WRITE_SLIDES_TEMPERATURE),
     rewrite_slot: num("REWRITE_SLOT_TEMPERATURE", REWRITE_SLOT_TEMPERATURE),
     check_slide: optionalNum("CHECK_SLIDE_TEMPERATURE", CHECK_SLIDE_TEMPERATURE),
+    analyze_carousel: optionalNum("ANALYZE_CAROUSEL_TEMPERATURE", ANALYZE_CAROUSEL_TEMPERATURE),
+    analyze_carousel_text: num("ANALYZE_CAROUSEL_TEXT_TEMPERATURE", ANALYZE_CAROUSEL_TEXT_TEMPERATURE),
+    write_carousel_study: num("WRITE_STUDY_TEMPERATURE", WRITE_STUDY_TEMPERATURE),
   },
 
   youtube: {
@@ -105,6 +119,20 @@ export const config = {
     captionsBackend: str("YT_CAPTIONS_BACKEND", appConfig.youtube.captionsBackend) as "library" | "apify",
     retryWaitSeconds: appConfig.youtube.retryWaitSeconds,
     apifyTimeoutSeconds: appConfig.youtube.apifyTimeoutSeconds,
+  },
+
+  intel: {
+    // Secret. Shared with YT_CAPTIONS_BACKEND=apify.
+    apifyToken: process.env.APIFY_TOKEN?.trim() ?? "",
+    tiktokActor: str("INTEL_TIKTOK_ACTOR", appConfig.intel.tiktokActor),
+    instagramActor: str("INTEL_INSTAGRAM_ACTOR", appConfig.intel.instagramActor),
+    youtubeCommunityActor: str("INTEL_YT_COMMUNITY_ACTOR", appConfig.intel.youtubeCommunityActor),
+    youtubeActor: str("INTEL_YOUTUBE_ACTOR", appConfig.intel.youtubeActor),
+    apifyTimeoutSeconds: num("INTEL_APIFY_TIMEOUT_SECONDS", appConfig.intel.apifyTimeoutSeconds),
+    imageTimeoutSeconds: appConfig.intel.imageTimeoutSeconds,
+    maxImageBytes: appConfig.intel.maxImageBytes,
+    analyzeMaxOutputTokens: ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS,
+    studyMaxOutputTokens: STUDY_MAX_OUTPUT_TOKENS,
   },
 
   vision: {
@@ -115,6 +143,13 @@ export const config = {
     detail: VISION_DETAIL,
     maxOutputTokens: VISION_MAX_OUTPUT_TOKENS,
   },
+
+  images: {
+    // Uses the same OpenAI API key as the vision pass unless OPENAI_API_KEY is absent.
+    apiKey: process.env.OPENAI_API_KEY?.trim() ?? "",
+    model: str("IMAGE_MODEL", IMAGE_MODEL),
+    quality: str("IMAGE_QUALITY", IMAGE_QUALITY) as "low" | "medium" | "high",
+  },
 } as const;
 
 /** Mock mode keeps render, validation, and zip testable with no API key. */
@@ -122,3 +157,6 @@ export const usingMockLLM = config.deepseek.apiKey === "";
 
 /** The vision pass needs a key and a non-zero sample rate. */
 export const visionEnabled = config.vision.apiKey !== "" && config.vision.sampleRate > 0;
+
+/** 3D visual generation runs on OpenAI GPT Image when OPENAI_API_KEY is set. */
+export const imagesEnabled = config.images.apiKey !== "";

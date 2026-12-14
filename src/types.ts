@@ -1,7 +1,7 @@
 /** Which slides a slot applies to. Stops DeepSeek putting a hook on slide 4. */
 export type AppliesTo = "slide_1_only" | "middle_slides" | "last_slide_only" | "all_slides" | "all_but_first";
 
-export type SlotType = "short_text" | "paragraph" | "auto";
+export type SlotType = "short_text" | "paragraph" | "image" | "auto";
 
 export interface SlotDef {
   type: SlotType;
@@ -134,6 +134,24 @@ export interface Archetype {
   steps: ArchetypeStep[] | null;
 }
 
+/** One pre-verified flat ground and high-contrast ink pair for rotating slide palettes. */
+export interface PaletteSwatch {
+  ground: string;
+  ink: string;
+  card_bg: string;
+  card_ink: string;
+  accent: string;
+}
+
+/** Art-direction metadata for templates that include `"image"` slots. */
+export interface TemplateVisualConfig {
+  mode: "3d_mascot" | "3d_object";
+  /** Brand-specific 3D mascot description when `mode === "3d_mascot"`. */
+  character_brief?: string;
+  /** Optional PNG relative to the template directory holding the approved 3D character sheet. */
+  character_sheet?: string;
+}
+
 /** templates/<slug>/schema.json — tells the LLM what to fill. Never describes design. */
 export interface SlotSchema {
   template_id: string;
@@ -143,6 +161,8 @@ export interface SlotSchema {
    * or a collection. Styles without one sit under "General".
    */
   group?: string;
+  /** Optional design direction slug that generated this style (for example "revibe"). */
+  direction?: string;
   /** One line about the look, for the Styles library. Never read by the model. */
   description?: string;
   /** Inferred from the files present when it is absent. */
@@ -153,6 +173,10 @@ export interface SlotSchema {
   backgrounds?: Partial<Record<"first" | "middle" | "last", string>>;
   /** Brand fonts to embed in the render, as data URIs. Html and image templates. */
   fonts?: FontFace[];
+  /** Optional rotating per-slide palette swatches, referenced via `data-palette="{{slide_palette}}"`. */
+  palette?: PaletteSwatch[];
+  /** Optional 3D visual configuration for templates that declare `"image"` slots. */
+  visuals?: TemplateVisualConfig;
   width: number;
   height: number;
   min_slides: number;
@@ -215,6 +239,26 @@ export interface Idea {
   archetype_reason: string;
 }
 
+/** A part of a transcript, in order. The arc finder maps the whole transcript into sections. */
+export interface TranscriptSection {
+  first: number;
+  last: number;
+  /** False for a greeting, a prayer, a song, an announcement, a clip and the like. */
+  teaching: boolean;
+  label: string;
+}
+
+/** One narrative arc that the arc finder found in a transcript. */
+export interface Arc {
+  title: string;
+  /** The claim of the arc, in one sentence. */
+  central_idea: string;
+  /** The segments that carry the arc. Inclusive, 0-based ranges, such as [[3, 7], [40, 42]]. */
+  primary: Array<[number, number]>;
+  /** The segments that a reader needs for the setting, but that are not the arc itself. */
+  context: Array<[number, number]>;
+}
+
 export interface CarouselVariant {
   id: number;
   run_id: number;
@@ -235,6 +279,20 @@ export interface SlideRecord {
   slide_index: number;
   content_json: SlideContent;
   image_path: string | null;
+  /** The fit of each text slot at the last render. Null for a slide that was rendered before the fit was kept. */
+  fit: SlotFit[] | null;
+  /** The slots that a person changed by hand, in the touch-up. */
+  edited: string[];
+}
+
+/** How one text slot fits its box after auto-fit. */
+export interface SlotFit {
+  slot: string;
+  startFontSize: number;
+  finalFontSize: number;
+  minFontSize: number;
+  /** False when the text overflows its box even at the smallest font size. */
+  fits: boolean;
 }
 
 /** One slide's filled slots. slide_index is 1-based, matching the prompt contract. */
@@ -290,4 +348,159 @@ export interface ModelCallRecord {
   status: string;
   error: string | null;
   created_at: string;
+}
+
+/* --------------------------------------------------- carousel intelligence */
+
+export type SocialPlatform = "tiktok" | "instagram" | "youtube";
+
+/**
+ * `carousel` covers TikTok Photo Mode, Instagram Sidecars, and YouTube
+ * Community image posts. `video` covers YouTube Shorts and long-form videos
+ * harvested for hook and topic signals.
+ */
+export type SocialPostKind = "carousel" | "video";
+
+export interface SocialMetrics {
+  views: number | null;
+  likes: number;
+  comments: number;
+  shares: number | null;
+  saves: number | null;
+}
+
+export interface ScrapedSocialPost {
+  platform: SocialPlatform;
+  kind: SocialPostKind;
+  externalId: string;
+  url: string;
+  authorHandle: string;
+  authorFollowers: number | null;
+  title: string;
+  caption: string;
+  publishedAt: string | null;
+  /** Ordered image URLs for carousels, or the thumbnail URL for a video. */
+  slideUrls: string[];
+  metrics: SocialMetrics;
+}
+
+export interface RankedSocialPost extends ScrapedSocialPost {
+  engagementValue: number;
+  /** Performance ratio against the creator's median (or platform cohort median). */
+  outlierMultiplier: number;
+  /** Composite ranking score combining outlier ratio with log interaction volume. */
+  outlierScore: number;
+  outlierReason: string;
+}
+
+export interface SlideDeconstruction {
+  slide_index: number;
+  role: string;
+  extracted_text: string;
+  word_count: number;
+}
+
+export interface CarouselDeconstruction {
+  visual_inspected: boolean;
+  hook_text: string;
+  hook_mechanism: string;
+  narrative_arc: string;
+  visual_style: string;
+  cta_mechanism: string;
+  why_it_performed: string;
+  slides: SlideDeconstruction[];
+}
+
+export interface HookPattern {
+  name: string;
+  formula: string;
+  why_it_works: string;
+  examples: string[];
+}
+
+export interface ProposedArchetype {
+  name: string;
+  description: string;
+  instruction: string;
+  min_slides: number;
+  max_slides: number;
+  /** Filled in once the user clicks "Save to Archetypes" in the dashboard. */
+  saved_key?: string | null;
+}
+
+export interface CarouselStudyReport {
+  headline: string;
+  executive_summary: string;
+  hook_patterns: HookPattern[];
+  pacing_and_structure: {
+    ideal_slide_range: [number, number];
+    density_rule: string;
+    progression_patterns: string[];
+    cta_patterns: string[];
+  };
+  visual_principles: string[];
+  topic_and_angle_signals: string[];
+  proposed_archetypes: ProposedArchetype[];
+}
+
+export interface IntelWatchlistItem {
+  id: number;
+  platform: SocialPlatform;
+  handle: string;
+  label: string;
+  active: boolean;
+  created_at: string;
+}
+
+export interface IntelTargetAccount {
+  platform: SocialPlatform;
+  handle: string;
+}
+
+export interface IntelStudyConfig {
+  platforms: SocialPlatform[];
+  useWatchlist: boolean;
+  targets: IntelTargetAccount[];
+  queries: string[];
+  maxPerTarget: number;
+  topOutliers: number;
+}
+
+export type IntelStudyStatus = "pending" | "running" | "complete" | "failed";
+
+export interface IntelStudyRecord {
+  id: number;
+  title: string;
+  status: IntelStudyStatus;
+  step: string;
+  config: IntelStudyConfig;
+  summary: CarouselStudyReport | null;
+  markdown: string | null;
+  post_count: number;
+  analyzed_count: number;
+  error: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface IntelPostRecord {
+  id: number;
+  study_id: number;
+  platform: SocialPlatform;
+  kind: SocialPostKind;
+  external_id: string;
+  url: string;
+  author_handle: string;
+  author_followers: number | null;
+  title: string;
+  caption: string;
+  published_at: string | null;
+  slide_urls: string[];
+  local_slides: string[];
+  metrics: SocialMetrics;
+  engagement_value: number;
+  outlier_multiplier: number;
+  outlier_score: number;
+  outlier_reason: string;
+  analysis: CarouselDeconstruction | null;
 }

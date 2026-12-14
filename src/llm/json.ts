@@ -24,7 +24,13 @@ export function parseJsonLoose(text: string): unknown {
   const start = trimmed.indexOf("{");
   const end = trimmed.lastIndexOf("}");
   if (start !== -1 && end > start) {
-    return JSON.parse(trimmed.slice(start, end + 1));
+    try {
+      return JSON.parse(trimmed.slice(start, end + 1));
+    } catch (err) {
+      // Broken JSON is a bad reply, so the step tries again. An example is a
+      // reply in two JSON objects, which the arc finder once gave.
+      throw new SchemaViolation(`the reply is not valid JSON: ${(err as Error).message}`);
+    }
   }
 
   throw new SchemaViolation("no JSON object found in response");

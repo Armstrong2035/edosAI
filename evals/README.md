@@ -1,13 +1,15 @@
 # The test set for arcs
 
-This folder holds the reference arcs that a human editor expects for a set of transcripts. We use it to score the arc finder: `find_ideas` today as the baseline, and `find_arcs` after it. A change to a prompt, a model or a limit must not lower the score.
+This folder holds the reference arcs that a human editor expects for a set of transcripts. We use it to score the arc finder `find_arcs`, and the idea finder `find_ideas` as the baseline. A change to a prompt, a model or a limit must not lower the score.
 
 ## Files
 
 - `gold.ts`: the format of a case and its checks.
+- `score.ts`: the score of a finder against a case.
 - `cases/<slug>/transcript.txt`: the source text. Git ignores `cases/`, because the texts belong to their speakers.
 - `cases/<slug>/arcs.json`: the reference arcs and links for that transcript.
 - `cases/<slug>/review.md`: a page for review. `npm run eval:review` makes it from `arcs.json`.
+- `results/`: one JSON file for each run of `npm run eval`. Git ignores it, because it holds text from the transcripts.
 
 An arc names its segments by number. The parser in `src/transcripts/parse.ts` makes the segments. So `arcs.json` keeps a fingerprint of the segments. When the parser cuts a transcript in a different way, the check fails, and you must check every range again.
 
@@ -56,12 +58,42 @@ A model writes the drafts. Do not keep an arc only because it is in the draft.
 
 ## The score
 
-`npm run eval` is the next step, and it is not built yet. The plan:
+`npm run eval` runs the finder on each case and compares the found arcs with the reference arcs. It uses the segment numbers only, so it does not score the titles.
 
-- A found arc matches a reference arc when most of their primary segments are the same.
-- **Recall:** the part of the core arcs that the finder found.
-- **Precision:** the part of the found arcs that match a reference arc, core or optional.
-- **Recall by position:** recall for the first, the middle and the last third of each transcript. A drop in the middle shows that the transcript is too long for one call.
-- **Consistency:** each transcript runs three times. The score shows how similar the arcs are from run to run.
+Only a case with the status `reviewed` counts. Until a person reviews the cases, add `--drafts`. Then the script marks the score as provisional.
 
-Only a case with the status `reviewed` counts in a score.
+**Caution:** the script calls DeepSeek for real. Five runs of the three cases cost about $0.02 to $0.04.
+
+1. Run `npm run eval -- --drafts`.
+2. Read the table and the totals.
+3. Open the file in `results/` to see each found arc and its pair.
+
+### When a found arc matches a reference arc
+
+A found arc and a reference arc are a pair when both of these are true:
+
+- The found arc contains at least half of the primary segments of the reference arc.
+- At least three quarters of the found arc is in the reference arc. The context segments of the reference arc count as "in".
+
+So a found arc must be mostly one idea. A found arc that is half one arc and half the next pairs with neither. `score.ts` says why the rule is this strict.
+
+Each arc can have one pair only. So two found arcs on one reference arc count once. The core arcs get their pairs first.
+
+### The numbers
+
+- **Recall:** the part of the core arcs that have a pair.
+- **Precision:** the part of the found arcs that have a pair, with a core or an optional arc.
+- **F1:** one number for recall and precision together (their harmonic mean). F1 is high only when both of them are high.
+- **Recall by position:** recall for the core arcs that start in the first, the middle and the last third of the transcript. The thirds count characters, not segments.
+- **Agreement:** how much the runs agree with each other, with no reference arcs. Two arcs from two runs are the same arc when they share at least half of the segments that either of them has. For each pair of runs, the score pairs their arcs one to one. A share of 1 means that every run gave the same arcs.
+- **Consistency:** each case runs five times. Of the core arcs that at least one run found, this is the part that every run found. It uses the reference arcs, so an arc that moves a little can count in one run and not in the next. Read it with the agreement.
+
+The totals add the counts of all cases, so a long case weighs more than a short one. A run that fails counts as a run that found nothing.
+
+### Options
+
+- `--tool find_ideas`: score the baseline. The default is `find_arcs`.
+- `--case <slug>`: one case only.
+- `--runs <n>`: a different number of runs.
+- `--max <n>`: `find_ideas` only. Ask for at most n ideas. The default is `MAX_IDEAS`. `find_arcs` takes no number.
+- `--mock`: score the offline mock. The mock cuts the text into equal parts, so its score is a floor that a real finder must beat.

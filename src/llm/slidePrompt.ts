@@ -96,8 +96,8 @@ export function buildSlidesPrompt(
       ? SLIDES_FILL_RULE_TYPED
       : SLIDES_FILL_RULE_ROLES;
 
-  // The description is for the person, not for the model.
-  const { description: _look, ...shown } = schema;
+  // Visual design metadata is for the renderer and dashboard, not for the writer.
+  const { description: _look, palette: _palette, direction: _direction, visuals: _visuals, ...shown } = schema;
 
   const base = fillPrompt(SLIDES_USER_PROMPT, {
     input_text: inputText,

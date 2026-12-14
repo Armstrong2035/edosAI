@@ -7,8 +7,13 @@ This folder holds everything that shapes how the AI behaves. There is one file f
 - `switches.ts`: every setting that turns a model step on or off.
 - `prompts/`: every instruction text that a model reads. There is one file for each reader:
   - `slides.ts`: the slide writer (DeepSeek). It writes the slides and rewrites a slot that overflows.
-  - `ideas.ts`: the idea finder (DeepSeek). It finds the ideas in a transcript and refines one idea.
+  - `ideas.ts`: the idea finder and the refiner (DeepSeek). The refiner changes one arc or one
+    idea. Only `npm run eval` uses the idea finder, as the baseline for the arc finder.
+  - `arcs.ts`: the arc finder (DeepSeek). It maps a transcript and finds its narrative arcs.
+    The app uses it for each new transcript. Its rules follow the rubric in `evals/README.md`.
   - `vision.ts`: the layout checker (OpenAI). It reads one rendered slide.
+  - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
+  - `visuals.ts`: the 3D slide-art and character-sheet generator (OpenAI GPT Image).
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
 `import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.

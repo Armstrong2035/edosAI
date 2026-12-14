@@ -21,6 +21,13 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `eb-garamond-latin-600-normal.woff2` | EB Garamond | 600 | normal |
 | `eb-garamond-latin-400-italic.woff2` | EB Garamond | 400 | italic |
 | `eb-garamond-latin-500-italic.woff2` | EB Garamond | 500 | italic |
+| `archivo-black-latin-400-normal.woff2` | Archivo Black | 400 | normal |
+| `bricolage-grotesque-latin-700-normal.woff2` | Bricolage Grotesque | 700 | normal |
+| `bricolage-grotesque-latin-800-normal.woff2` | Bricolage Grotesque | 800 | normal |
+| `dela-gothic-one-latin-400-normal.woff2` | Dela Gothic One | 400 | normal |
+| `radio-canada-big-latin-400-normal.woff2` | Radio Canada Big | 400 | normal |
+| `radio-canada-big-latin-600-normal.woff2` | Radio Canada Big | 600 | normal |
+| `radio-canada-big-latin-700-normal.woff2` | Radio Canada Big | 700 | normal |
 
 ## Source and licence
 

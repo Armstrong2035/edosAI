@@ -119,9 +119,10 @@ The renderer then embeds them as base64 `@font-face` rules. Put all CSS in one
 |---|---|---|
 | `{{slide_role}}` | the system | on `<body data-role>` |
 | `{{slide_type}}` | the system | on `<body data-type>`; empty in a template without slide types |
+| `{{slide_palette}}` | the system | 0-based index into `schema.palette`, for rotating per-slide grounds (`data-palette="{{slide_palette}}"`) |
 | `{{slide_number}}` | the system | the current slide, from 1 |
 | `{{slide_count}}` | the system | the total in the set |
-| `{{hook}}` `{{body}}` `{{cta}}` | the model | one per slot you declare |
+| `{{hook}}` `{{body}}` `{{cta}}` | the model | one per slot you declare (`image` slots resolve to offline `data:image/...` URIs) |
 
 Slot names are yours to choose. `hook`, `body` and `cta` are only a common set.
 
@@ -163,14 +164,16 @@ This tells the model what to write. It never describes design.
 }
 ```
 
-- `type` is `short_text`, `paragraph` or `auto`. The system fills `auto` slots.
+- `type` is `short_text`, `paragraph`, `image` or `auto`. The system fills `auto` slots. For an `image` slot, the writer produces a concise visual brief, the art tool generates or keys a cutout PNG, and the renderer injects a local `data:image/...` URI into `<img data-image-slot="<name>" src="{{<name>}}">`.
 - `applies_to` is `slide_1_only`, `middle_slides`, `last_slide_only` or `all_slides`.
 - `soft_char_limit` guides the model. Auto-fit is the real check.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
-- `group` is optional. It is the heading of the style in the Style dropdown, such as a brand
-  or a collection. A style without a group sits under "General".
-- `description` is optional. It is one line about the look, for the Styles library. The model
-  never sees it.
+- `group` is optional. It is the name of the brand of the style. The Brands screen and the
+  style lists use it. A style without a group has no brand. The Brands screen writes this
+  field when a person moves a style, or renames or deletes a brand. A group with no brand
+  record gets one when the server starts.
+- `description` is optional. It is one line about the look, for the style cards on the Brands
+  screen. The model never sees it.
 - `slide_number_pad` is optional. A value of 2 prints the counter as `01 / 08`.
 - `fonts` is optional. See "Fonts" below.
 

@@ -1,0 +1,69 @@
+{
+  "slide_count": 8,
+  "slides": [
+    {
+      "slide_index": 1,
+      "type": "purple_cow",
+      "headline": "36 hours for one honest result.",
+      "twist": "Why Revibe refuses the ten-minute shortcut. Swipe for the proof.",
+      "art": "3D studio sculpture metaphor for Revibe"
+    },
+    {
+      "slide_index": 2,
+      "type": "cast_point",
+      "headline": "Built by craft, not templates.",
+      "body": "Most defaults look identical in two seconds. Specific work earns trust before the second slide.",
+      "art": "3D studio scene showing hands-on craft for Revibe"
+    },
+    {
+      "slide_index": 3,
+      "type": "cast_flip",
+      "headline": "Every part has one clear job.",
+      "body": "When nothing is filler, people read to the end and remember who made it.",
+      "art": "3D precision mechanism cutout for Revibe"
+    },
+    {
+      "slide_index": 4,
+      "type": "speech_bubble",
+      "headline": "Zero rush jobs.",
+      "quote": "“Why not ship the default version today?”",
+      "body": "Because fixing generic work later costs twice as much as doing it right once.",
+      "art": "3D character reacting beside speech bubble for Revibe"
+    },
+    {
+      "slide_index": 5,
+      "type": "checklist",
+      "headline": "Just the real ingredients.",
+      "lead": "That is the whole recipe.",
+      "item_1": "✓ Real facts & figures",
+      "item_2": "✓ Clear point of view",
+      "item_3": "✗ Hype adjectives",
+      "item_4": "✗ Washed-out filler",
+      "art": "3D studio checklist prop for Revibe"
+    },
+    {
+      "slide_index": 6,
+      "type": "worked_sum",
+      "headline": "The maths.",
+      "formula_lines": "Clear brief\n+ sharp constraints\n+ patient craft",
+      "verdict": "= Revibe standard",
+      "takeaway": "You pay for substance, not noise."
+    },
+    {
+      "slide_index": 7,
+      "type": "comparison",
+      "headline": "Shortcut vs. craft.",
+      "left_title": "Rushed default",
+      "left_body": "Same slogans as everyone else. Forgotten before the scroll stops.",
+      "right_title": "Revibe way",
+      "right_body": "Concrete proof, unmistakable voice, built to last."
+    },
+    {
+      "slide_index": 8,
+      "type": "cta_close",
+      "headline": "Start with one real step.",
+      "offer": "Studio-quality flyer carousels with bold contrast and zero AI cliches",
+      "action_tag": "yourbrand.com"
+    }
+  ]
+}

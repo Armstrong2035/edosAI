@@ -46,10 +46,11 @@ const PROBE = "probe ".repeat(600);
  */
 const inPage = (revealHidden: boolean) => `(() => {
   var boxes = Array.prototype.slice.call(document.querySelectorAll('[data-autofit]'));
+  var images = Array.prototype.slice.call(document.querySelectorAll('[data-image-slot]'));
   if (${revealHidden}) {
     // Blocks for other slide roles are hidden. Reveal every one so each box can
     // be measured, whatever class names the template uses.
-    boxes.forEach(function (box) {
+    boxes.concat(images).forEach(function (box) {
       var el = box;
       while (el && el !== document.body) {
         if (window.getComputedStyle(el).display === 'none') el.style.display = 'block';
@@ -58,43 +59,54 @@ const inPage = (revealHidden: boolean) => `(() => {
     });
   } else {
     boxes = boxes.filter(function (box) { return box.getClientRects().length > 0; });
+    images = images.filter(function (img) { return img.getClientRects().length > 0; });
   }
 
-  return boxes.map(function (box) {
-    var slot = box.dataset.slot || '(unnamed)';
-    var children = box.children.length;
-    var content = box.firstElementChild;
+  return {
+    textBoxes: boxes.map(function (box) {
+      var slot = box.dataset.slot || '(unnamed)';
+      var children = box.children.length;
+      var content = box.firstElementChild;
 
-    // Is the line-height unitless? Double the font size and see whether the
-    // line box doubles with it.
-    var original = box.style.fontSize;
-    box.style.fontSize = '50px';
-    var lh50 = parseFloat(window.getComputedStyle(box).lineHeight);
-    box.style.fontSize = '100px';
-    var lh100 = parseFloat(window.getComputedStyle(box).lineHeight);
-    box.style.fontSize = original;
-    var scales = !isNaN(lh50) && !isNaN(lh100) && lh100 > lh50 * 1.6;
+      // Is the line-height unitless? Double the font size and see whether the
+      // line box doubles with it.
+      var original = box.style.fontSize;
+      box.style.fontSize = '50px';
+      var lh50 = parseFloat(window.getComputedStyle(box).lineHeight);
+      box.style.fontSize = '100px';
+      var lh100 = parseFloat(window.getComputedStyle(box).lineHeight);
+      box.style.fontSize = original;
+      var scales = !isNaN(lh50) && !isNaN(lh100) && lh100 > lh50 * 1.6;
 
-    // Is the box bounded? Fill it far past capacity and see whether the content
-    // grows taller than the box. If it never does, the box has no fixed height,
-    // and neither auto-fit nor the overflow check can work on it.
-    var bounded = false;
-    var before = content ? content.textContent : '';
-    if (content) {
-      content.textContent = ${JSON.stringify(PROBE)};
-      bounded = content.scrollHeight > box.clientHeight + 1;
-      content.textContent = before;
-    }
+      // Is the box bounded? Fill it far past capacity and see whether the content
+      // grows taller than the box. If it never does, the box has no fixed height,
+      // and neither auto-fit nor the overflow check can work on it.
+      var bounded = false;
+      var before = content ? content.textContent : '';
+      if (content) {
+        content.textContent = ${JSON.stringify(PROBE)};
+        bounded = content.scrollHeight > box.clientHeight + 1;
+        content.textContent = before;
+      }
 
-    return {
-      slot: slot,
-      children: children,
-      hasFitMin: box.dataset.fitMin !== undefined,
-      lineHeightScales: scales,
-      bounded: bounded,
-      boxHeight: box.clientHeight
-    };
-  });
+      return {
+        slot: slot,
+        children: children,
+        hasFitMin: box.dataset.fitMin !== undefined,
+        lineHeightScales: scales,
+        bounded: bounded,
+        boxHeight: box.clientHeight
+      };
+    }),
+    imageBoxes: images.map(function (img) {
+      var rect = img.getBoundingClientRect();
+      return {
+        slot: img.dataset.imageSlot || '(unnamed)',
+        width: rect.width,
+        height: rect.height
+      };
+    })
+  };
 })()`;
 
 /**
@@ -167,14 +179,21 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
       const size = await page.evaluate(
         "({ w: document.body.scrollWidth, h: document.body.scrollHeight })",
       );
-      const measured = (await page.evaluate(inPage(!typed))) as Array<{
-        slot: string;
-        children: number;
-        hasFitMin: boolean;
-        lineHeightScales: boolean;
-        bounded: boolean;
-        boxHeight: number;
-      }>;
+      const inPageOut = (await page.evaluate(inPage(!typed))) as {
+        textBoxes: Array<{
+          slot: string;
+          children: number;
+          hasFitMin: boolean;
+          lineHeightScales: boolean;
+          bounded: boolean;
+          boxHeight: number;
+        }>;
+        imageBoxes: Array<{
+          slot: string;
+          width: number;
+          height: number;
+        }>;
+      };
 
       // The font guard runs after the boxes are revealed, so it sees the text
       // of every role in an older template.
@@ -182,7 +201,12 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
         fontGuardSource(schema.fonts ?? []),
       )) as FontProblem[];
 
-      return { size: size as { w: number; h: number }, measured, fonts };
+      return {
+        size: size as { w: number; h: number },
+        measured: inPageOut.textBoxes,
+        imageBoxes: inPageOut.imageBoxes,
+        fonts,
+      };
     } finally {
       page.off("request", onRequest);
     }
@@ -222,7 +246,27 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
 
   // ---- one box per non-auto slot -----------------------------------------
   const measuredSlots = new Set(results.measured.map((m) => m.slot));
+  const measuredImages = new Map(results.imageBoxes.map((m) => [m.slot, m]));
   for (const name of pass.expected) {
+    if (schema.slots[name]?.type === "image") {
+      const img = measuredImages.get(name);
+      if (!img) {
+        findings.push({
+          level: "error",
+          slot: where(name),
+          message: typed
+            ? "no visible [data-image-slot] element carries this image slot when this type renders"
+            : "no [data-image-slot] element carries this image slot",
+        });
+      } else if (img.width <= 0 || img.height <= 0) {
+        findings.push({
+          level: "error",
+          slot: where(name),
+          message: `the image slot measures ${Math.round(img.width)}x${Math.round(img.height)}px. Give its frame a fixed non-zero size.`,
+        });
+      }
+      continue;
+    }
     if (!measuredSlots.has(name)) {
       findings.push({
         level: "error",
@@ -237,7 +281,7 @@ async function checkPass(template: TemplateRecord, html: string, pass: Pass): Pr
   // A typed slide must not show a box of a slot that its type does not use.
   // That box would render empty, or show a value from a different type.
   if (typed) {
-    for (const slot of measuredSlots) {
+    for (const slot of [...measuredSlots, ...measuredImages.keys()]) {
       if (pass.expected.includes(slot)) continue;
       if (schema.slots[slot]?.type === "auto") continue;
       findings.push({

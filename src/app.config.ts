@@ -40,6 +40,17 @@ export interface AppConfig {
     apifyTimeoutSeconds: number;
   };
 
+  /** Cross-platform carousel intelligence scanner (Apify actors + image cache). */
+  intel: {
+    tiktokActor: string;
+    instagramActor: string;
+    youtubeCommunityActor: string;
+    youtubeActor: string;
+    apifyTimeoutSeconds: number;
+    imageTimeoutSeconds: number;
+    maxImageBytes: number;
+  };
+
   render: {
     /** 1 renders at the template's own pixel size. 2 renders for retina. */
     deviceScaleFactor: number;
@@ -79,6 +90,15 @@ export const appConfig: AppConfig = {
     captionsBackend: "library",
     retryWaitSeconds: [30, 60, 120],
     apifyTimeoutSeconds: 300,
+  },
+  intel: {
+    tiktokActor: "clockworks~tiktok-scraper",
+    instagramActor: "apify~instagram-scraper",
+    youtubeCommunityActor: "parsebird~youtube-community-posts-scraper",
+    youtubeActor: "streamers~youtube-scraper",
+    apifyTimeoutSeconds: 300,
+    imageTimeoutSeconds: 20,
+    maxImageBytes: 12 * 1024 * 1024,
   },
   render: {
     deviceScaleFactor: 1,

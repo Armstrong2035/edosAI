@@ -13,7 +13,16 @@ import { estimateCostUsd } from "./pricing.js";
  * tests or evaluation scripts can install their own recorder in memory.
  */
 
-export type ModelToolName = "find_ideas" | "refine_idea" | "write_slides" | "rewrite_slot" | "check_slide";
+export type ModelToolName =
+  | "find_ideas"
+  | "find_arcs"
+  | "refine_idea"
+  | "write_slides"
+  | "rewrite_slot"
+  | "check_slide"
+  | "analyze_carousel"
+  | "write_carousel_study"
+  | "generate_slide_art";
 
 export type ModelProvider = "deepseek" | "openai";
 

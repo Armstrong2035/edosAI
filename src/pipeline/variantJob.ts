@@ -1,14 +1,17 @@
+import fs from "node:fs";
 import path from "node:path";
 import { config, visionEnabled } from "../config.js";
 import {
   listSlidesForVariant,
   recordVisionCheck,
-  setSlideImage,
+  saveSlideRender,
   updateVariant,
   upsertSlide,
 } from "../db/repo.js";
-import { readTemplateHtml } from "../templates/registry.js";
+import { slotsForSlide } from "../templates/inject.js";
+import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { renderSlide, renderSlides, type RenderedSlide } from "../render/renderer.js";
+import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
 import { getArchetype } from "../archetypes/store.js";
@@ -73,6 +76,55 @@ export async function runVariantJob(
     contentByIndex.set(slide.slide_index, slide);
   }
 
+  // --- 1b. 3D cutout visuals for any "image" slots --------------------------
+  const hasImageSlots = Object.values(template.slot_schema.slots).some((d) => d.type === "image");
+  if (hasImageSlots) {
+    fs.mkdirSync(outDir, { recursive: true });
+    const sheetPath = characterSheetPath(template);
+    const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
+
+    await Promise.all(
+      validated.slides.map(async (slide) => {
+        const slideType = typeof slide.type === "string" ? slide.type : undefined;
+        const activeSlots = slotsForSlide(
+          template.slot_schema,
+          slide.slide_index,
+          validated.slide_count,
+          slideType,
+        );
+        let updated = false;
+        for (const slotName of activeSlots) {
+          if (template.slot_schema.slots[slotName]?.type !== "image") continue;
+          const brief = typeof slide[slotName] === "string" ? slide[slotName] : "";
+          const art = await TOOLS.generate_slide_art({
+            kind: "slide_art",
+            mode: visualMode,
+            visualBrief: brief,
+            brandName: template.slot_schema.group,
+            characterBrief: template.slot_schema.visuals?.character_brief,
+            characterSheetPath: sheetPath,
+          });
+          if (!art.ok) {
+            console.warn(
+              `[variant ${variant.id}] 3D visual failed for slide ${slide.slide_index}.${slotName}: ${art.error.message}`,
+            );
+            continue;
+          }
+          const artFile = path.join(
+            outDir,
+            `art-${String(slide.slide_index).padStart(2, "0")}-${slotName}.png`,
+          );
+          fs.writeFileSync(artFile, art.pngBuffer);
+          slide[`_media_${slotName}`] = toStorageRelative(artFile);
+          updated = true;
+        }
+        if (updated) {
+          upsertSlide(variant.id, slide.slide_index, slide);
+        }
+      }),
+    );
+  }
+
   // --- 2. render + DOM overflow check ---------------------------------------
   let rendered = await renderSlides(template, templateHtml, validated.slides, outDir);
   let offending = rendered.filter((r) => r.overflow.offenders.length > 0);
@@ -131,22 +183,15 @@ export async function runVariantJob(
   }
 
   // Record images regardless — a failed variant is still worth inspecting.
+  // The fit of each slide stays with it, for the touch-up.
   const slideRows = listSlidesForVariant(variant.id);
   for (const row of slideRows) {
     const match = rendered.find((r) => r.slide_index === row.slide_index);
-    if (match) setSlideImage(row.id, toStorageRelative(match.image_path));
+    if (match) saveSlideRender(row.id, toStorageRelative(match.image_path), slotFits(match.measurements));
   }
 
   if (offending.length > 0) {
-    const detail = offending
-      .map(
-        (o) =>
-          `slide ${o.slide_index}: ${o.overflow.offenders
-            .map((f) => `${f.slot} still overflows at the ${f.finalFontSize}px floor`)
-            .join("; ")}`,
-      )
-      .join(" | ");
-
+    const detail = overflowDetail(offending.map((o) => ({ slide_index: o.slide_index, fit: slotFits(o.measurements) })));
     updateVariant(variant.id, { status: "failed_validation", error: detail });
     return;
   }

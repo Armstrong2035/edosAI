@@ -7,6 +7,7 @@ import type {
   RunStatus,
   SlideContent,
   SlideRecord,
+  SlotFit,
   SlotSchema,
   TemplateRecord,
   VariantStatus,
@@ -276,10 +277,17 @@ interface SlideRow {
   slide_index: number;
   content_json: string;
   image_path: string | null;
+  fit: string | null;
+  edited: string | null;
 }
 
 function toSlide(row: SlideRow): SlideRecord {
-  return { ...row, content_json: JSON.parse(row.content_json) as SlideContent };
+  return {
+    ...row,
+    content_json: JSON.parse(row.content_json) as SlideContent,
+    fit: row.fit ? (JSON.parse(row.fit) as SlotFit[]) : null,
+    edited: row.edited ? (JSON.parse(row.edited) as string[]) : [],
+  };
 }
 
 export function upsertSlide(
@@ -301,8 +309,14 @@ export function upsertSlide(
   return toSlide(row);
 }
 
-export function setSlideImage(slideId: number, imagePath: string): void {
-  db().prepare(`UPDATE slides SET image_path = ? WHERE id = ?`).run(imagePath, slideId);
+/** Keeps the result of one render of a slide: its image and the fit of its text slots. */
+export function saveSlideRender(slideId: number, imagePath: string, fit: SlotFit[]): void {
+  db().prepare(`UPDATE slides SET image_path = ?, fit = ? WHERE id = ?`).run(imagePath, JSON.stringify(fit), slideId);
+}
+
+/** Sets the slots of a slide that a person changed by hand. */
+export function setSlideEdited(slideId: number, slots: string[]): void {
+  db().prepare(`UPDATE slides SET edited = ? WHERE id = ?`).run(slots.length ? JSON.stringify(slots) : null, slideId);
 }
 
 export function listSlidesForVariant(variantId: number): SlideRecord[] {
@@ -313,6 +327,11 @@ export function listSlidesForVariant(variantId: number): SlideRecord[] {
 }
 
 /* -------------------------------------------------------------- vision checks */
+
+/** Removes the verdicts of a slide, because they describe an image that a touch-up replaced. */
+export function clearVisionChecks(slideId: number): void {
+  db().prepare(`DELETE FROM vision_checks WHERE slide_id = ?`).run(slideId);
+}
 
 export function recordVisionCheck(slideId: number, verdict: VisionVerdict): void {
   db()

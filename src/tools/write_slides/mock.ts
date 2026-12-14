@@ -88,6 +88,8 @@ export function generateMockContent(
 
       if (def.type === "paragraph") {
         slide[name] = packSentences(pool, cursor, limit);
+      } else if (def.type === "image") {
+        slide[name] = clampToLimit(`3D studio visual: ${pool[cursor]!}`, limit);
       } else if (name === "cta") {
         const ctas = ["Save this for later", "Share it forward", "Start here", "Try it today"];
         slide[name] = clampToLimit(ctas[variantIndex % ctas.length]!, limit);

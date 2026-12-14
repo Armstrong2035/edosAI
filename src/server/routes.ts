@@ -14,7 +14,8 @@ import {
 import { slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
-import { config, usingMockLLM, visionEnabled } from "../config.js";
+import { config, imagesEnabled, usingMockLLM, visionEnabled } from "../config.js";
+import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
 import {
   getRun,
   getTemplate,
@@ -28,14 +29,21 @@ import {
   listVisionChecksForVariant,
 } from "../db/repo.js";
 import { rerunVariant, startRun } from "../pipeline/runner.js";
-import { DEFAULT_IDEAS, IDEA_REASON_CHARS, MAX_IDEAS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
+import {
+  type TouchupErrorCode,
+  type TouchupResult,
+  editSlideText,
+  readSlotTexts,
+  replaceSlideArt,
+} from "../pipeline/touchup.js";
+import { IDEA_REASON_CHARS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
 import { TOOLS } from "../tools/registry.js";
 import type { YoutubeErrorCode } from "../tools/fetch_youtube_transcript/tool.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
 import {
   type IdeaRecord,
   type Transcript,
-  addIdeas,
+  addArcs,
   createTranscript,
   deleteTranscript,
   getIdea,
@@ -43,10 +51,11 @@ import {
   ideaForRun,
   listIdeas,
   listTranscripts,
+  stylesOfIdea,
   updateIdea,
   updateTranscript,
 } from "../transcripts/store.js";
-import { toAbsolute } from "../storage/paths.js";
+import { toAbsolute, versioned } from "../storage/paths.js";
 
 export const api = express.Router();
 
@@ -55,6 +64,9 @@ api.get("/health", (_req, res) => {
     ok: true,
     contentSource: usingMockLLM ? "mock" : "deepseek",
     visionCheck: visionEnabled ? `${config.vision.model} @ ${config.vision.sampleRate}` : "off",
+    visual3d: imagesEnabled ? config.images.model : "mock",
+    intelScanner: config.intel.apifyToken ? "apify" : usingMockLLM ? "mock" : "needs_apify_token",
+    visionDeconstruct: config.vision.apiKey !== "" ? config.vision.model : usingMockLLM ? "mock" : "text_fallback",
     jobConcurrency: config.jobConcurrency,
     renderConcurrency: config.renderConcurrency,
   });
@@ -67,6 +79,8 @@ api.get("/templates", (_req, res) => {
       slug: t.slug,
       name: t.name,
       group: t.slot_schema.group ?? null,
+      direction: t.slot_schema.direction ?? null,
+      visuals: t.slot_schema.visuals ?? null,
       description: t.slot_schema.description ?? "",
       kind: t.slot_schema.kind ?? "html",
       width: t.width,
@@ -259,13 +273,13 @@ api.post("/youtube/transcript", async (req, res) => {
   res.json(out.transcript);
 });
 
-/** The idea of a run, with its place in the transcript. Null for a run from one text. */
+/** The arc or idea of a run, with its place in the transcript. Null for a run from one text. */
 function ideaInfo(runId: number) {
   const idea = ideaForRun(runId);
   if (!idea) return null;
   const t = getTranscript(idea.source_id);
   const times = t ? timesOf(t.segments, idea.ranges) : { start: null, end: null };
-  return { id: idea.id, transcript_id: idea.source_id, position: idea.position, ...times, time_text: timeText(times) };
+  return { id: idea.id, kind: idea.kind, transcript_id: idea.source_id, position: idea.position, ...times, time_text: timeText(times) };
 }
 
 const timeText = (t: { start: number | null; end: number | null }) =>
@@ -281,6 +295,9 @@ function ideaOut(t: Transcript, i: IdeaRecord) {
     time_text: timeText(times),
     // The text that the ranges give, so that the browser can show a hand edit.
     range_text: textOf(t.segments, i.ranges),
+    // The setting of an arc, for the person to read. The run does not get it.
+    context_text: i.context.length ? textOf(t.segments, i.context) : "",
+    context_time_text: i.context.length ? timeText(timesOf(t.segments, i.context)) : "",
     run: run
       ? {
           id: run.id,
@@ -298,13 +315,14 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
   const last = t.segments[t.segments.length - 1];
   return {
     id: t.id,
+    kind: t.kind,
     title: t.title,
     created_at: t.created_at,
     timed: t.timed,
     duration: t.timed && last ? last.end : null,
     duration_text: t.timed && last ? formatTime(last.end) : "",
     characters: t.text.length,
-    template_id: t.template_id,
+    template_ids: t.template_ids,
     variants: t.variants,
     counts: { draft: count("draft"), approved: count("approved"), rejected: count("rejected"), total: ideas.length },
     // True while the run of an approved idea is at work.
@@ -312,23 +330,34 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
       const r = i.run_id ? getRun(i.run_id) : null;
       return !!r && (r.status === "pending" || r.status === "running");
     }),
-    ...(withIdeas ? { segments: t.segments, ideas: ideas.map((i) => ideaOut(t, i)) } : {}),
+    ...(withIdeas ? { segments: t.segments, sections: t.sections, ideas: ideas.map((i) => ideaOut(t, i)) } : {}),
   };
 }
 
-/** The archetypes that a style can use. The model suggests only these. */
-function usableArchetypes(templateId: number | null): Archetype[] {
-  const style = templateId ? getTemplate(templateId) : null;
-  return listArchetypes().filter((a) => !style || !fitProblem(style.slot_schema, style.name, a));
+/** The archetypes that each style of a list can use. The model suggests only these. */
+function usableArchetypes(templateIds: number[]): Archetype[] {
+  const styles = stylesOf(templateIds);
+  return listArchetypes().filter((a) => fitsEveryStyle(a, styles));
 }
 
-/** Reads a style id and a variant count, as the run form sends them. */
-function runSettings(body: { template_id?: unknown; variants?: unknown }): { templateId?: number; variants?: number } | string {
-  const out: { templateId?: number; variants?: number } = {};
-  if (body.template_id !== undefined) {
-    const id = Number(body.template_id);
-    if (!Number.isInteger(id) || !getTemplate(id)) return `unknown template id ${String(body.template_id)}`;
-    out.templateId = id;
+/**
+ * Clears the archetype of a draft arc when it does not fit each of its
+ * styles, because approval would refuse it. The model then chooses.
+ */
+function clearUnfitArchetype(t: Transcript, idea: IdeaRecord): void {
+  if (idea.status !== "draft" || !idea.archetype) return;
+  const archetype = getArchetype(idea.archetype);
+  if (archetype && fitsEveryStyle(archetype, stylesOf(stylesOfIdea(t, idea)))) return;
+  updateIdea(idea.id, { archetype: null });
+}
+
+/** Reads a style list and a variant count, as the run settings send them. */
+function runSettings(body: { template_ids?: unknown; variants?: unknown }): { templateIds?: number[]; variants?: number } | string {
+  const out: { templateIds?: number[]; variants?: number } = {};
+  if (body.template_ids !== undefined) {
+    const ids = readStyleIds(body.template_ids);
+    if (typeof ids === "string") return ids;
+    out.templateIds = ids;
   }
   if (body.variants !== undefined) {
     const n = Number(body.variants);
@@ -343,11 +372,11 @@ api.get("/transcripts", (_req, res) => {
 });
 
 /**
- * Cuts a transcript into segments and finds the ideas in it. The ideas are
- * drafts. Nothing is generated until the person approves an idea.
+ * Cuts a transcript into segments and finds the arcs in it. The arcs are
+ * drafts. Nothing is generated until the person approves an arc.
  */
 api.post("/transcripts", async (req, res) => {
-  const body = req.body as { input_text?: unknown; max_ideas?: unknown; template_id?: unknown; variants?: unknown; title?: unknown };
+  const body = req.body as { input_text?: unknown; template_ids?: unknown; variants?: unknown; title?: unknown };
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
   if (text.length < MIN_SOURCE_CHARS) {
     res.status(400).json({ error: `the transcript must have at least ${MIN_SOURCE_CHARS} characters` });
@@ -355,11 +384,6 @@ api.post("/transcripts", async (req, res) => {
   }
   if (text.length > MAX_SOURCE_CHARS) {
     res.status(400).json({ error: `the transcript must have at most ${MAX_SOURCE_CHARS} characters` });
-    return;
-  }
-  const max = body.max_ideas === undefined ? DEFAULT_IDEAS : Number(body.max_ideas);
-  if (!Number.isInteger(max) || max < 1 || max > MAX_IDEAS) {
-    res.status(400).json({ error: `max_ideas must be an integer from 1 to ${MAX_IDEAS}` });
     return;
   }
   const settings = runSettings(body);
@@ -372,13 +396,9 @@ api.post("/transcripts", async (req, res) => {
     res.status(400).json({ error: "the transcript has no text" });
     return;
   }
-  const found = await TOOLS.find_ideas({
-    segments: parsed.segments,
-    maxIdeas: max,
-    archetypes: usableArchetypes(settings.templateId ?? null),
-  });
+  const found = await TOOLS.find_arcs({ segments: parsed.segments });
   if (!found.ok) {
-    res.status(502).json({ error: `The model did not split the transcript. ${found.error.message}` });
+    res.status(502).json({ error: `The model did not find the arcs. ${found.error.message}` });
     return;
   }
   try {
@@ -391,10 +411,11 @@ api.post("/transcripts", async (req, res) => {
       title: givenTitle || (first.length > 60 ? `${first.slice(0, 57).trim()}…` : first),
       timed: parsed.timed,
       segments: parsed.segments,
-      templateId: settings.templateId ?? null,
+      sections: found.sections,
+      templateIds: settings.templateIds ?? [],
       variants: settings.variants ?? 2,
     });
-    addIdeas(id, found.ideas, parsed.segments);
+    addArcs(id, found.arcs, parsed.segments);
     res.status(201).json({ id });
   } catch (err) {
     // The handler is async, so Express does not catch a database error here.
@@ -417,7 +438,7 @@ api.put("/transcripts/:id", (req, res) => {
     res.status(404).json({ error: "transcript not found" });
     return;
   }
-  const body = req.body as { title?: unknown; template_id?: unknown; variants?: unknown };
+  const body = req.body as { title?: unknown; template_ids?: unknown; variants?: unknown };
   const settings = runSettings(body);
   if (typeof settings === "string") {
     res.status(400).json({ error: settings });
@@ -429,7 +450,12 @@ api.put("/transcripts/:id", (req, res) => {
     return;
   }
   updateTranscript(t.id, { ...settings, title });
-  res.json(transcriptOut(getTranscript(t.id)!, true));
+  const fresh = getTranscript(t.id)!;
+  // New styles reach each arc that uses the styles of the transcript.
+  if (settings.templateIds) {
+    for (const idea of listIdeas(t.id).filter((i) => i.template_ids === null)) clearUnfitArchetype(fresh, idea);
+  }
+  res.json(transcriptOut(fresh, true));
 });
 
 api.delete("/transcripts/:id", (req, res) => {
@@ -442,16 +468,16 @@ api.delete("/transcripts/:id", (req, res) => {
   res.status(204).end();
 });
 
-/** Finds a draft idea and its transcript, or sends the error. */
+/** Finds a draft arc or idea and its transcript, or sends the error. */
 function draftIdea(req: express.Request, res: express.Response): { idea: IdeaRecord; t: Transcript } | null {
   const idea = getIdea(Number(req.params.id));
   const t = idea ? getTranscript(idea.source_id) : null;
   if (!idea || !t) {
-    res.status(404).json({ error: "idea not found" });
+    res.status(404).json({ error: "arc or idea not found" });
     return null;
   }
   if (idea.status === "approved") {
-    res.status(409).json({ error: "this idea is approved and its run started, so it cannot change" });
+    res.status(409).json({ error: `this ${idea.kind} is approved and its run started, so it cannot change` });
     return null;
   }
   return { idea, t };
@@ -472,8 +498,18 @@ api.put("/ideas/:id", (req, res) => {
     ranges?: unknown;
     archetype?: unknown;
     suggestion?: { archetype?: unknown; reason?: unknown };
+    template_ids?: unknown;
   };
   const f: Parameters<typeof updateIdea>[1] = {};
+  // A list gives the arc its own styles. Null, or the list of the transcript, gives it the styles of its transcript again.
+  if (body.template_ids !== undefined) {
+    const ids = body.template_ids === null ? null : readStyleIds(body.template_ids);
+    if (typeof ids === "string") {
+      res.status(400).json({ error: ids });
+      return;
+    }
+    f.template_ids = ids && !sameStyles(ids, t.template_ids) ? ids : null;
+  }
   if (typeof body.title === "string") {
     f.title = body.title.replace(/\s+/g, " ").trim().slice(0, 120);
     if (!f.title) {
@@ -508,13 +544,14 @@ api.put("/ideas/:id", (req, res) => {
   if (typeof body.text === "string") {
     const text = body.text.trim();
     if (text.length < 40) {
-      res.status(400).json({ error: "the text of an idea must have at least 40 characters" });
+      res.status(400).json({ error: `the text of an ${idea.kind} must have at least 40 characters` });
       return;
     }
     f.text = text;
     f.text_edited = text !== textOf(t.segments, f.ranges ?? idea.ranges);
   }
   updateIdea(idea.id, f);
+  if (f.template_ids !== undefined) clearUnfitArchetype(t, getIdea(idea.id)!);
   res.json(ideaOut(t, getIdea(idea.id)!));
 });
 
@@ -538,10 +575,10 @@ api.post("/ideas/:id/refine", async (req, res) => {
     idea,
     otherRanges: others.map((r) => [r]),
     note,
-    archetypes: usableArchetypes(t.template_id),
+    archetypes: usableArchetypes(stylesOfIdea(t, idea)),
   });
   if (!refined.ok) {
-    res.status(502).json({ error: `The model did not refine the idea. ${refined.error.message}` });
+    res.status(502).json({ error: `The model did not refine the ${idea.kind}. ${refined.error.message}` });
     return;
   }
   const out = refined.idea;
@@ -587,21 +624,22 @@ api.post("/ideas/:id/approve", (req, res) => {
   if (!found) return;
   const { idea, t } = found;
   if (idea.status !== "draft") {
-    res.status(409).json({ error: "only a draft idea can be approved. Restore it first" });
+    res.status(409).json({ error: `only a draft ${idea.kind} can be approved. Restore it first` });
     return;
   }
-  if (!t.template_id || !getTemplate(t.template_id)) {
-    res.status(400).json({ error: "pick a style for this transcript first" });
+  const templateIds = stylesOf(stylesOfIdea(t, idea)).map((s) => s.id);
+  if (!templateIds.length) {
+    res.status(400).json({ error: `pick at least one style for this ${idea.kind} first` });
     return;
   }
   if (idea.text.trim().length < 40) {
-    res.status(400).json({ error: "the text of an idea must have at least 40 characters" });
+    res.status(400).json({ error: `the text of an ${idea.kind} must have at least 40 characters` });
     return;
   }
   try {
     const run = startRun({
       inputText: idea.text,
-      templateIds: [t.template_id],
+      templateIds,
       variantsPerTemplate: t.variants,
       archetype: idea.archetype,
       title: idea.title,
@@ -630,18 +668,10 @@ api.post("/runs", (req, res) => {
     return;
   }
 
-  const templateIds = Array.isArray(body.template_ids)
-    ? body.template_ids.map(Number).filter((n) => Number.isInteger(n))
-    : [];
-  if (templateIds.length === 0) {
-    res.status(400).json({ error: "select at least one template" });
+  const templateIds = readStyleIds(body.template_ids);
+  if (typeof templateIds === "string") {
+    res.status(400).json({ error: templateIds });
     return;
-  }
-  for (const id of templateIds) {
-    if (!getTemplate(id)) {
-      res.status(400).json({ error: `unknown template id ${id}` });
-      return;
-    }
   }
 
   const variants = Number(body.variants_per_template);
@@ -731,18 +761,6 @@ api.get("/runs/:id", (req, res) => {
   });
 });
 
-/**
- * Adds the file's change time to a storage URL. Storage files are cached for
- * an hour, so without it a browser shows an old preview after a re-render.
- */
-function versioned(url: string, file: string): string {
-  try {
-    return `${url}?v=${Math.round(fs.statSync(file).mtimeMs)}`;
-  } catch {
-    return url;
-  }
-}
-
 /** The archetype a run used, in the shape the dashboard shows. Null when the model chose. */
 function archetypeInfo(key: string | null) {
   if (!key) return null;
@@ -755,15 +773,23 @@ function archetypeInfo(key: string | null) {
  * The words of one slide, slot by slot, in the order of its type, with the
  * soft limit of each slot. The dashboard shows them under "Show text".
  */
-function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideCount: number) {
+function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideCount: number, edited: string[]) {
   const index = Number(content.slide_index);
   const type = typeof content.type === "string" ? content.type : undefined;
-  return slotsForSlide(schema, index, slideCount, type).map((name) => ({
-    name,
-    text: typeof content[name] === "string" ? (content[name] as string) : "",
-    limit: softLimitFor(schema, name, type),
-    guidance: schema.slots[name]?.guidance ?? "",
-  }));
+  return slotsForSlide(schema, index, slideCount, type).map((name) => {
+    const slotDef = schema.slots[name];
+    const mediaRel = typeof content[`_media_${name}`] === "string" ? (content[`_media_${name}`] as string) : "";
+    const mediaAbs = mediaRel ? toAbsolute(mediaRel) : "";
+    return {
+      name,
+      kind: slotDef?.type ?? "short_text",
+      text: typeof content[name] === "string" ? (content[name] as string) : "",
+      limit: softLimitFor(schema, name, type),
+      guidance: slotDef?.guidance ?? "",
+      edited: edited.includes(name),
+      media_url: mediaRel && fs.existsSync(mediaAbs) ? versioned(`/storage/${mediaRel}`, mediaAbs) : null,
+    };
+  });
 }
 
 function buildVariant(
@@ -785,12 +811,69 @@ function buildVariant(
     slides: slides.map((s) => ({
       slide_index: s.slide_index,
       type: typeof s.content_json.type === "string" ? s.content_json.type : null,
-      slots: template ? slideSlots(template.slot_schema, s.content_json, slideCount) : [],
-      image_url: s.image_path ? `/storage/${s.image_path}` : null,
+      slots: template ? slideSlots(template.slot_schema, s.content_json, slideCount, s.edited) : [],
+      // The fit of each text slot at the last render, for the touch-up. Null from before the fit was kept.
+      fit: s.fit,
+      edited: s.edited,
+      image_url: s.image_path ? versioned(`/storage/${s.image_path}`, toAbsolute(s.image_path)) : null,
     })),
     vision_checks: vision,
   };
 }
+
+/** The HTTP status of each touch-up error. */
+const TOUCHUP_STATUS: Record<TouchupErrorCode, number> = {
+  not_found: 404,
+  busy: 409,
+  invalid: 400,
+  overflow: 422,
+  art_failed: 502,
+  render_failed: 500,
+};
+
+/** Sends the result of a touch-up: the variant again, with its new slide, or the error. */
+function sendTouchup(res: express.Response, variantId: number, result: TouchupResult): void {
+  if (!result.ok) {
+    res.status(TOUCHUP_STATUS[result.code]).json({ error: result.message, code: result.code });
+    return;
+  }
+  const variant = getVariant(variantId)!;
+  res.json(buildVariant(variant, getTemplate(variant.template_id)));
+}
+
+/** Gives text slots of one slide of a finished variant new text by hand: { slots: { name: text } }. */
+api.post("/variants/:id/slides/:slideIndex/text", async (req, res) => {
+  const texts = readSlotTexts((req.body as { slots?: unknown } | undefined)?.slots);
+  if (typeof texts === "string") {
+    res.status(400).json({ error: texts, code: "invalid" });
+    return;
+  }
+  const variantId = Number(req.params.id);
+  sendTouchup(res, variantId, await editSlideText(variantId, Number(req.params.slideIndex), texts));
+});
+
+/**
+ * Gives a 3D cutout "image" slot of one slide a new visual: a re-roll from a
+ * new brief, or an upload. A green or magenta screen behind an upload is cut out.
+ */
+api.post("/variants/:id/slides/:slideIndex/visual", async (req, res) => {
+  const body = (req.body ?? {}) as { slot?: unknown; visual_brief?: unknown; image_base64?: unknown };
+  let upload: Buffer | null = null;
+  if (typeof body.image_base64 === "string" && body.image_base64.trim()) {
+    upload = Buffer.from(body.image_base64.replace(/^data:[^;]+;base64,/, ""), "base64");
+    if (upload.byteLength === 0) {
+      res.status(400).json({ error: "uploaded image is empty", code: "invalid" });
+      return;
+    }
+  }
+  const variantId = Number(req.params.id);
+  const result = await replaceSlideArt(variantId, Number(req.params.slideIndex), {
+    slot: typeof body.slot === "string" ? body.slot.trim() : "",
+    brief: typeof body.visual_brief === "string" ? body.visual_brief.trim() : "",
+    upload,
+  });
+  sendTouchup(res, variantId, result);
+});
 
 /** Runs one finished variant again. The model writes new wording. */
 api.post("/variants/:id/rerun", (req, res) => {

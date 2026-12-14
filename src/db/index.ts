@@ -55,16 +55,38 @@ export function db(): Database.Database {
     ["title", "TEXT"],
     ["timed", "INTEGER NOT NULL DEFAULT 0"],
     ["segments", "TEXT"],
-    ["template_id", "INTEGER"],
+    ["sections", "TEXT"],
+    ["template_ids", "TEXT"],
     ["variants", "INTEGER NOT NULL DEFAULT 2"],
   ];
   for (const [name, type] of addSource) {
     if (!sourceColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE sources ADD COLUMN ${name} ${type}`);
   }
+  // Migration for a transcript from before style lists: its one style becomes a list of one.
+  // The old template_id column stays, and nothing reads it after this copy.
+  if (sourceColumns.some((c) => c.name === "template_id")) {
+    handle.exec(`UPDATE sources SET template_ids = json_array(template_id) WHERE template_ids IS NULL AND template_id IS NOT NULL`);
+  }
   handle.exec(`CREATE INDEX IF NOT EXISTS idx_ideas_source ON ideas(source_id)`);
   const ideaColumns = handle.prepare(`PRAGMA table_info(ideas)`).all() as Array<{ name: string }>;
   if (!ideaColumns.some((c) => c.name === "suggested_reason")) {
     handle.exec(`ALTER TABLE ideas ADD COLUMN suggested_reason TEXT NOT NULL DEFAULT ''`);
+  }
+  // Migration for an ideas table from before arcs. Its rows stay ideas.
+  if (!ideaColumns.some((c) => c.name === "kind")) {
+    handle.exec(`ALTER TABLE ideas ADD COLUMN kind TEXT NOT NULL DEFAULT 'idea'`);
+  }
+  if (!ideaColumns.some((c) => c.name === "context")) {
+    handle.exec(`ALTER TABLE ideas ADD COLUMN context TEXT NOT NULL DEFAULT '[]'`);
+  }
+  // Migration for an ideas table from before each arc could have its own styles.
+  if (!ideaColumns.some((c) => c.name === "template_ids")) {
+    handle.exec(`ALTER TABLE ideas ADD COLUMN template_ids TEXT`);
+  }
+  // Migration for a slides table from before the touch-up. An old slide has no fit until it renders again.
+  const slideColumns = handle.prepare(`PRAGMA table_info(slides)`).all() as Array<{ name: string }>;
+  for (const name of ["fit", "edited"]) {
+    if (!slideColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE slides ADD COLUMN ${name} TEXT`);
   }
 
   instance = handle;

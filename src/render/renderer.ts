@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
+import { toImageDataUrl } from "../llm/openai.js";
+import { toAbsolute } from "../storage/paths.js";
 import { injectSlide } from "../templates/inject.js";
 import { AUTOFIT_SOURCE, type FitMeasurement } from "./autofit.js";
 import { withPage } from "./browser.js";
@@ -20,6 +22,22 @@ export interface RenderedSlide {
  * The overflow check runs after auto-fit, so a reported offender means the text
  * still spills at the font-size floor — a real failure, not a sizing hiccup.
  */
+/** Resolves any attached `_media_<slot>` file on disk into a local data URI for offline rendering. */
+function resolveMediaSlots(schema: TemplateRecord["slot_schema"], content: SlideContent): SlideContent {
+  let copy: SlideContent | null = null;
+  for (const [name, def] of Object.entries(schema.slots)) {
+    if (def.type !== "image") continue;
+    const mediaRel = content[`_media_${name}`];
+    if (typeof mediaRel !== "string" || !mediaRel) continue;
+    const abs = toAbsolute(mediaRel);
+    if (!fs.existsSync(abs)) continue;
+    const b64 = fs.readFileSync(abs).toString("base64");
+    copy ??= { ...content };
+    copy[name] = toImageDataUrl(b64);
+  }
+  return copy ?? content;
+}
+
 export async function renderSlide(
   template: TemplateRecord,
   templateHtml: string,
@@ -27,7 +45,7 @@ export async function renderSlide(
   slideCount: number,
   outFile: string,
 ): Promise<RenderedSlide> {
-  const html = injectSlide(templateHtml, template.slot_schema, content, slideCount);
+  const html = injectSlide(templateHtml, template.slot_schema, resolveMediaSlots(template.slot_schema, content), slideCount);
 
   return withPage(async (page) => {
     await page.setViewportSize({ width: template.width, height: template.height });

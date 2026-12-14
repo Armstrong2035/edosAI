@@ -1,9 +1,13 @@
 /* ======================================================================
    Edos dashboard, v2.
    The screens and the behaviour follow the v2 design export. The data comes
-   from the server API: transcripts, ideas, runs, styles and archetypes.
+   from the server API: transcripts with their arcs (ideas in older transcripts), runs, styles and archetypes.
    ====================================================================== */
 import { detectText, nameBlocks, removeText, slotFromBlock } from "./recreate.js";
+import { createIntelModule } from "./intel.js";
+import { createDirectionsModule } from "./directions.js";
+import { createBrandsModule } from "./brands.js";
+import { STYLE_SLUG, createNewStyleModule, slugFrom } from "./newStyle.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -55,27 +59,28 @@ function fmtTime(s) {
 }
 
 /* ---------- State ---------- */
-const SPLIT_AT = 1500; // a text of this length or more goes to the idea finder
+const SPLIT_AT = 1500; // a text of this length or more goes to the arc finder
 const state = {
   health: null,
   templates: [],
   archetypes: [],
   transcripts: [],
-  create: { text: "", styleId: null, variants: 2, most: 5, archetype: "", route: null, ytUrl: "", ytTitle: "" },
-  focus: {}, // transcript id → index of the idea in view
+  // brandId is a brand id, "none" for the styles with no brand, or null until the form picks one.
+  create: { text: "", brandId: null, styleIds: null, variants: 2, archetype: "", route: null, ytUrl: "", ytTitle: "" },
+  focus: {}, // transcript id → index of the arc or idea in view
   done: {}, // transcript id → true after the last decision
   editing: false,
   runView: {},
   cmp: {},
   openText: {},
-  lib: { q: "", f: "all" },
+  lib: { q: "", f: "all", brand: "all" },
   t: null, // the open transcript
   run: null, // the open run
   results: null, // the runs on the results page
   proposal: null, // a refine preview that waits for "Use this"
   arch: { key: null, draft: null, dirty: false },
   poll: null,
-  pending: {}, // idea id → the promise of its last save
+  pending: {}, // arc or idea id → the promise of its last save
   rc: null, // a template from images, while the person works on it
 };
 
@@ -104,6 +109,18 @@ const styleById = (id) => state.templates.find((t) => t.id === Number(id)) || nu
 const isTyped = (t) => !!(t && t.slide_types && t.slide_types.length);
 const archByKey = (key) => state.archetypes.find((a) => a.key === key) || null;
 const fitFor = (a, style) => (a && style ? a.fits.find((f) => f.template_id === style.id) : null) || null;
+/** The styles of a list of ids that still exist. */
+const stylesIn = (ids) => (ids || []).map(styleById).filter(Boolean);
+/** The names of a list of styles, such as "Bold Quote + Dark Gradient". */
+const styleNames = (list) => (list.length <= 2 ? list.map((s) => s.name).join(" + ") : `${list[0].name} + ${list.length - 1} more`);
+
+/** The fit of an archetype to a list of styles. It fits when it fits each style. Its count spans the counts of the styles. */
+function fitAll(a, styles) {
+  const fits = styles.map((s) => fitFor(a, s));
+  const bad = fits.find((f) => f && !f.ok);
+  if (!a || !styles.length || bad || fits.some((f) => !f)) return { ok: false, problem: bad ? bad.problem : "", count: null };
+  return { ok: true, problem: "", count: { min: Math.min(...fits.map((f) => f.count.min)), max: Math.max(...fits.map((f) => f.count.max)) } };
+}
 const ratioOf = (w, h) => (w && h ? `${w} / ${h}` : "4 / 5");
 const canvasOf = (t) => (t ? `${t.width} × ${t.height}` : "");
 const countText = (c) => (!c ? "" : c.min === c.max ? String(c.min) : `${c.min}–${c.max}`);
@@ -149,27 +166,27 @@ function confirmDlg(title, body, okLabel, onOk, onCancel) {
   };
 }
 
-function styleOptions(sel) {
+/** Every style, under the name of its brand, as [brand name, styles] pairs. The styles with no brand come last. */
+function stylesByBrand() {
   const groups = new Map();
   for (const t of state.templates) {
-    const g = t.group || "General";
+    const g = brands.brandOfStyle(t.id)?.name || "No brand";
     if (!groups.has(g)) groups.set(g, []);
     groups.get(g).push(t);
   }
-  return [...groups.entries()]
-    .map(([g, list]) => `<optgroup label="${esc(g)}">${list.map((t) => `<option value="${t.id}" ${t.id === Number(sel) ? "selected" : ""}>${esc(t.name)}</option>`).join("")}</optgroup>`)
-    .join("");
+  return [...groups.entries()].sort(([a], [b]) => (a === "No brand") - (b === "No brand"));
 }
 
-/** The archetype options for a style. One that the style cannot use is disabled, or left out. */
-function archOptions(style, sel, opts = {}) {
+/** The archetype options for a list of styles. One that a style of the list cannot use is disabled, or left out. */
+function archOptions(styles, sel, opts = {}) {
+  const unfit = styles.length > 1 ? "not for each of these styles" : "not for this style";
   return (
     `<option value="" ${sel ? "" : "selected"}>Let the model choose</option>` +
     state.archetypes
       .map((a) => {
-        const fit = fitFor(a, style);
+        const fit = fitAll(a, styles);
         const mark = opts.suggested === a.key ? " (suggested)" : "";
-        if (!fit || !fit.ok) return opts.hideUnfit ? "" : `<option value="${esc(a.key)}" disabled>${esc(a.name)} · not for this style</option>`;
+        if (!fit.ok) return opts.hideUnfit ? "" : `<option value="${esc(a.key)}" disabled>${esc(a.name)} · ${unfit}</option>`;
         return `<option value="${esc(a.key)}" ${a.key === sel ? "selected" : ""}>${esc(a.name)} · ${countText(fit.count)} slides${mark}</option>`;
       })
       .join("")
@@ -178,7 +195,7 @@ function archOptions(style, sel, opts = {}) {
 
 function updateNavCount() {
   const n = state.transcripts.reduce((a, t) => a + t.counts.draft, 0);
-  $("#nav-count").innerHTML = n ? ` <span class="count" aria-label="${n} ideas to review">${n}</span>` : "";
+  $("#nav-count").innerHTML = n ? ` <span class="count" aria-label="${plural(n, "draft")} to review">${n}</span>` : "";
 }
 
 async function loadTranscripts() {
@@ -217,7 +234,8 @@ function thumbs(run, g, v, label) {
       const failed = failedAt.has(k);
       const flag = flags.get(k);
       const tl = typeLabel(s.type, k, count);
-      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", overflow" : ""}${flag ? ", vision check" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Overflow</span>' : ""}${flag ? '<span class="flag">· Check</span>' : ""}</span></button></div>`;
+      const edited = s.edited && s.edited.length;
+      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", overflow" : ""}${flag ? ", vision check" : ""}${edited ? ", edited by hand" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Overflow</span>' : ""}${flag ? '<span class="flag">· Check</span>' : ""}${edited ? '<span class="ed">· Edited</span>' : ""}</span></button></div>`;
     })
     .join("")}</div>`;
 }
@@ -253,47 +271,113 @@ const minFor = (route) => (route === "split" ? 200 : 40);
 
 function viewCreate() {
   const c = state.create;
-  return `<div class="wrap narrow create">
-    <div class="head"><h1 tabindex="-1" class="pfocus">Paste a transcript or a short text.</h1><p>Edos splits a long text into ideas for you to review. A short text goes straight to one run.</p></div>
-    <form id="cf" class="compose" novalidate>
-      <label class="sr-only" for="cf-text">Input text</label>
-      <textarea class="textarea" id="cf-text" placeholder="Paste here" aria-describedby="cf-count cf-route cf-err">${esc(c.text)}</textarea>
-      <div class="compose-meta"><span id="cf-count" aria-live="polite"></span><span id="cf-route" class="route" aria-live="polite"></span></div>
-      <div class="ytrow">
-        <input class="input" id="cf-yt" type="text" placeholder="Or paste a YouTube link — Edos fetches the transcript" aria-label="YouTube link" value="${esc(c.ytUrl)}">
-        <button type="button" class="btn" id="cf-yt-go">${ic("play")} Fetch transcript</button>
-      </div>
-      <p class="err" id="cf-err" hidden></p>
-      <div id="cf-setline"></div>
-      <div class="create-act"><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Split into ideas</button><button type="button" class="link" id="cf-ex-t">Use an example transcript</button><button type="button" class="link" id="cf-ex-s">Use an example short text</button></div>
+  return `<div class="wrap create">
+    <div class="pagehead"><div><p class="eyebrow">Create</p><h1 tabindex="-1" class="pfocus">Turn one talk into a week of carousels</h1></div>
+      <p class="lede">Edos finds the arcs in a long text for you to review. An arc is one claim of the speaker that can carry one carousel. A short text goes straight to one run.</p></div>
+    <form id="cf" class="create-grid" novalidate>
+      <section class="card compose" aria-label="Input">
+        <div class="ytrow">
+          <label class="ytfield">${ic("play")}<span class="sr-only">YouTube link</span><input id="cf-yt" type="text" placeholder="Paste a YouTube link to fetch its transcript" value="${esc(c.ytUrl)}"></label>
+          <button type="button" class="btn" id="cf-yt-go">Fetch transcript</button>
+        </div>
+        <label class="sr-only" for="cf-text">Input text</label>
+        <textarea class="textarea" id="cf-text" placeholder="Or paste a transcript or a short text here" aria-describedby="cf-count cf-route cf-err">${esc(c.text)}</textarea>
+        <p class="err" id="cf-err" hidden></p>
+        <div class="compose-meta">
+          <div class="od-cluster"><span id="cf-count" class="count-text" aria-live="polite"></span><span id="cf-route" class="route-chip" aria-live="polite"></span></div>
+          <div class="od-cluster"><button type="button" class="btn btn-sm" id="cf-ex-t">Example transcript</button><button type="button" class="btn btn-sm" id="cf-ex-s">Example short text</button></div>
+        </div>
+      </section>
+      <aside class="card output" aria-labelledby="out-h">
+        <div class="output-head"><h2 class="eyebrow" id="out-h">Output</h2><a href="#/design/brands">Manage brands</a></div>
+        <div id="cf-setline" class="od-stack" style="--od-gap:18px"></div>
+        <div class="output-foot"><p id="cf-sum"></p><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Find the arcs</button></div>
+      </aside>
     </form>
-    <section class="recent" aria-labelledby="rc-h"><h2 id="rc-h">Recent</h2>${libRows(libItems().slice(0, 4), false)}<p style="margin-top:12px"><a class="link" href="#/library">Open the library</a></p></section>
+    <section class="recent" aria-labelledby="rc-h"><h2 id="rc-h" class="eyebrow">Recent</h2>${recentCards(libItems().slice(0, 4))}</section>
   </div>`;
 }
 
-function setlineHTML(c) {
-  const st = styleById(c.styleId);
-  if (!st) return `<p class="err">No styles found. Add a style to the templates folder.</p>`;
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** The aspect ratio of a style, such as 4:5. */
+const aspectOf = (t) => {
+  const g = gcd(t.width, t.height) || 1;
+  return `${t.width / g}:${t.height / g}`;
+};
+const styleFacts = (t) => `${aspectOf(t)} · ${t.min_slides}–${t.max_slides} slides`;
+const ROUTES = [
+  ["auto", "By length"],
+  ["split", "Find arcs"],
+  ["single", "One run"],
+];
+
+/** The brand of the Create form: the brand it picked, or the brand of its first style. */
+function createBrandKey(c) {
+  const options = brands.choices();
+  if (c.brandId !== null && options.some((o) => brands.sameKey(o.key, c.brandId))) return c.brandId;
+  const styles = stylesIn(c.styleIds);
+  if (styles.length) return brands.keyOfStyle(styles[0].id);
+  return options.length ? options[0].key : "none";
+}
+
+/**
+ * Keeps the styles of the Create form inside its brand. A list of null means
+ * that the person did not choose yet, so the form takes the first style of
+ * the brand. It returns the styles of the brand.
+ */
+function fitCreateToBrand(c) {
+  c.brandId = createBrandKey(c);
+  const list = brands.stylesFor(c.brandId);
+  if (c.styleIds === null) {
+    const first = list.find(isTyped) || list[0];
+    c.styleIds = first ? [first.id] : [];
+  }
+  c.styleIds = c.styleIds.filter((id) => list.some((t) => t.id === id));
+  const chosen = stylesIn(c.styleIds);
+  if (c.archetype && chosen.length && !fitAll(archByKey(c.archetype), chosen).ok) c.archetype = "";
+  return list;
+}
+
+/** The brand picker of the output card: the avatar, the brand and its facts. */
+function brandPickHTML(key) {
+  const brand = brands.sameKey(key, "none") ? null : brands.byId(key);
+  const options = brands
+    .choices()
+    .map((o) => `<option value="${o.key}" ${brands.sameKey(o.key, key) ? "selected" : ""}>${esc(o.label)}</option>`)
+    .join("");
+  return `<div class="brandpick">${brands.avatar(brand, 40)}<div class="brandpick-text"><label class="sr-only" for="cf-brand">Brand</label><select class="brandpick-select" id="cf-brand">${options}</select><span class="hint">${esc(brands.meta(brand, key))}</span></div></div>`;
+}
+
+/** The settings of the output card. The panel is always open, so each control keeps an id for focus. */
+function setlineHTML(c, list) {
+  if (!brands.choices().length) return `<p class="err">No styles found. Make a brand and its styles on the Brands screen.</p>`;
+  const pick = brandPickHTML(c.brandId);
+  if (!list.length) {
+    const brand = brands.byId(c.brandId);
+    return `${pick}<p class="hint">${esc(brand ? brand.name : "This brand")} has no styles yet. <a href="#/design/new-style${brand ? `/${brand.id}` : ""}">Add a style to it</a>.</p>`;
+  }
   const r = routeOf(c);
-  const a = archByKey(c.archetype);
-  const summary =
-    r === "split"
-      ? `<strong>${esc(st.name)}</strong> · <strong>${plural(c.variants, "variant")}</strong> for each idea · up to <strong>${plural(c.most, "idea")}</strong>`
-      : `<strong>${esc(st.name)}</strong> · <strong>${plural(c.variants, "variant")}</strong> · <strong>${a ? esc(a.name) : "the model chooses the archetype"}</strong>`;
-  return `<details class="setline-d" id="cf-set"><summary class="setline"><span>${summary}</span><span class="link accent" aria-hidden="true">Change</span><span class="sr-only">Change settings</span></summary>
-    <div class="setpanel">
-      <div class="field"><label class="label" for="cf-style">Style</label><select class="select" id="cf-style">${styleOptions(c.styleId)}</select><span class="hint">${canvasOf(st)} · ${st.min_slides}–${st.max_slides} slides</span></div>
-      <div class="field"><label class="label" for="cf-var">${r === "split" ? "Variants for each idea" : "Variants"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More variants">${ic("plus")}</button></div></div>
-      ${
-        r === "split"
-          ? `<div class="field"><label class="label" for="cf-most">Most ideas</label><input class="input" id="cf-most" type="number" min="1" max="10" value="${c.most}" style="max-width:96px"><span class="hint">Edos can find fewer.</span></div>`
-          : `<div class="field"><label class="label" for="cf-arch">Narrative archetype</label><select class="select" id="cf-arch">${archOptions(st, c.archetype)}</select></div>`
-      }
-      <fieldset class="field" style="border:0;padding:0;margin:0"><legend class="label" style="margin-bottom:6px">What to do with the text</legend>
-        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="auto" ${!c.route ? "checked" : ""}>Decide from the length</label>
-        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="split" ${c.route === "split" ? "checked" : ""}>Always split into ideas</label>
-        <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="radio" name="cf-route" value="single" ${c.route === "single" ? "checked" : ""}>Always make one run</label></fieldset>
-    </div></details>`;
+  const chosen = stylesIn(c.styleIds);
+  const styleList = `<fieldset class="stylelist"><legend class="label">${r === "split" ? "Styles for the arcs" : "Styles"} · ${chosen.length} of ${list.length}</legend><div class="od-scroll" style="max-height:260px">${list
+    .map((t) => `<label><input type="checkbox" id="cf-style-${t.id}" data-style="${t.id}" ${c.styleIds.includes(t.id) ? "checked" : ""}>${esc(t.name)}<span class="meta">${styleFacts(t)}</span></label>`)
+    .join("")}</div>${r === "split" ? `<span class="hint">Each arc starts with these styles. You can change the styles of one arc when you review it.</span>` : ""}</fieldset>`;
+  const archField =
+    r === "split" ? "" : `<div class="field"><label class="label" for="cf-arch">Archetype</label><select class="select" id="cf-arch" ${chosen.length ? "" : "disabled"}>${archOptions(chosen, c.archetype)}</select></div>`;
+  return `${pick}${styleList}
+    <div class="two-up">
+      <div class="field"><label class="label" for="cf-var">${r === "split" ? "Variants for each arc" : "Variants"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer variants">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More variants">${ic("plus")}</button></div></div>
+      ${archField}
+    </div>
+    <div class="field"><span class="label" id="cf-route-l">Route</span><div class="seg" role="group" aria-labelledby="cf-route-l">${ROUTES.map(
+      ([v, n]) => `<button type="button" id="cf-route-${v}" data-route="${v}" aria-pressed="${(c.route || "auto") === v}">${n}</button>`,
+    ).join("")}</div></div>`;
+}
+
+/** What one approval or one run makes: styles × variants = carousels. */
+function outputSummary(c) {
+  const styles = stylesIn(c.styleIds).length;
+  if (!styles) return brands.stylesFor(c.brandId).length ? "Check at least one style." : "";
+  return `${routeOf(c) === "split" ? "Each approved arc" : "This run"} → <b>${plural(styles, "style")} × ${plural(c.variants, "variant")}</b> = ${plural(styles * c.variants, "carousel")}`;
 }
 
 function bindCreate() {
@@ -302,29 +386,29 @@ function bindCreate() {
   // A redraw removes the focused field. Its blur can send a second change
   // event while the first redraw runs, so a redraw does not start inside one.
   let painting = false;
-  const paint = (keepOpen) => {
+  const paint = (keepFocus) => {
     if (painting) return;
     painting = true;
     try {
-      paintNow(keepOpen);
+      paintNow(keepFocus);
     } finally {
       painting = false;
     }
   };
-  const paintNow = (keepOpen) => {
+  const paintNow = (keepFocus) => {
     const n = ta.value.trim().length;
     const r = routeOf(c);
     const min = minFor(r);
     $("#cf-count").textContent = n < min ? `${n} characters · at least ${min}` : `${n.toLocaleString()} characters`;
-    $("#cf-route").textContent = n < 40 ? "" : r === "split" ? "Edos will split this into ideas." : "Edos will make one run from this.";
-    $("#cf-go").textContent = r === "split" ? "Split into ideas" : "Generate";
-    const open = keepOpen && $("#cf-set") && $("#cf-set").open;
-    const fid = document.activeElement && document.activeElement.id;
-    $("#cf-setline").innerHTML = setlineHTML(c);
-    if (open) {
-      $("#cf-set").open = true;
-      if (fid && $("#" + fid)) $("#" + fid).focus();
-    }
+    $("#cf-route").textContent = n < 40 ? "" : r === "split" ? "Edos will find the arcs in this" : "Edos will make one run from this";
+    $("#cf-go").textContent = r === "split" ? "Find the arcs" : "Generate";
+    // The redraw replaces the settings controls. Give focus back to the control that had it.
+    const focused = document.activeElement;
+    const fid = focused && $("#cf-setline").contains(focused) ? focused.id : "";
+    const list = fitCreateToBrand(c);
+    $("#cf-setline").innerHTML = setlineHTML(c, list);
+    $("#cf-sum").innerHTML = outputSummary(c);
+    if (keepFocus && fid && $("#" + fid)) $("#" + fid).focus();
   };
   const err = (m) => {
     const e = $("#cf-err");
@@ -375,7 +459,7 @@ function bindCreate() {
       ta.value = c.text = out.text;
       paint(false);
       err("");
-      toast("Transcript fetched. Split it into ideas when you are ready.");
+      toast("Transcript fetched. Find the arcs when you are ready.");
     } catch (e) {
       err(`The transcript did not load. ${e.message}`);
     } finally {
@@ -385,16 +469,25 @@ function bindCreate() {
   });
   $("#cf-setline").addEventListener("change", (e) => {
     const id = e.target.id;
-    if (id === "cf-style") {
-      c.styleId = Number(e.target.value);
-      if (c.archetype && !fitFor(archByKey(c.archetype), styleById(c.styleId))?.ok) c.archetype = "";
+    if (id === "cf-brand") {
+      // The new brand starts from its first style. fitCreateToBrand picks it.
+      c.brandId = e.target.value === "none" ? "none" : Number(e.target.value);
+      c.styleIds = null;
+    } else if (e.target.dataset && e.target.dataset.style) {
+      const sid = Number(e.target.dataset.style);
+      const rest = c.styleIds.filter((x) => x !== sid);
+      c.styleIds = e.target.checked ? [...rest, sid] : rest;
     } else if (id === "cf-var") c.variants = clamp(Math.round(+e.target.value || 1), 1, 10);
-    else if (id === "cf-most") c.most = clamp(Math.round(+e.target.value || 1), 1, 10);
     else if (id === "cf-arch") c.archetype = e.target.value;
-    else if (e.target.name === "cf-route") c.route = e.target.value === "auto" ? null : e.target.value;
     paint(true);
   });
   $("#cf-setline").addEventListener("click", (e) => {
+    const rb = e.target.closest("[data-route]");
+    if (rb) {
+      c.route = rb.dataset.route === "auto" ? null : rb.dataset.route;
+      paint(true);
+      return;
+    }
     const b = e.target.closest("[data-step]");
     if (!b) return;
     c.variants = clamp(c.variants + Number(b.dataset.step), 1, 10);
@@ -408,12 +501,12 @@ function bindCreate() {
     const r = routeOf(c);
     const min = minFor(r);
     if (n < min) {
-      err(n ? `Add ${min - n} more characters. Edos needs at least ${min}${r === "split" ? " to split a text into ideas" : ""}.` : `Paste the text first. Edos needs at least ${min} characters.`);
+      err(n ? `Add ${min - n} more characters. Edos needs at least ${min}${r === "split" ? " to find the arcs in a text" : ""}.` : `Paste the text first. Edos needs at least ${min} characters.`);
       ta.focus();
       return;
     }
-    if (!styleById(c.styleId)) {
-      err("Pick a style first.");
+    if (!stylesIn(c.styleIds).length) {
+      err(brands.stylesFor(c.brandId).length ? "Check at least one style first." : "This brand has no styles yet. Add a style to it on the Brands screen.");
       return;
     }
     if (r === "split") startSplit();
@@ -424,10 +517,10 @@ function bindCreate() {
 async function startSplit() {
   const c = state.create;
   const main = $("#main");
-  const steps = ["Read the transcript", "Find the ideas", "Suggest an archetype for each idea"];
+  const steps = ["Read the transcript", "Map its sections", "Find the arcs"];
   let k = 0;
   const paintW = () => {
-    main.innerHTML = `<div class="wrap narrow"><div class="waiting" role="status" aria-live="polite"><h1 tabindex="-1" class="pfocus">Splitting the transcript</h1><p class="muted">A long transcript can take a minute. Stay on this page until the ideas open.</p><ol>${steps
+    main.innerHTML = `<div class="wrap narrow"><div class="waiting" role="status" aria-live="polite"><h1 tabindex="-1" class="pfocus">Finding the arcs</h1><p class="muted">A long transcript can take a minute. Stay on this page until the arcs open.</p><ol>${steps
       .map((s, i) => `<li class="${i < k ? "done" : i === k ? "now" : ""}">${i < k ? ic("check") : i === k ? ic("spin", "ic-spin") : ic("clock")}${s}</li>`)
       .join("")}</ol></div></div>`;
   };
@@ -441,14 +534,14 @@ async function startSplit() {
     }
   }, 2500);
   try {
-    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, max_ideas: c.most, template_id: c.styleId, variants: c.variants, title: c.ytTitle || undefined } });
+    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, template_ids: c.styleIds, variants: c.variants, title: c.ytTitle || undefined } });
     clearInterval(timer);
     c.text = "";
     c.ytTitle = "";
     c.ytUrl = "";
     const t = await api(`/api/transcripts/${id}`);
     await loadTranscripts();
-    toast(`Edos found ${plural(t.ideas.length, "idea")}. Review them one at a time.`);
+    toast(`Edos found ${plural(t.ideas.length, noun(t))}. Review them one at a time.`);
     location.hash = `#/t/${id}`;
   } catch (e) {
     clearInterval(timer);
@@ -456,7 +549,7 @@ async function startSplit() {
     const el = $("#cf-err");
     if (el) {
       el.hidden = false;
-      el.textContent = `Edos did not split the text. ${e.message}`;
+      el.textContent = `Edos did not find the arcs. ${e.message}`;
     }
   }
 }
@@ -465,8 +558,11 @@ async function startSingle(err) {
   const c = state.create;
   const btn = $("#cf-go");
   btn.disabled = true;
+  const styles = stylesIn(c.styleIds);
+  const templateIds = styles.map((s) => s.id);
+  const arch = c.archetype && fitAll(archByKey(c.archetype), styles).ok ? c.archetype : null;
   try {
-    const { id } = await api("/api/runs", { method: "POST", json: { input_text: c.text, template_ids: [c.styleId], variants_per_template: c.variants, archetype: c.archetype || null } });
+    const { id } = await api("/api/runs", { method: "POST", json: { input_text: c.text, template_ids: templateIds, variants_per_template: c.variants, archetype: arch } });
     c.text = "";
     toast(`Run ${id} started.`);
     location.hash = `#/runs/${id}`;
@@ -481,6 +577,9 @@ async function startSingle(err) {
    ====================================================================== */
 const drafts = (t) => t.ideas.filter((i) => i.status === "draft").length;
 const approvedCount = (t) => t.ideas.filter((i) => i.status === "approved").length;
+/** A transcript holds arcs, or ideas when it is from before arcs. The words follow its kind. */
+const noun = (x) => (x.kind === "arc" ? "arc" : "idea");
+const Noun = (x) => (x.kind === "arc" ? "Arc" : "Idea");
 
 function curIdx(t) {
   if (state.focus[t.id] == null) {
@@ -504,7 +603,6 @@ function ideaPlace(t, i) {
 const partCount = (i) => i.ranges.reduce((n, [a, b]) => n + b - a + 1, 0);
 
 function viewReview(t) {
-  const st = styleById(t.template_id);
   const ap = approvedCount(t);
   const left = drafts(t);
   return `<div class="wrap">
@@ -515,31 +613,77 @@ function viewReview(t) {
           <div class="pop" id="t-more-pop" hidden><button class="link" id="t-rename">Rename</button><button class="link danger" id="t-del">Delete transcript</button></div></div>
         ${ap ? `<a class="btn" href="#/t/${t.id}/results">See the results</a>` : ""}</div>
       <p class="small muted">${t.characters.toLocaleString()} characters · ${plural(t.segments.length, "part")}${t.timed ? ` · ${t.duration_text} long` : " · no timestamps"} · ${esc(when(t.created_at))}</p>
-      <details class="disc" id="t-set"><summary id="t-set-sum">${setSummary(t)}</summary>
-        <div class="setpanel" style="max-width:560px"><div class="field"><label class="label" for="t-style">Style for the runs</label><select class="select" id="t-style">${st ? "" : '<option value="" selected>Pick a style</option>'}${styleOptions(t.template_id)}</select></div>
-        <div class="field"><label class="label" for="t-var">Variants for each idea</label><input class="input" id="t-var" type="number" min="1" max="10" value="${t.variants}" style="max-width:96px"><span class="hint">Applies to ideas that you approve from now on.</span></div></div></details>
+      <details class="disc setcard" id="t-set"><summary id="t-set-sum">${setSummary(t)}</summary>
+        <div class="setpanel" style="max-width:560px">${transcriptStylesHTML(t)}
+        <div class="field"><label class="label" for="t-var">Variants for each ${noun(t)}</label><input class="input" id="t-var" type="number" min="1" max="10" value="${t.variants}" style="max-width:96px"><span class="hint">Applies to ${noun(t)}s that you approve from now on.</span></div></div></details>
     </div>
     <p class="progress">${progressHTML(t)}</p>
-    <div class="tl" role="group" aria-label="Ideas on the transcript timeline">${timelineButtons(t)}</div>
+    <div class="tl" role="group" aria-label="${Noun(t)}s on the transcript timeline">${timelineButtons(t)}</div>
     <div class="tl-ticks" aria-hidden="true">${t.timed ? `<span>0:00</span><span>${esc(t.duration_text)}</span>` : "<span>Start</span><span>End</span>"}</div>
     <div class="review">
-      <nav aria-label="Ideas"><ol class="ilist" id="ilist">${ideaList(t)}</ol><div class="ilist-foot" id="ilist-foot">${left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ideas</button>` : ""}</div></nav>
-      <section id="focus" aria-live="polite">${focusHTML(t)}</section>
+      <nav class="card" aria-label="${Noun(t)}s"><ol class="ilist" id="ilist">${ideaList(t)}</ol><div class="ilist-foot" id="ilist-foot">${left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ${noun(t)}s</button>` : ""}</div></nav>
+      <section class="card" id="focus" aria-live="polite">${focusHTML(t)}</section>
     </div></div>`;
 }
 
+/** The styles that the run of an arc uses: its own list, or the list of its transcript. */
+const ideaStyles = (t, i) => stylesIn(i.template_ids ?? t.template_ids);
+
 const setSummary = (t) => {
-  const st = styleById(t.template_id);
-  return st ? `Runs use ${esc(st.name)} with ${plural(t.variants, "variant")} for each idea` : "Pick a style for the runs";
+  const list = stylesIn(t.template_ids);
+  if (!list.length) return "Pick the styles for the runs";
+  const own = t.ideas.filter((i) => i.status !== "approved" && i.template_ids).length;
+  const ownText = own ? ` · ${plural(own, noun(t))} with ${own === 1 ? "its" : "their"} own styles` : "";
+  return `Runs use ${esc(styleNames(list))} · ${plural(t.variants, "variant")} for each ${noun(t)}${ownText}`;
 };
+
+/** The style checklist of the transcript settings: every style, under the name of its brand. */
+function transcriptStylesHTML(t) {
+  const chosen = t.template_ids;
+  return `<fieldset class="stylelist" id="t-styles"><legend class="label">Styles for the runs · ${stylesIn(chosen).length}</legend><div class="od-scroll" style="max-height:320px">${stylesByBrand()
+    .map(
+      ([g, list]) =>
+        `<span class="sect-label stylelist-group">${esc(g)}</span>${list
+          .map((s) => `<label><input type="checkbox" id="t-style-${s.id}" data-tstyle="${s.id}" ${chosen.includes(s.id) ? "checked" : ""}>${esc(s.name)}<span class="meta">${styleFacts(s)}</span></label>`)
+          .join("")}`,
+    )
+    .join("")}</div><span class="hint">Each ${noun(t)} that has no styles of its own uses these.</span></fieldset>`;
+}
+
+/**
+ * The style chips of a draft arc. A pressed chip is a style of the arc. The
+ * chips offer the styles of the brands of the arc, in the order of the style
+ * list, so that a chip stays in its place when it changes.
+ */
+function arcStylesHTML(t, i) {
+  const chosen = ideaStyles(t, i);
+  const ids = chosen.map((s) => s.id);
+  const keys = [...new Set(ids.map((id) => String(brands.keyOfStyle(id))))];
+  const offered = chosen.length
+    ? state.templates.filter((s) => ids.includes(s.id) || keys.includes(String(brands.keyOfStyle(s.id))))
+    : state.templates;
+  const n = chosen.length;
+  const count = n ? `${plural(n, "style")} × ${plural(t.variants, "variant")} = ${plural(n * t.variants, "carousel")}` : "No style yet";
+  const source = i.template_ids
+    ? `Its own styles · <button type="button" class="link" id="i-styles-reset">Use the transcript styles</button>`
+    : "The styles of the transcript";
+  return `<div class="arc-styles"><span class="sect-label" id="i-styles-l">Styles for this ${noun(t)}</span>
+    <div class="stylechips" role="group" aria-labelledby="i-styles-l">${offered
+      .map((s) => {
+        const on = ids.includes(s.id);
+        return `<button type="button" class="stylechip" id="i-style-${s.id}" data-arcstyle="${s.id}" aria-pressed="${on}">${ic(on ? "check" : "plus")}${esc(s.name)}</button>`;
+      })
+      .join("")}</div>
+    <p class="small muted">${count} · ${source}</p></div>`;
+}
 const progressHTML = (t) => {
   const left = drafts(t);
-  return `<strong>${approvedCount(t)} of ${t.ideas.length} approved</strong><span class="muted">${left ? plural(left, "idea") + " to review" : "All ideas reviewed"}</span>`;
+  return `<strong>${approvedCount(t)} of ${t.ideas.length} approved</strong><span class="muted">${left ? plural(left, noun(t)) + " to review" : `All ${noun(t)}s reviewed`}</span>`;
 };
 function timelineButtons(t) {
   const c = curIdx(t);
   return t.ideas
-    .map((i, k) => `<button type="button" data-go="${k}" data-s="${i.status === "rejected" ? "skipped" : i.status}" style="--w:${partCount(i)}" aria-current="${k === c}" aria-label="Idea ${i.position}, ${esc(i.title)}, ${ideaStateText(i)}, ${esc(ideaPlace(t, i))}">${i.position}</button>`)
+    .map((i, k) => `<button type="button" data-go="${k}" data-s="${i.status === "rejected" ? "skipped" : i.status}" style="--w:${partCount(i)}" aria-current="${k === c}" aria-label="${Noun(t)} ${i.position}, ${esc(i.title)}, ${ideaStateText(i)}, ${esc(ideaPlace(t, i))}">${i.position}</button>`)
     .join("");
 }
 function ideaList(t) {
@@ -566,7 +710,14 @@ function excerptHTML(t, i) {
     .join("");
 }
 
-function planHTML(i, st) {
+/** The setting of an arc: text that a reader needs, but that the run does not get. */
+function contextHTML(i) {
+  if (!i.context_text) return "";
+  const when = i.context_time_text ? ` · <span class="mono">${esc(i.context_time_text)}</span>` : "";
+  return `<details class="disc"><summary>Context${when}</summary><p class="small muted" style="margin-top:8px">${esc(i.context_text)}</p><p class="hint">The setting of the arc. The run does not use this text.</p></details>`;
+}
+
+function planHTML(i, styles) {
   const a = archByKey(i.archetype);
   const sug = archByKey(i.suggested);
   let why;
@@ -574,41 +725,43 @@ function planHTML(i, st) {
   else if (sug && i.archetype !== i.suggested) why = `You changed this from ${esc(sug.name)}.`;
   else why = a ? "" : "The model chooses the narrative and the slide types when the run starts.";
   if (!a) return `<div class="plan"><span class="sect-label">Planned slides</span><p><strong>Let the model choose</strong></p>${why ? `<p class="why">${why}</p>` : ""}</div>`;
-  const fit = fitFor(a, st);
-  return `<div class="plan"><span class="sect-label">Planned slides</span><p><strong>${esc(a.name)}</strong> <span class="muted small">· ${fit && fit.ok ? countText(fit.count) : esc(a.range_text)} slides</span></p>${a.steps ? orderChips(a.steps) : a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}${fit && !fit.ok ? `<p class="err">${esc(fit.problem)}</p>` : ""}${why ? `<p class="why">${why}</p>` : ""}</div>`;
+  const fit = fitAll(a, styles);
+  return `<div class="plan"><span class="sect-label">Planned slides</span><p><strong>${esc(a.name)}</strong> <span class="muted small">· ${fit.ok ? countText(fit.count) : esc(a.range_text)} slides</span></p>${a.steps ? orderChips(a.steps) : a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}${fit.problem ? `<p class="err">${esc(fit.problem)}</p>` : ""}${why ? `<p class="why">${why}</p>` : ""}</div>`;
 }
 
 function nextDraftBtn(t) {
   const d = t.ideas.findIndex((x) => x.status === "draft");
-  return d < 0 ? "" : `<button class="link" data-go="${d}">Next idea to review</button>`;
+  return d < 0 ? "" : `<button class="link" data-go="${d}">Next ${noun(t)} to review</button>`;
 }
 
 function focusHTML(t) {
-  if (!t.ideas.length) return `<div class="done-state"><h2>No ideas</h2><p class="muted">Edos found no ideas in this transcript.</p></div>`;
+  if (!t.ideas.length) return `<div class="done-state"><h2>No ${noun(t)}s</h2><p class="muted">Edos found no ${noun(t)}s in this transcript.</p></div>`;
   if (!t.ideas.some((x) => x.status === "draft") && state.done[t.id]) {
-    return `<div class="done-state"><h2>All ideas reviewed</h2><p class="muted">${plural(approvedCount(t), "idea")} approved. The runs work in the background.</p><a class="btn btn-primary btn-lg" href="#/t/${t.id}/results">See the results</a></div>`;
+    return `<div class="done-state"><h2>All ${noun(t)}s reviewed</h2><p class="muted">${plural(approvedCount(t), noun(t))} approved. The runs work in the background.</p><a class="btn btn-primary btn-lg" href="#/t/${t.id}/results">See the results</a></div>`;
   }
   const i = t.ideas[curIdx(t)];
-  const st = styleById(t.template_id);
-  const meta = `<div class="idea-meta"><span class="mono">Idea ${i.position} of ${t.ideas.length}</span><span class="mono">${esc(ideaPlace(t, i))}</span><span id="saved"></span></div>`;
+  const styles = ideaStyles(t, i);
+  const meta = `<div class="idea-meta"><span class="mono">${Noun(t)} ${i.position} of ${t.ideas.length}</span><span class="mono">${esc(ideaPlace(t, i))}</span><span id="saved"></span></div>`;
   const head = `${meta}<h2 id="i-h">${esc(i.title)}</h2><p class="sum" id="i-sum">${esc(i.summary)}</p>`;
   if (i.status === "approved") {
     return `<div class="idea">${head}${i.run ? `<div class="od-row" data-live-run="${i.run.id}">${runLine(i.run)}</div>` : ""}<div class="acts">${i.run ? `<a class="btn btn-primary" href="#/runs/${i.run.id}">Open the run</a>` : ""}${nextDraftBtn(t)}</div></div>`;
   }
   if (i.status === "rejected") {
-    return `<div class="idea">${head}<p class="muted">You skipped this idea. Edos does not make a run for it.</p><div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
+    return `<div class="idea">${head}<p class="muted">You skipped this ${noun(t)}. Edos does not make a run for it.</p><div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
   }
   return `<div class="idea">${head}
     <div><span class="sect-label">From the transcript</span><div class="excerpt">${excerptHTML(t, i)}</div></div>
-    ${planHTML(i, st)}
+    ${contextHTML(i)}
+    ${planHTML(i, styles)}
+    ${arcStylesHTML(t, i)}
     <p class="err idea-err" id="i-err"></p>
     <div class="acts"><button class="btn btn-primary btn-lg" id="i-approve">Approve and generate</button><button class="btn btn-lg" id="i-skip">Skip</button><button class="link" id="i-edit" aria-expanded="${state.editing}" aria-controls="i-editp">${state.editing ? "Close the editor" : "Edit"}</button></div>
-    <p class="keys"><span><kbd>A</kbd> approve</span><span><kbd>S</kbd> skip</span><span><kbd>E</kbd> edit</span><span><kbd>↑</kbd> <kbd>↓</kbd> other ideas</span></p>
-    ${state.editing ? editHTML(t, i, st) : ""}
+    <p class="keys"><span><kbd>A</kbd> approve</span><span><kbd>S</kbd> skip</span><span><kbd>E</kbd> edit</span><span><kbd>↑</kbd> <kbd>↓</kbd> other ${noun(t)}s</span></p>
+    ${state.editing ? editHTML(t, i, styles) : ""}
   </div>`;
 }
 
-function editHTML(t, i, st) {
+function editHTML(t, i, styles) {
   const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
   const partOpt = (sel) =>
     t.segments
@@ -617,11 +770,11 @@ function editHTML(t, i, st) {
   return `<div class="edit" id="i-editp">
     <div class="edit-grid">
       <div class="field full"><label class="label" for="e-title">Title</label><input class="input" id="e-title" maxlength="120" value="${esc(i.title)}"></div>
-      <div class="field full"><label class="label" for="e-sum">Summary</label><textarea class="textarea" id="e-sum" rows="2" maxlength="300">${esc(i.summary)}</textarea></div>
+      <div class="field full"><label class="label" for="e-sum">${t.kind === "arc" ? "Central idea" : "Summary"}</label><textarea class="textarea" id="e-sum" rows="2" maxlength="300">${esc(i.summary)}</textarea></div>
       <div class="field"><label class="label" for="e-from">From</label><select class="select" id="e-from">${partOpt(span[0])}</select></div>
       <div class="field"><label class="label" for="e-to">To</label><select class="select" id="e-to">${partOpt(span[1])}</select></div>
-      ${i.ranges.length > 1 ? `<p class="hint full">This idea has ${i.ranges.length} parts that are apart. A new From or To makes it one part.</p>` : ""}
-      <div class="field full"><label class="label" for="e-arch">Narrative archetype</label><select class="select" id="e-arch" ${st ? "" : "disabled"}>${st ? archOptions(st, i.archetype || "", { suggested: i.suggested, hideUnfit: true }) : "<option>Pick a style first</option>"}</select></div>
+      ${i.ranges.length > 1 ? `<p class="hint full">This ${noun(t)} has ${i.ranges.length} parts that are apart. A new From or To makes it one part.</p>` : ""}
+      <div class="field full"><label class="label" for="e-arch">Narrative archetype</label><select class="select" id="e-arch" ${styles.length ? "" : "disabled"}>${styles.length ? archOptions(styles, i.archetype || "", { suggested: i.suggested, hideUnfit: true }) : "<option>Pick a style first</option>"}</select></div>
     </div>
     <details class="disc" ${i.text_edited ? "open" : ""}><summary>Text for the run</summary>
       <div class="field" style="margin-top:8px"><label class="sr-only" for="e-text">Text for the run</label><textarea class="textarea" id="e-text" rows="6">${esc(i.text)}</textarea>
@@ -672,7 +825,7 @@ function bindReview(t) {
     $(".tl").innerHTML = timelineButtons(t);
     $(".progress").innerHTML = progressHTML(t);
     const left = drafts(t);
-    $("#ilist-foot").innerHTML = left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ideas</button>` : "";
+    $("#ilist-foot").innerHTML = left > 1 ? `<button class="link" id="t-all">Approve the ${left} remaining ${noun(t)}s</button>` : "";
     if (focusSel) $(focusSel)?.focus();
   };
   const go = (k) => {
@@ -702,10 +855,8 @@ function bindReview(t) {
     approve: async () => {
       const i = t.ideas[curIdx(t)];
       if (!i || i.status !== "draft" || busy) return;
-      if (!t.template_id) {
-        showErr("Pick a style for the runs first. Open the settings above the timeline.");
-        $("#t-set").open = true;
-        $("#t-style").focus();
+      if (!ideaStyles(t, i).length) {
+        showErr(`Pick at least one style for this ${noun(t)} first.`);
         return;
       }
       busy = true;
@@ -713,7 +864,7 @@ function bindReview(t) {
         await (state.pending[i.id] || Promise.resolve());
         const idea = await api(`/api/ideas/${i.id}/approve`, { method: "POST", json: {} });
         putIdea(t, idea);
-        toast(`Approved idea ${i.position}. Run ${idea.run ? idea.run.id : ""} started.`);
+        toast(`Approved ${noun(t)} ${i.position}. Run ${idea.run ? idea.run.id : ""} started.`);
         afterDecision();
       } catch (e) {
         showErr(e.message);
@@ -727,7 +878,7 @@ function bindReview(t) {
       busy = true;
       try {
         putIdea(t, await api(`/api/ideas/${i.id}/status`, { method: "POST", json: { status: "rejected" } }));
-        toast(`Skipped idea ${i.position}.`);
+        toast(`Skipped ${noun(t)} ${i.position}.`);
         afterDecision();
       } catch (e) {
         showErr(e.message);
@@ -761,6 +912,35 @@ function bindReview(t) {
     }
   };
 
+  /** Gives the arc a new style list, or the list of its transcript again with null. */
+  const saveArcStyles = async (i, ids, focusSel) => {
+    const had = i.archetype;
+    await save({ template_ids: ids }, true, focusSel);
+    const fresh = t.ideas.find((x) => x.id === i.id);
+    if (had && fresh && !fresh.archetype) toast(`${archByKey(had)?.name || "The archetype"} does not fit each style. The model chooses the archetype now.`);
+    $("#t-set-sum").innerHTML = setSummary(t);
+  };
+  /** Saves the run settings of the transcript. A new style list can clear the archetype of an arc, so the arcs come back too. */
+  const saveTranscript = async (body, focusSel) => {
+    try {
+      const fresh = await api(`/api/transcripts/${t.id}`, { method: "PUT", json: body });
+      const cleared = t.ideas.filter((x) => x.archetype && fresh.ideas.some((f) => f.id === x.id && !f.archetype)).length;
+      t.template_ids = fresh.template_ids;
+      t.variants = fresh.variants;
+      for (const idea of fresh.ideas) putIdea(t, idea);
+      $("#t-var").value = t.variants;
+      if (body.template_ids) {
+        $("#t-styles").outerHTML = transcriptStylesHTML(t);
+        const clearedText = cleared ? ` The model chooses the archetype of ${plural(cleared, noun(t))} now.` : "";
+        toast(`New runs use ${styleNames(stylesIn(t.template_ids))}.${clearedText}`);
+      }
+      $("#t-set-sum").innerHTML = setSummary(t);
+      refresh(focusSel);
+    } catch (err) {
+      toast(`The change is not saved. ${err.message}`);
+    }
+  };
+
   main.onclick = async (e) => {
     const g = e.target.closest("[data-go]");
     if (g) {
@@ -780,11 +960,18 @@ function bindReview(t) {
         putIdea(t, await api(`/api/ideas/${i.id}/status`, { method: "POST", json: { status: "draft" } }));
         delete state.done[t.id];
         refresh("#i-approve");
-        toast(`Idea ${i.position} is back in review.`);
+        toast(`${Noun(t)} ${i.position} is back in review.`);
       } catch (err) {
         toast(err.message);
       }
-    } else if (id === "e-reset") save({ ranges: i.ranges }, true, "#e-text");
+    } else if (b.dataset.arcstyle) {
+      const sid = Number(b.dataset.arcstyle);
+      const ids = ideaStyles(t, i).map((s) => s.id);
+      const next = ids.includes(sid) ? ids.filter((x) => x !== sid) : [...ids, sid];
+      if (!next.length) showErr(`An ${noun(t)} needs at least one style.`);
+      else saveArcStyles(i, next, `#i-style-${sid}`);
+    } else if (id === "i-styles-reset") saveArcStyles(i, null, "#i-approve");
+    else if (id === "e-reset") save({ ranges: i.ranges }, true, "#e-text");
     else if (id === "e-refine") refine(t, i);
     else if (id === "t-more") {
       const p = $("#t-more-pop");
@@ -794,7 +981,7 @@ function bindReview(t) {
     } else if (id === "t-rename") renameT(t);
     else if (id === "t-del") {
       $("#t-more-pop").hidden = true;
-      confirmDlg(`Delete “${t.title}”?`, "Edos deletes the transcript and its ideas. Runs that already exist stay in the library.", "Delete transcript", async () => {
+      confirmDlg(`Delete “${t.title}”?`, `Edos deletes the transcript and its ${noun(t)}s. Runs that already exist stay in the library.`, "Delete transcript", async () => {
         try {
           await api(`/api/transcripts/${t.id}`, { method: "DELETE" });
           await loadTranscripts();
@@ -806,11 +993,7 @@ function bindReview(t) {
       });
     } else if (id === "t-all") {
       const n = drafts(t);
-      confirmDlg(`Approve ${plural(n, "idea")}?`, "Edos starts one run for each idea, with the settings that each idea has now.", "Approve all", async () => {
-        if (!t.template_id) {
-          toast("Pick a style for the runs first.");
-          return;
-        }
+      confirmDlg(`Approve ${plural(n, noun(t))}?`, `Edos starts one run for each ${noun(t)}, with the settings that each ${noun(t)} has now.`, "Approve all", async () => {
         let ok = 0;
         for (const idea of t.ideas.filter((x) => x.status === "draft")) {
           try {
@@ -818,12 +1001,12 @@ function bindReview(t) {
             putIdea(t, await api(`/api/ideas/${idea.id}/approve`, { method: "POST", json: {} }));
             ok++;
           } catch (err) {
-            toast(`Idea ${idea.position}: ${err.message}`);
+            toast(`${Noun(t)} ${idea.position}: ${err.message}`);
           }
         }
         state.done[t.id] = !t.ideas.some((x) => x.status === "draft");
         refresh();
-        toast(`Approved ${plural(ok, "idea")}. ${plural(ok, "run")} started.`);
+        toast(`Approved ${plural(ok, noun(t))}. ${plural(ok, "run")} started.`);
         $("#focus .btn")?.focus();
         schedulePoll();
       });
@@ -834,7 +1017,7 @@ function bindReview(t) {
       if (p.archetype) Object.assign(body, { archetype: p.archetype, suggestion: { archetype: p.archetype, reason: p.archetype_reason } });
       state.proposal = null;
       await save(body, true, "#e-title");
-      toast("Used the refined idea.");
+      toast(`Used the refined ${noun(t)}.`);
     } else if (b.hasAttribute("data-keepmine")) {
       state.proposal = null;
       $("#e-sug").innerHTML = "";
@@ -844,7 +1027,7 @@ function bindReview(t) {
   main.oninput = (e) => {
     const id = e.target.id;
     if (id === "e-title") {
-      $("#i-h").textContent = e.target.value || "Untitled idea";
+      $("#i-h").textContent = e.target.value || `Untitled ${noun(t)}`;
       later("title", () => e.target.value.trim() && save({ title: e.target.value }, false));
     } else if (id === "e-sum") {
       $("#i-sum").textContent = e.target.value;
@@ -867,26 +1050,17 @@ function bindReview(t) {
       await save({ ranges: [[a, b]] }, true, "#" + id);
     } else if (id === "e-arch") {
       await save({ archetype: e.target.value || null }, true, "#e-arch");
-    } else if (id === "t-style" || id === "t-var") {
-      const body = id === "t-style" ? { template_id: Number(e.target.value) } : { variants: clamp(Math.round(+e.target.value || 1), 1, 10) };
-      try {
-        const fresh = await api(`/api/transcripts/${t.id}`, { method: "PUT", json: body });
-        t.template_id = fresh.template_id;
-        t.variants = fresh.variants;
-        if (id === "t-var") e.target.value = t.variants;
-        if (id === "t-style") {
-          // Clear the archetypes that the new style cannot use.
-          const st = styleById(t.template_id);
-          for (const x of t.ideas.filter((x) => x.status === "draft" && x.archetype && !fitFor(archByKey(x.archetype), st)?.ok)) {
-            await saveIdea(t, x.id, { archetype: null }).catch(() => {});
-          }
-          toast(`New runs from this transcript use ${st ? st.name : "the new style"}.`);
-          refresh();
-        }
-        $("#t-set-sum").innerHTML = setSummary(t);
-      } catch (err) {
-        toast(`The change is not saved. ${err.message}`);
+    } else if (e.target.dataset.tstyle) {
+      const sid = Number(e.target.dataset.tstyle);
+      const rest = t.template_ids.filter((x) => x !== sid);
+      if (!e.target.checked && !rest.length) {
+        e.target.checked = true;
+        toast("Keep at least one style for the runs.");
+        return;
       }
+      await saveTranscript({ template_ids: e.target.checked ? [...rest, sid] : rest }, `#t-style-${sid}`);
+    } else if (id === "t-var") {
+      await saveTranscript({ variants: clamp(Math.round(+e.target.value || 1), 1, 10) }, "#t-var");
     }
   };
   reviewKeys = (e) => {
@@ -940,7 +1114,7 @@ async function refine(t, i) {
     }${a && p.archetype !== i.archetype ? `<span class="range">Archetype: ${esc(a.name)}${p.archetype_reason ? `. ${esc(p.archetype_reason)}` : ""}</span>` : ""}<div class="od-row"><button class="btn btn-sm btn-primary" data-usesug>Use this</button><button class="link" data-keepmine>Keep mine</button></div></div>`;
     $("[data-usesug]").focus();
   } catch (e) {
-    if ($("#e-sug")) $("#e-sug").innerHTML = `<p class="err">The model did not refine the idea. ${esc(e.message)}</p>`;
+    if ($("#e-sug")) $("#e-sug").innerHTML = `<p class="err">The model did not refine the ${noun(t)}. ${esc(e.message)}</p>`;
   } finally {
     const nb = $("#e-refine");
     if (nb) {
@@ -995,7 +1169,7 @@ function resultBody(run, n) {
   if (!g) return `<div class="res-head"><h2>${esc(name)}</h2></div>`;
   const b = bestVariant(g);
   const v = b || g.variants.find((x) => !isDone(x)) || g.variants[0];
-  return `<div class="res-head"><span class="n">Idea ${n}</span><h2>${esc(name)}</h2>${badge(RSTATE, run.status)}<span class="small muted">${c.passed} / ${c.total} passed</span></div>
+  return `<div class="res-head"><span class="n">${Noun(run.idea || {})} ${n}</span><h2>${esc(name)}</h2>${badge(RSTATE, run.status)}<span class="small muted">${c.passed} / ${c.total} passed</span></div>
     ${run.status === "failed" ? `<p class="note" data-tone="err">${ic("x")}No variant passed. Open the run to see why, then rerun a variant.</p>` : thumbs(run, g, v, `${name}, ${b ? "best variant" : "in progress"}`)}
     <div class="res-act">${
       b
@@ -1010,12 +1184,12 @@ function viewResults(t, runs) {
   const left = drafts(t);
   return `<div class="wrap">
     <a class="crumb" href="#/t/${t.id}">${ic("left")}Back to the review</a>
-    <div class="head"><h1 tabindex="-1" class="pfocus">${esc(t.title)}</h1><p>The best variant of each idea is first. Download it, or open the run to compare the others.</p></div>
-    ${left ? `<p class="note">${ic("clock")}<span>${plural(left, "idea")} still to review. <a href="#/t/${t.id}">Continue the review</a></span></p>` : ""}
+    <div class="head"><h1 tabindex="-1" class="pfocus">${esc(t.title)}</h1><p>The best variant of each ${noun(t)} is first. Download it, or open the run to compare the others.</p></div>
+    ${left ? `<p class="note">${ic("clock")}<span>${plural(left, noun(t))} still to review. <a href="#/t/${t.id}">Continue the review</a></span></p>` : ""}
     ${
       runs.length
         ? `<ol class="res">${runs.map(({ run, n }) => `<li data-res="${run.id}">${resultBody(run, n)}</li>`).join("")}</ol>`
-        : `<div class="empty"><h2>No approved ideas yet</h2><p>Approve an idea in the review, and its run appears here.</p><a class="btn btn-primary" href="#/t/${t.id}">Go to the review</a></div>`
+        : `<div class="empty"><h2>No approved ${noun(t)}s yet</h2><p>Approve an ${noun(t)} in the review, and its run appears here.</p><a class="btn btn-primary" href="#/t/${t.id}">Go to the review</a></div>`
     }
   </div>`;
 }
@@ -1053,7 +1227,7 @@ function variantItem(run, g, v) {
     ${
       open
         ? `<div class="vtext">${v.slides
-            .map((s) => `<div class="row"><span><span class="mono muted">${pad2(s.slide_index)}</span> <strong>${esc(typeLabel(s.type, s.slide_index, count))}</strong></span><div>${s.slots.map((sl) => `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}</span><span class="c">${sl.text.length}${sl.limit ? "/" + sl.limit : ""}</span></div>`).join("")}</div></div>`)
+            .map((s) => `<div class="row"><span><span class="mono muted">${pad2(s.slide_index)}</span> <strong>${esc(typeLabel(s.type, s.slide_index, count))}</strong></span><div>${s.slots.map((sl) => `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}${sl.edited ? ' <span class="tag">Edited</span>' : ""}</span><span class="c">${sl.text.length}${sl.limit ? "/" + sl.limit : ""}</span></div>`).join("")}</div></div>`)
             .join("")}</div>`
         : ""
     }
@@ -1101,7 +1275,7 @@ function viewRun(run) {
   return `<div class="wrap">
     ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}Back to the results</a>` : `<a class="crumb" href="#/library">${ic("left")}Library</a>`}
     <div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">${esc(run.title || `Run ${run.id}`)}</h1><div id="run-head">${runHeadHTML(run)}</div></div>
-    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>Run</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Single text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${g.width} × ${g.height}` : ""}</dd><dt>Archetype</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Chosen by the model"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
+    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>Run</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `${Noun(run.idea)} ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Single text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${g.width} × ${g.height}` : ""}</dd><dt>Archetype</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Chosen by the model"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
     <div class="bar"><h2>${plural(total, "variant")}</h2>${total > 1 ? `<div class="seg" role="group" aria-label="View"><button type="button" data-view="list" aria-pressed="${view === "list"}">List</button><button type="button" data-view="compare" aria-pressed="${view === "compare"}">Compare</button></div>` : ""}</div>
     <div id="run-body">${runBody(run)}</div>
   </div>`;
@@ -1131,16 +1305,22 @@ function bindRun() {
       $(`#vc-${b.dataset.text}`).outerHTML = variantItem(state.run, f.g, f.v);
       $(`[data-text="${b.dataset.text}"]`).focus();
     } else if (b.dataset.rerun) {
-      b.disabled = true;
-      try {
-        await api(`/api/variants/${b.dataset.rerun}/rerun`, { method: "POST", json: {} });
-        toast("The variant runs again.");
-        await refreshRun(true);
-        schedulePoll();
-      } catch (err) {
-        b.disabled = false;
-        toast(err.message);
-      }
+      const f = findVariant(state.run, Number(b.dataset.rerun));
+      const edited = f ? f.v.slides.filter((s) => s.edited && s.edited.length).length : 0;
+      const rerun = async () => {
+        b.disabled = true;
+        try {
+          await api(`/api/variants/${b.dataset.rerun}/rerun`, { method: "POST", json: {} });
+          toast("The variant runs again.");
+          await refreshRun(true);
+          schedulePoll();
+        } catch (err) {
+          b.disabled = false;
+          toast(err.message);
+        }
+      };
+      if (!edited) rerun();
+      else confirmDlg(`Rerun variant ${f.v.variant_index + 1}?`, `The model writes new wording. Your hand edits on ${plural(edited, "slide")} go away.`, "Rerun", rerun);
     }
   };
   main.onchange = (e) => {
@@ -1191,7 +1371,7 @@ function openFromClick(e) {
   const [rid, gid, vid, k] = b.dataset.open.split(":").map(Number);
   const run = state.run && state.run.id === rid ? state.run : (state.results || []).find((x) => x.run.id === rid)?.run;
   if (run) {
-    lb = { run, gid, vid, k, opener: b };
+    lb = { run, gid, vid, k, opener: b, drafts: {}, busy: null, error: "" };
     paintLb();
     $("#lightbox").showModal();
     $('[data-lb="close"]').focus();
@@ -1203,6 +1383,39 @@ function lbData() {
   const v = g.variants.find((x) => x.id === lb.vid);
   return { g, v, slides: v.slides.filter((s) => s.image_url) };
 }
+/** The fit of a slide in words, from its last render. Null when the slide has no fit on record. */
+function fitNote(s) {
+  if (!s.fit) return null;
+  const over = s.fit.filter((f) => !f.fits);
+  if (over.length) return { tone: "err", text: over.map((f) => `${f.slot} overflows at the ${f.finalFontSize} px floor`).join(" · ") };
+  const shrunk = s.fit.filter((f) => f.finalFontSize < f.startFontSize);
+  if (!shrunk.length) return { tone: "ok", text: "Fits at the full size" };
+  return { tone: "ok", text: `Fits · ${shrunk.map((f) => `${f.slot} auto-fit ${f.startFontSize} → ${f.finalFontSize} px`).join(" · ")}` };
+}
+
+/** The texts that a person typed in the large view and did not render yet, for each slide. */
+const lbDraft = (vid, k) => (lb.drafts[`${vid}:${k}`] ||= {});
+const charCount = (n, limit) => `${n}${limit ? ` / ${limit}` : ""}`;
+
+/** The text fields of the touch-up. A field keeps what the person typed until the slide renders. */
+function lbTextForm(v, s, slots) {
+  if (!slots.length) return "";
+  const draft = lbDraft(v.id, s.slide_index);
+  const busy = lb.busy === "text";
+  return `<form class="lb-edit" id="lb-edit" novalidate><span class="sect-label">Text</span>${slots
+    .map((sl) => {
+      const value = draft[sl.name] ?? sl.text;
+      const id = `lb-slot-${sl.name}`;
+      const attrs = `class="${sl.kind === "paragraph" ? "textarea" : "input"}" id="${esc(id)}" data-edit-slot="${esc(sl.name)}" maxlength="1000" aria-describedby="${esc(id)}-n"`;
+      return `<div class="field"><div class="lb-slot-head"><label class="label" for="${esc(id)}">${esc(sl.name)}</label>${sl.edited ? '<span class="tag">Edited</span>' : ""}<span class="charcount ${sl.limit && value.length > sl.limit ? "over" : ""}" id="${esc(id)}-n">${charCount(value.length, sl.limit)}</span></div>${
+        sl.kind === "paragraph" ? `<textarea ${attrs} rows="4">${esc(value)}</textarea>` : `<input ${attrs} value="${esc(value)}">`
+      }</div>`;
+    })
+    .join("")}<p class="err" id="lb-err" role="alert">${esc(lb.error || "")}</p>
+    <button class="btn btn-primary" id="lb-render" ${lb.busy || !isDone(v) ? "disabled" : ""}>${busy ? `${ic("spin", "ic-spin")}Rendering` : "Re-render this slide"}</button>
+    <p class="hint">${isDone(v) ? "Auto-fit and the overflow check run again. The other slides stay the same." : "The variant is still at work. You can change its slides when it is done."}</p></form>`;
+}
+
 function paintLb() {
   const { g, v, slides } = lbData();
   const pos = Math.max(0, slides.findIndex((s) => s.slide_index === lb.k));
@@ -1210,13 +1423,127 @@ function paintLb() {
   const count = v.slide_count || v.slides.length;
   const tl = typeLabel(s.type, s.slide_index, count);
   const failed = failedSlides(v).has(s.slide_index);
-  const flag = (v.vision_checks || []).find((c) => c.slide_index === s.slide_index && c.verdict !== "pass");
-  $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><h2 id="lb-title">Variant ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
+  const checks = (v.vision_checks || []).filter((c) => c.slide_index === s.slide_index);
+  const flag = checks.find((c) => c.verdict !== "pass");
+  const fit = fitNote(s);
+  const textSlots = s.slots.filter((sl) => sl.kind !== "image");
+  const imageSlots = s.slots.filter((sl) => sl.kind === "image");
+  const busy = lb.busy || null;
+  $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Touch-up</span><h2 id="lb-title">Variant ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
     <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
-    <aside class="lb-side" aria-label="Slide details"><div><span class="sect-label">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(tl)}</strong></div>
-      ${failed ? `<p class="note" data-tone="err">${ic("x")}${esc(v.error)}</p>` : ""}${flag ? `<p class="note" data-tone="warn">${ic("alert")}Vision check: ${esc((flag.issues || []).join(", ") || flag.note || flag.verdict)}</p>` : ""}
-      <div style="display:grid;gap:12px"><span class="sect-label">Text the model wrote</span>${s.slots.map((sl) => `<div class="lb-slot"><span class="k"><span>${esc(sl.name)}</span><span>${sl.text.length}${sl.limit ? " / " + sl.limit : ""}</span></span><span>${esc(sl.text)}</span></div>`).join("")}</div></aside></div>
+    <aside class="lb-side" aria-label="Slide touch-up"><div><span class="sect-label">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(tl)}</strong></div>
+      ${fit ? `<p class="fitnote" data-tone="${fit.tone}">${esc(fit.text)}</p>` : failed ? `<p class="note" data-tone="err">${ic("x")}${esc(v.error)}</p>` : ""}
+      ${flag ? `<p class="note" data-tone="warn">${ic("alert")}Vision check: ${esc((flag.issues || []).join(", ") || flag.note || flag.verdict)}</p>` : checks.length ? `<p class="small muted">Vision check: no issues</p>` : ""}
+      ${
+        imageSlots.length
+          ? `<div style="display:grid;gap:12px"><span class="sect-label">3D visual cutout</span>${imageSlots
+              .map(
+                (sl) => `<div class="lb-art" data-art-slot="${esc(sl.name)}">
+                  <div class="od-row" style="--od-gap:10px">
+                    ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="3D cutout"></div>` : ""}
+                    <div class="xs muted">Edit the 3D scene prompt to re-roll, or upload a PNG (green/magenta screen backgrounds are cut out automatically).</div>
+                  </div>
+                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="3D visual prompt">${esc(sl.text)}</textarea>
+                  <div class="od-cluster" style="--od-gap:8px">
+                    <button type="button" class="btn btn-sm btn-primary" data-art-reroll="${esc(sl.name)}" ${busy ? "disabled" : ""}>
+                      ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Rendering…` : "Re-roll 3D visual"}
+                    </button>
+                    <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
+                      <input type="file" accept="image/png" data-art-upload="${esc(sl.name)}" hidden ${busy ? "disabled" : ""}>
+                      Upload PNG
+                    </label>
+                  </div>
+                </div>`,
+              )
+              .join("")}</div>`
+          : ""
+      }
+      ${lbTextForm(v, s, textSlots)}</aside></div>
     <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="xs muted">Arrow keys move. Escape closes.</span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
+}
+
+/**
+ * Puts a variant that a touch-up changed into the large view, and into the
+ * page behind it. A touch-up can make a failed variant pass, so the run comes
+ * back too.
+ */
+async function afterTouchup(fresh, message) {
+  const { g, v: old } = lbData();
+  const idx = g.variants.findIndex((x) => x.id === fresh.id);
+  if (idx >= 0) g.variants[idx] = fresh;
+  paintLb();
+  if (state.run && state.run.id === lb.run.id && /^#\/runs\/\d+$/.test(location.hash)) {
+    await refreshRun(true);
+    lb.run = state.run;
+  } else if (state.results && /^#\/t\/\d+\/results$/.test(location.hash)) {
+    const entry = state.results.find((x) => x.run.id === lb.run.id);
+    if (entry) {
+      entry.run = await api(`/api/runs/${entry.run.id}`);
+      lb.run = entry.run;
+      const li = $(`[data-res="${entry.run.id}"]`);
+      if (li) li.innerHTML = resultBody(entry.run, entry.n);
+    }
+  }
+  const passedNow = old.status !== "passed" && fresh.status === "passed";
+  toast(passedNow ? `${message} Variant ${fresh.variant_index + 1} passes now.` : message);
+}
+
+/** Renders the slide again with the texts of the touch-up form. */
+async function submitSlideText() {
+  if (!lb || lb.busy) return;
+  const { v } = lbData();
+  const fields = $$("[data-edit-slot]", $("#lightbox"));
+  const empty = fields.find((f) => !f.value.trim());
+  if (empty) {
+    lb.error = `Write the text of ${empty.dataset.editSlot} first.`;
+    $("#lb-err").textContent = lb.error;
+    empty.focus();
+    return;
+  }
+  const slots = Object.fromEntries(fields.map((f) => [f.dataset.editSlot, f.value]));
+  const k = lb.k;
+  lb.busy = "text";
+  lb.error = "";
+  paintLb();
+  try {
+    const fresh = await api(`/api/variants/${v.id}/slides/${k}/text`, { method: "POST", json: { slots } });
+    delete lb.drafts[`${v.id}:${k}`];
+    lb.busy = null;
+    await afterTouchup(fresh, `Slide ${k} is rendered again.`);
+    $("#lb-render")?.focus();
+  } catch (err) {
+    lb.busy = null;
+    lb.error = `The slide did not change. ${err.message}`;
+    paintLb();
+    // An overflow message starts with the name of the slot. Its field gets the focus, so the person can shorten it.
+    const fields = $$("[data-edit-slot]", $("#lightbox"));
+    (fields.find((f) => err.message.startsWith(`${f.dataset.editSlot} `)) || fields[0])?.focus();
+  }
+}
+
+async function updateSlideVisual(slotName, imageBase64) {
+  if (!lb || lb.busy) return;
+  const { v } = lbData();
+  const ta = $(`[data-art-brief="${CSS.escape(slotName)}"]`, $("#lightbox"));
+  const brief = ta ? ta.value.trim() : "";
+  lb.busy = `art:${slotName}`;
+  paintLb();
+  try {
+    const freshVariant = await api(`/api/variants/${v.id}/slides/${lb.k}/visual`, {
+      method: "POST",
+      json: {
+        slot: slotName,
+        visual_brief: brief,
+        ...(imageBase64 ? { image_base64: imageBase64 } : {}),
+      },
+    });
+    lb.busy = null;
+    await afterTouchup(freshVariant, imageBase64 ? "Uploaded the cutout and rendered the slide again." : "Re-rolled the 3D visual and rendered the slide again.");
+  } catch (err) {
+    lb.busy = null;
+    paintLb();
+    toast(`The visual did not change. ${err.message}`);
+  }
 }
 (function () {
   const d = $("#lightbox");
@@ -1226,18 +1553,50 @@ function paintLb() {
     const np = clamp(pos + dir, 0, slides.length - 1);
     if (np === pos) return;
     lb.k = slides[np].slide_index;
+    lb.error = "";
     paintLb();
     const b = $(`[data-lb="${dir < 0 ? "prev" : "next"}"]`);
     (b && !b.disabled ? b : $('[data-lb="close"]')).focus();
   };
   d.addEventListener("click", (e) => {
     if (e.target === d) return d.close();
+    const reroll = e.target.closest("[data-art-reroll]");
+    if (reroll) {
+      updateSlideVisual(reroll.dataset.artReroll, null);
+      return;
+    }
     const b = e.target.closest("[data-lb]");
     if (!b) return;
     if (b.dataset.lb === "close") d.close();
     else move(b.dataset.lb === "prev" ? -1 : 1);
   });
+  d.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (e.target.id === "lb-edit") submitSlideText();
+  });
+  d.addEventListener("input", (e) => {
+    const field = e.target.closest("[data-edit-slot]");
+    if (!field) return;
+    const { v } = lbData();
+    const slot = field.dataset.editSlot;
+    lbDraft(v.id, lb.k)[slot] = field.value;
+    const sl = v.slides.find((x) => x.slide_index === lb.k)?.slots.find((x) => x.name === slot);
+    const n = $(`#${CSS.escape(field.id)}-n`, d);
+    if (n) {
+      n.textContent = charCount(field.value.length, sl && sl.limit);
+      n.classList.toggle("over", !!(sl && sl.limit && field.value.length > sl.limit));
+    }
+  });
+  d.addEventListener("change", (e) => {
+    const up = e.target.closest("[data-art-upload]");
+    if (!up || !up.files || !up.files[0]) return;
+    const slotName = up.dataset.artUpload;
+    const reader = new FileReader();
+    reader.onload = () => updateSlideVisual(slotName, String(reader.result || ""));
+    reader.readAsDataURL(up.files[0]);
+  });
   d.addEventListener("keydown", (e) => {
+    if (e.target && e.target.matches && e.target.matches("input, textarea")) return;
     if (e.key === "ArrowLeft") {
       e.preventDefault();
       move(-1);
@@ -1247,7 +1606,10 @@ function paintLb() {
     }
   });
   d.addEventListener("close", () => {
-    if (lb && lb.opener && document.contains(lb.opener)) lb.opener.focus();
+    if (!lb || !lb.opener) return;
+    // A touch-up redraws the slide strip, so the button that opened the view can be a new one.
+    const opener = document.contains(lb.opener) ? lb.opener : $(`[data-open="${lb.opener.dataset.open}"]`);
+    if (opener) opener.focus();
   });
 })();
 
@@ -1272,7 +1634,7 @@ function libItems() {
 function libStatus(it) {
   if (it.kind === "t") {
     const n = it.o.counts.draft;
-    if (n) return { key: "review", html: `<span class="badge" data-tone="info">${plural(n, "idea")} to review</span>` };
+    if (n) return { key: "review", html: `<span class="badge" data-tone="info">${plural(n, noun(it.o))} to review</span>` };
     if (it.o.running) return { key: "running", html: badge(RSTATE, "running") };
     return { key: "done", html: `<span class="badge" data-tone="ok">${ic("check")}Reviewed</span>` };
   }
@@ -1280,30 +1642,67 @@ function libStatus(it) {
   return { key: rs === "complete" ? "done" : rs === "failed" ? "failed" : "running", html: badge(RSTATE, rs) };
 }
 
-function libRows(items, withClear = true) {
+/** The brand keys of a library item: of the styles of its transcript, or of the styles of its run. */
+function libBrandKeys(it) {
+  const ids = it.kind === "t" ? it.o.template_ids : it.o.styles.map((s) => s.id);
+  return [...new Set(ids.filter((id) => id != null).map((id) => brands.keyOfStyle(id)))];
+}
+
+/** The link, the meta line and the status of one library item. The Library rows and the recent cards share it. */
+function libEntry(it) {
+  const o = it.o;
+  const styles = stylesIn(it.kind === "t" ? o.template_ids : o.styles.map((s) => s.id));
+  const styleText = styles.length ? ` · ${esc(styleNames(styles))}` : "";
+  const brandNames = libBrandKeys(it).map((k) => brands.byId(k)?.name).filter(Boolean);
+  const brandText = brandNames.length ? ` · ${esc(brandNames.join(", "))}` : "";
+  return {
+    href: it.kind === "t" ? (o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`) : `#/runs/${o.id}`,
+    meta:
+      it.kind === "t"
+        ? `Transcript · ${plural(o.counts.total, noun(o))}${styleText}${brandText}`
+        : `Single text${styleText}${brandText} · ${o.counts.passed} / ${o.counts.total} passed`,
+    status: libStatus(it).html,
+  };
+}
+
+function libRows(items) {
   if (!items.length) {
-    return withClear
-      ? `<div class="empty"><h2>Nothing matches</h2><p>Change the search text or the filter.</p><button class="btn" id="lib-clear">Clear the filters</button></div>`
-      : `<p class="small muted">Nothing yet. Paste a text above to start.</p>`;
+    return `<div class="empty"><h2>Nothing matches</h2><p>Change the search text or the filter.</p><button class="btn" id="lib-clear">Clear the filters</button></div>`;
   }
-  return `<ul class="rows">${items
+  return `<ul class="rows card">${items
     .map((it) => {
-      const s = libStatus(it);
-      const o = it.o;
-      const href = it.kind === "t" ? (o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`) : `#/runs/${o.id}`;
-      const st = it.kind === "t" ? styleById(o.template_id) : styleById(o.styles[0] && o.styles[0].id);
-      const meta = it.kind === "t" ? `Transcript · ${plural(o.counts.total, "idea")}${st ? ` · ${esc(st.name)}` : ""}` : `Single text${st ? ` · ${esc(st.name)}` : ""} · ${o.counts.passed} / ${o.counts.total} passed`;
-      return `<li><a class="rowlink" href="${href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${meta}</span><span class="s">${s.html}<span class="d">${esc(when(it.at))}</span></span></a></li>`;
+      const e = libEntry(it);
+      return `<li><a class="rowlink" href="${e.href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${e.meta}</span><span class="s">${e.status}<span class="d">${esc(when(it.at))}</span></span></a></li>`;
     })
     .join("")}</ul>`;
+}
+
+function recentCards(items) {
+  if (!items.length) return `<p class="small muted">Nothing yet. Paste a text above to start.</p>`;
+  return `<ul class="recent-grid">${items
+    .map((it) => {
+      const e = libEntry(it);
+      return `<li><a class="card" href="${e.href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${e.meta}</span><span class="od-cluster" style="--od-gap:8px">${e.status}<span class="xs muted">${esc(when(it.at))}</span></span></a></li>`;
+    })
+    .join("")}</ul><p style="margin-top:12px"><a class="crumb" href="#/library">Open the library</a></p>`;
 }
 
 function viewLibrary() {
   const l = state.lib;
   return `<div class="wrap"><div class="head"><h1 tabindex="-1" class="pfocus">Library</h1><p>Transcripts and single-text runs, newest first. Runs from a transcript are inside the transcript.</p></div>
     <div class="libbar" role="search"><label class="sr-only" for="lib-q">Search titles and text</label><input class="input" id="lib-q" type="search" placeholder="Search" value="${esc(l.q)}">
-      <div class="seg" role="group" aria-label="Filter">${[["all", "All"], ["review", "To review"], ["running", "Running"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div></div>
+      <div class="seg" role="group" aria-label="Filter">${[["all", "All"], ["review", "To review"], ["running", "Running"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div>
+      ${libBrandSelect(l.brand)}</div>
     <div id="lib-body"></div></div>`;
+}
+
+/** The brand filter of the Library. It shows only when a brand exists. */
+function libBrandSelect(sel) {
+  const options = brands.choices();
+  if (!options.length) return "";
+  return `<label class="lib-brand"><span class="label">Brand</span><select class="select" id="lib-brand"><option value="all">All brands</option>${options
+    .map((o) => `<option value="${o.key}" ${brands.sameKey(o.key, sel) ? "selected" : ""}>${esc(o.label)}</option>`)
+    .join("")}</select></label>`;
 }
 
 function libFiltered() {
@@ -1311,7 +1710,8 @@ function libFiltered() {
   const q = l.q.trim().toLowerCase();
   return libItems().filter((it) => {
     const text = it.kind === "t" ? it.o.title : `${it.o.title || ""} ${it.o.excerpt}`;
-    return (!q || text.toLowerCase().includes(q)) && (l.f === "all" || libStatus(it).key === l.f);
+    const inBrand = l.brand === "all" || libBrandKeys(it).some((k) => brands.sameKey(k, l.brand));
+    return (!q || text.toLowerCase().includes(q)) && (l.f === "all" || libStatus(it).key === l.f) && inBrand;
   });
 }
 
@@ -1325,6 +1725,10 @@ function bindLibrary() {
     l.q = e.target.value;
     paint();
   });
+  $("#lib-brand")?.addEventListener("change", (e) => {
+    l.brand = e.target.value;
+    paint();
+  });
   $("#main").onclick = (e) => {
     const f = e.target.closest("[data-f]");
     if (f) {
@@ -1336,7 +1740,9 @@ function bindLibrary() {
     if (e.target.closest("#lib-clear")) {
       l.q = "";
       l.f = "all";
+      l.brand = "all";
       $("#lib-q").value = "";
+      if ($("#lib-brand")) $("#lib-brand").value = "all";
       $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === "all"));
       paint();
     }
@@ -1344,41 +1750,12 @@ function bindLibrary() {
 }
 
 /* ======================================================================
-   Design: styles, archetypes, template editor, import
+   Design: brands, archetypes, and the screenshot flow of New style
    ====================================================================== */
 function designTabs(cur) {
-  return `<nav class="tabs" aria-label="Design">${[["styles", "Styles"], ["archetypes", "Archetypes"], ["editor", "Template editor"], ["import", "Import and match"]]
-    .map(([k, n]) => `<a href="#/design/${k}" ${k === cur ? 'aria-current="page"' : ""}>${n}${k === "import" ? ' <span class="soon">Soon</span>' : ""}</a>`)
+  return `<nav class="tabs" aria-label="Design">${[["brands", "Brands"], ["archetypes", "Archetypes"]]
+    .map(([k, n]) => `<a href="#/design/${k}" ${k === cur ? 'aria-current="page"' : ""}>${n}</a>`)
     .join("")}</nav>`;
-}
-
-function viewStyles() {
-  if (!state.templates.length) return `<div class="empty"><h2>No styles yet</h2><p>Add a style to the templates folder, or import a design with <code>npm run import-html</code>.</p></div>`;
-  const groups = new Map();
-  for (const t of state.templates) {
-    const g = t.group || "General";
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(t);
-  }
-  return [...groups.entries()]
-    .sort(([a], [b]) => (a === "General") - (b === "General"))
-    .map(
-      ([g, list], gi) =>
-        `<section class="brandgrp" aria-labelledby="bg-${gi}"><h2 id="bg-${gi}">${esc(g)}</h2>${list
-          .map((s) => {
-            const ar = ratioOf(s.width, s.height);
-            const typed = isTyped(s);
-            return `<article class="style-row" aria-labelledby="sr-${s.id}">
-          <div class="top-line"><h3 id="sr-${s.id}">${esc(s.name)}</h3><span class="small muted">${canvasOf(s)} · ${s.min_slides}–${s.max_slides} slides · ${s.kind === "image" ? "Image" : "HTML"} · ${typed ? plural(s.slide_types.length, "slide type") : "fixed roles"}</span></div>
-          ${s.description ? `<p class="small muted">${esc(s.description)}</p>` : ""}
-          <div class="od-rail strip" role="list" aria-label="${esc(s.name)} ${typed ? "slide types" : "roles"}">${(s.previews || [])
-            .map((p) => `<div class="typecard" role="listitem">${p.image_url ? `<img class="slimg" src="${esc(p.image_url)}" alt="${esc(p.label)} preview" loading="lazy" style="--ar:${ar}">` : `<div class="noimg" style="--ar:${ar}">No preview</div>`}<span>${esc(p.label)}</span></div>`)
-            .join("")}</div>
-          <div class="od-cluster" style="--od-gap:16px"><button class="link accent" data-use="${s.id}">Use in a new run</button>${s.kind === "image" ? `<a class="link" href="/editor.html">Edit the layout</a>` : ""}</div></article>`;
-          })
-          .join("")}</section>`,
-    )
-    .join("");
 }
 
 /* ---------- Archetypes ---------- */
@@ -1480,11 +1857,11 @@ function viewArch() {
   );
   if (d && d.isNew) items.push(`<li><button aria-current="true"><span class="t">${esc(d.name || "Untitled archetype")}</span><span class="s">New · not saved</span></button></li>`);
   return `<div class="two">
-    <div><p class="small muted" style="margin-bottom:12px;padding:0 12px">Every style can use every archetype that fits it.</p><ul class="alist">${items.join("")}</ul>
+    <div class="card" style="padding:10px"><p class="small muted" style="margin:6px 0 12px;padding:0 12px">Every style can use every archetype that fits it.</p><ul class="alist">${items.join("")}</ul>
       <p style="margin-top:12px;padding:0 12px"><button class="link accent" id="a-new">${ic("plus")}New archetype</button></p></div>
     ${
       d
-        ? `<form class="aform" id="af" novalidate>
+        ? `<form class="aform card card-pad" id="af" novalidate>
       <div class="od-row" style="flex-wrap:wrap"><h2 class="od-fill" id="a-h">${esc(d.name || "Untitled archetype")}</h2><span id="a-dirty"></span></div>
       <div class="field"><label class="label" for="a-name">Name</label><input class="input" id="a-name" maxlength="60" value="${esc(d.name)}"><p class="err" id="a-name-err" hidden></p></div>
       <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><span class="hint">The forms and the review show this. The model also reads it when it suggests an archetype.</span></div>
@@ -1687,12 +2064,12 @@ function viewRecreate() {
   if (rc.result) return viewRecreateResult(rc);
   const problem = rc.images.length ? rcRoleProblem(rc.images) : null;
   return `<div class="rc">
-    <div class="head" style="margin-bottom:var(--s5)"><h2>New template from images</h2><p>Add one to three images of a finished design. Edos finds the text, removes it from the image, and puts a text box where each block of text was. For a set, add the cover, a middle slide and the last slide.</p></div>
-    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of the design</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Edos does the work in this browser. Nothing leaves it until you create the template.</span><p class="err" id="rc-file-err" hidden></p></div>
+    <p class="muted" style="margin-bottom:var(--s5)">For a set, add the cover, a middle slide and the last slide. Edos finds the text, removes it from each image, and puts a text box where each block of text was.</p>
+    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of the slides</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Edos does the work in this browser. Nothing leaves it until you create the style.</span><p class="err" id="rc-file-err" hidden></p></div>
     ${rc.images.map((im, k) => rcImageCard(im, k)).join("")}
     ${
       rc.images.length
-        ? `<section class="rc-make" aria-labelledby="rc-make-h"><h2 id="rc-make-h">Make the template</h2>
+        ? `<section class="rc-make" aria-labelledby="rc-make-h"><h2 id="rc-make-h">Make the style</h2>
       <div class="setpanel">
         <div class="field"><label class="label" for="rc-name">Name</label><input class="input" id="rc-name" maxlength="80" value="${esc(rc.name)}" placeholder="Spring series"></div>
         <div class="field"><label class="label" for="rc-slug">Slug</label><input class="input" id="rc-slug" maxlength="49" value="${esc(rc.slug)}" placeholder="spring-series"><span class="hint">Lower-case letters, digits and dashes.</span></div>
@@ -1701,7 +2078,7 @@ function viewRecreate() {
       </div>
       ${problem ? `<p class="note" data-tone="err">${ic("alert")}<span>${esc(problem)}</span></p>` : ""}
       <p class="err" id="rc-err" role="alert"></p>
-      <div class="formbar"><button class="btn btn-primary btn-lg" id="rc-create" ${problem || rc.busy ? "disabled" : ""}>${rc.busy ? `${ic("spin", "ic-spin")}Creating` : "Create the template"}</button><button class="link" id="rc-reset">Start again</button></div>
+      <div class="formbar"><button class="btn btn-primary btn-lg" id="rc-create" ${problem || rc.busy ? "disabled" : ""}>${rc.busy ? `${ic("spin", "ic-spin")}Creating` : "Create the style"}</button><button class="link" id="rc-reset">Start again</button></div>
     </section>`
         : ""
     }
@@ -1750,17 +2127,17 @@ function rcPaint(k) {
   }
   ctx.putImageData(im.data, 0, 0);
   const lw = Math.max(2, Math.round(im.w / 360));
-  ctx.font = `600 ${Math.round(im.w / 30)}px "Geist", system-ui, sans-serif`;
+  ctx.font = `600 ${Math.round(im.w / 30)}px "Inter", system-ui, sans-serif`;
   im.blocks.forEach((b, j) => {
     ctx.lineWidth = lw;
     ctx.setLineDash(b.keep ? [lw * 4, lw * 3] : []);
-    ctx.strokeStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(36,80,214,.95)";
+    ctx.strokeStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(51,69,255,.95)";
     ctx.strokeRect(b.x - lw * 2, b.y - lw * 2, b.w + lw * 4, b.h + lw * 4);
     const label = String(j + 1);
     const pad = lw * 3;
     const tw = ctx.measureText(label).width + pad * 2;
     const th = Math.round(im.w / 30) + pad;
-    ctx.fillStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(36,80,214,.95)";
+    ctx.fillStyle = b.keep ? "rgba(150,150,150,.95)" : "rgba(51,69,255,.95)";
     ctx.fillRect(b.x - lw * 2, Math.max(0, b.y - lw * 2 - th), tw, th);
     ctx.fillStyle = "#fff";
     ctx.fillText(label, b.x - lw * 2 + pad, Math.max(th - pad, b.y - lw * 2 - pad));
@@ -1796,14 +2173,16 @@ async function rcLoad(files) {
   const rc = rcState();
   const err = $("#rc-file-err");
   const list = [...files].slice(0, 3 - rc.images.length);
-  if (files.length + rc.images.length > 3) {
+  if (err && files.length + rc.images.length > 3) {
     err.hidden = false;
     err.textContent = "Add three images at most: the cover, a middle slide and the last slide.";
   }
   for (const file of list) {
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) {
-      err.hidden = false;
-      err.textContent = `${file.name} is not a PNG, JPG or WEBP image.`;
+      if (err) {
+        err.hidden = false;
+        err.textContent = `${file.name} is not a PNG, JPG or WEBP image.`;
+      }
       continue;
     }
     const bmp = await createImageBitmap(file);
@@ -1811,8 +2190,10 @@ async function rcLoad(files) {
     const w = rc.images[0] ? rc.images[0].w : bmp.width;
     const h = rc.images[0] ? rc.images[0].h : bmp.height;
     if (rc.images[0] && Math.abs(bmp.width / bmp.height - w / h) > 0.01) {
-      err.hidden = false;
-      err.textContent = `${file.name} has another shape (${bmp.width} × ${bmp.height}). Use images with the same width and height as the first one.`;
+      if (err) {
+        err.hidden = false;
+        err.textContent = `${file.name} has another shape (${bmp.width} × ${bmp.height}). Use images with the same width and height as the first one.`;
+      }
       continue;
     }
     const c = document.createElement("canvas");
@@ -1839,10 +2220,8 @@ async function rcLoad(files) {
     rcApplyPrefix(im);
   });
   if (!rc.name && rc.images[0]) rc.name = rc.images[0].file.replace(/\.[a-z0-9]+$/i, "").replace(/[-_]+/g, " ").trim().slice(0, 60);
-  if (!rc.slug && rc.name) rc.slug = rcSlug(rc.name);
+  if (!rc.slug && rc.name) rc.slug = slugFrom(rc.name);
 }
-
-const rcSlug = (s) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-template";
 
 function rcRedraw(focusSel) {
   $("#rc-root").innerHTML = viewRecreate();
@@ -1854,8 +2233,8 @@ async function rcCreate() {
   const rc = rcState();
   const err = $("#rc-err");
   err.textContent = "";
-  if (!/^[a-z0-9][a-z0-9-]{0,48}$/.test(rc.slug)) {
-    err.textContent = "Give the template a slug: lower-case letters, digits and dashes.";
+  if (!STYLE_SLUG.test(rc.slug)) {
+    err.textContent = "Give the style a slug: lower-case letters, digits and dashes.";
     $("#rc-slug").focus();
     return;
   }
@@ -1869,8 +2248,10 @@ async function rcCreate() {
   }
   rc.busy = true;
   rcRedraw();
+  const brandId = newStyle.ui.brandId;
   try {
     const payload = {
+      brand_id: brandId,
       slug: rc.slug,
       name: rc.name || rc.slug,
       width: rc.images[0].w,
@@ -1880,22 +2261,23 @@ async function rcCreate() {
     };
     const out = await api("/api/templates/recreate", { method: "POST", json: payload });
     state.templates = await api("/api/templates");
-    await loadArchetypes();
+    await Promise.all([loadArchetypes(), brands.load()]);
     const preview = await api(`/api/templates/${out.slug}/preview`, { method: "POST", json: { boxes: false } });
-    rc.result = { slug: out.slug, id: out.id, preview: preview.images };
+    rc.result = { slug: out.slug, id: out.id, brandId, preview: preview.images };
     rc.busy = false;
     toast(`Created ${rc.name || out.slug}.`);
     rcRedraw("#rc-result-h");
   } catch (e) {
     rc.busy = false;
     rcRedraw();
-    $("#rc-err").textContent = `The template was not created. ${e.message}`;
+    $("#rc-err").textContent = `The style was not created. ${e.message}`;
   }
 }
 
 function viewRecreateResult(rc) {
   const r = rc.result;
   const t = styleById(r.id);
+  const brand = r.brandId === null ? null : brands.byId(r.brandId);
   const over = r.preview.flatMap((p) => p.overflow.map((s) => `${ROLE_WORD[p.role]}: ${s}`));
   return `<div class="rc">
     <div class="head" style="margin-bottom:var(--s5)"><h2 tabindex="-1" id="rc-result-h">${esc(t ? t.name : r.slug)} is ready</h2><p>On the left is your image. On the right is Edos with sample text in the new boxes. Check that the boxes sit where the text was, at about the same size.</p></div>
@@ -1905,7 +2287,9 @@ function viewRecreateResult(rc) {
         (p) => `<div class="rc-pair"><span class="sect-label">${ROLE_WORD[p.role]}</span><div class="rc-two"><figure><img src="/api/templates/${esc(r.slug)}/reference/${p.role}" alt="Your image for the ${ROLE_WORD[p.role].toLowerCase()}"><figcaption>Your design</figcaption></figure><figure><img src="${esc(p.url)}" alt="Edos render of the ${ROLE_WORD[p.role].toLowerCase()} with sample text"><figcaption>Edos</figcaption></figure></div></div>`,
       )
       .join("")}</div>
-    <div class="formbar" style="margin-top:var(--s5)"><button class="btn btn-primary" id="rc-use">Use in a new run</button><a class="btn" href="/editor.html">Move the boxes in the box editor</a><button class="link" id="rc-new">Make another template</button></div>
+    <div class="formbar" style="margin-top:var(--s5)"><button class="btn btn-primary" id="rc-use">Use in a new run</button><a class="btn" href="/editor.html?slug=${encodeURIComponent(r.slug)}">Move the boxes in the box editor</a>${
+      brand ? `<a class="btn" href="#/design/brands/${brand.id}">See ${esc(brand.name)}</a>` : ""
+    }<button class="link" id="rc-new">Make another style</button></div>
   </div>`;
 }
 
@@ -1947,10 +2331,10 @@ function bindRecreate() {
       b.edited = true;
       if (t.value !== b.name) t.value = b.name;
     } else if (t.id === "rc-name") {
-      const auto = rc.slug === rcSlug(rc.name) || !rc.slug;
+      const auto = rc.slug === slugFrom(rc.name) || !rc.slug;
       rc.name = t.value;
       if (auto) {
-        rc.slug = rcSlug(t.value);
+        rc.slug = slugFrom(t.value);
         $("#rc-slug").value = rc.slug;
       }
     } else if (t.id === "rc-slug") rc.slug = t.value.trim();
@@ -1977,25 +2361,107 @@ function bindRecreate() {
       state.rc = null;
       rcRedraw("#rc-files");
     } else if (b.id === "rc-use") {
-      state.create.styleId = rc.result.id;
-      state.create.archetype = "";
+      const id = rc.result.id;
       state.rc = null;
-      location.hash = "#/create";
-      toast("The new template is selected for the next run.");
+      useStyleInRun(id);
     }
   });
 }
 
-function viewEditorTab() {
-  return `<div id="rc-root">${viewRecreate()}</div>`;
-}
-function viewImport() {
-  return `<div class="empty" style="padding-top:0"><h2>Import and match is coming</h2><p>This screen will turn an HTML slide design into a style, map its text to slots, and show the match scores next to the original design.</p><p>Until then, use <code>npm run import-html</code>, <code>npm run match</code> and <code>npm run check</code> in the terminal.</p></div>`;
-}
 function viewDesign(tab) {
-  const body = tab === "archetypes" ? viewArch() : tab === "editor" ? viewEditorTab() : tab === "import" ? viewImport() : viewStyles();
+  const body = tab === "archetypes" ? viewArch() : brands.view();
   return `<div class="wrap"><div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">Design</h1></div>${designTabs(tab)}${body}</div>`;
 }
+
+async function openRecreateFromUrls(urls, suggestedName) {
+  const files = [];
+  for (let i = 0; i < urls.length; i++) {
+    const res = await fetch(urls[i]);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const ext = blob.type === "image/jpeg" ? "jpg" : blob.type === "image/webp" ? "webp" : "png";
+    files.push(new File([blob], `slide-0${i + 1}.${ext}`, { type: blob.type || "image/png" }));
+  }
+  state.rc = null;
+  const rc = rcState();
+  rc.name = suggestedName.slice(0, 60);
+  rc.slug = slugFrom(rc.name);
+  await rcLoad(files);
+  location.hash = "#/design/new-style/screenshots";
+  toast("Loaded the slides of the outlier carousel. Pick the brand for the new style.");
+}
+
+const intel = createIntelModule({
+  api,
+  esc,
+  ic,
+  badge,
+  RSTATE,
+  when,
+  plural,
+  toast,
+  confirmDlg,
+  loadArchetypes,
+  openRecreateFromUrls,
+});
+
+/** Sends a style to Create, with its brand. */
+function useStyleInRun(id) {
+  const s = styleById(id);
+  if (!s) return;
+  Object.assign(state.create, { brandId: brands.keyOfStyle(id), styleIds: [id] });
+  if (state.create.archetype && !fitAll(archByKey(state.create.archetype), [s]).ok) state.create.archetype = "";
+  location.hash = "#/create";
+  toast(`${s.name} is selected for the next run.`);
+}
+
+const brands = createBrandsModule({
+  api,
+  esc,
+  ic,
+  plural,
+  toast,
+  confirmDlg,
+  templates: () => state.templates,
+  isTyped,
+  ratioOf,
+  onUseStyle: useStyleInRun,
+  onStylesChanged: async () => {
+    state.templates = await api("/api/templates");
+  },
+});
+
+const directions = createDirectionsModule({
+  api,
+  esc,
+  ic,
+  plural,
+  toast,
+  onTemplatesCreated: async (createdIds, jumpToCreate, brandId) => {
+    state.templates = await api("/api/templates").catch(() => state.templates);
+    await Promise.all([loadArchetypes(), brands.load()]);
+    newStyle.followBrand(brandId);
+    if (createdIds && createdIds.length) {
+      state.create.brandId = brandId ?? null;
+      state.create.styleIds = [...createdIds];
+      state.create.archetype = "";
+    }
+    if (jumpToCreate) {
+      location.hash = "#/create";
+      toast("Selected your new brand templates for the next run.");
+    }
+  },
+});
+
+const newStyle = createNewStyleModule({
+  api,
+  esc,
+  ic,
+  brands,
+  directions,
+  viewScreenshots: viewRecreate,
+  bindScreenshots: bindRecreate,
+});
 
 /* ======================================================================
    Polling, router, settings, theme
@@ -2040,6 +2506,15 @@ function schedulePoll() {
           if (isLive(item.run.status)) live = true;
         }
         if (live) schedulePoll();
+      } else if (/^#\/intel\/studies\/\d+$/.test(hash) && intel.ui.study) {
+        const fresh = await intel.loadStudy(intel.ui.study.id);
+        if (location.hash !== hash) return;
+        const main = $("#main");
+        if (main && !main.contains(document.activeElement)) {
+          main.innerHTML = intel.viewStudyDetail(fresh);
+          intel.bindStudyDetail(fresh, () => render());
+        }
+        if (isLive(fresh.status)) schedulePoll();
       }
     } catch {
       schedulePoll();
@@ -2053,8 +2528,12 @@ function legacy(hash) {
   if (m) return `#/t/${m[1]}`;
   if (/^#\/(transcripts|history)\/?$/.test(hash)) return "#/library";
   if (/^#\/runs\/?$/.test(hash)) return "#/create";
-  if (/^#\/styles/.test(hash)) return "#/design/styles";
+  if (/^#\/styles/.test(hash) || /^#\/design\/styles/.test(hash)) return "#/design/brands";
   if (/^#\/archetypes/.test(hash)) return "#/design/archetypes";
+  const direction = hash.match(/^#\/design\/directions(\/\d+)?/);
+  if (direction) return `#/design/new-style${direction[1] || ""}/direction`;
+  if (/^#\/design\/editor/.test(hash)) return "#/design/new-style/screenshots";
+  if (/^#\/design\/import/.test(hash)) return "#/design/brands";
   return null;
 }
 
@@ -2141,26 +2620,58 @@ async function render() {
   } else if (sec === "library") {
     await Promise.all([loadTranscripts(), loadLibraryRuns()]);
     if (stale()) return;
+    // A deleted brand leaves the filter.
+    if (!brands.choices().some((o) => brands.sameKey(o.key, state.lib.brand))) state.lib.brand = "all";
     main.innerHTML = viewLibrary();
     bindLibrary();
     title = "Library";
+  } else if (sec === "intel") {
+    navSec = "intel";
+    if (p[1] === "studies" && p[2]) {
+      try {
+        await intel.loadStudy(Number(p[2]));
+      } catch {
+        toast(`Study ${p[2]} was not found.`);
+        location.hash = "#/intel";
+        return;
+      }
+      if (stale()) return;
+      const paintStudy = () => {
+        main.innerHTML = intel.viewStudyDetail(intel.ui.study);
+        intel.bindStudyDetail(intel.ui.study, paintStudy);
+      };
+      paintStudy();
+      title = intel.ui.study.title || "Study";
+      if (isLive(intel.ui.study.status)) schedulePoll();
+    } else {
+      await intel.loadOverview();
+      if (stale()) return;
+      const paintIntel = () => {
+        main.innerHTML = intel.viewOverview(state.health);
+        intel.bindOverview(paintIntel);
+      };
+      paintIntel();
+      title = "Carousel Intelligence";
+    }
+  } else if (sec === "design" && p[1] === "new-style") {
+    await newStyle.open(p.slice(2));
+    if (stale()) return;
+    const paintNewStyle = () => {
+      main.innerHTML = newStyle.view();
+      newStyle.bind(paintNewStyle);
+    };
+    paintNewStyle();
+    title = "New style";
   } else if (sec === "design") {
-    const tab = p[1] || "styles";
-    main.innerHTML = viewDesign(tab);
+    const tab = p[1] || "brands";
+    if (tab === "brands" && p[2]) brands.ui.open = Number(p[2]);
+    const paintDesign = () => {
+      main.innerHTML = viewDesign(tab);
+      if (tab === "brands") brands.bind(paintDesign);
+    };
+    paintDesign();
     title = "Design";
     if (tab === "archetypes") bindArch();
-    else if (tab === "editor") bindRecreate();
-    else if (tab === "styles") {
-      main.onclick = (e) => {
-        const b = e.target.closest("[data-use]");
-        if (!b) return;
-        const s = styleById(b.dataset.use);
-        state.create.styleId = s.id;
-        if (state.create.archetype && !fitFor(archByKey(state.create.archetype), s)?.ok) state.create.archetype = "";
-        location.hash = "#/create";
-        toast(`${s.name} is selected for the next run.`);
-      };
-    }
   } else {
     location.hash = "#/create";
     return;
@@ -2229,18 +2740,44 @@ $$("[data-theme-set]").forEach((b) =>
 );
 syncTheme();
 
+/**
+ * The header chips: which service does each job. A job that runs on sample
+ * data, or that is not set up, gets a warning tone, so that nobody takes its
+ * output for the real thing.
+ */
+function serviceChips(h) {
+  if (!h) return [{ label: "Services · unknown", tone: "warn" }];
+  const chips = [h.contentSource === "mock" ? { label: "Copy · sample data", tone: "warn" } : { label: "Copy · DeepSeek" }];
+  const art = h.visual3d !== "mock";
+  const vision = h.visionCheck !== "off";
+  if (art && vision) chips.push({ label: "3D + Vision · OpenAI" });
+  else {
+    chips.push(art ? { label: "3D · OpenAI" } : { label: "3D · sample art", tone: "warn" });
+    chips.push(vision ? { label: "Vision · OpenAI" } : { label: "Vision check · off", tone: "off" });
+  }
+  if (h.intelScanner === "apify") chips.push({ label: "Intelligence · Apify" });
+  else if (h.intelScanner === "mock") chips.push({ label: "Intelligence · sample data", tone: "warn" });
+  else chips.push({ label: "Intelligence · not set up", tone: "off" });
+  return chips;
+}
+
 function showHealth(h) {
+  $("#chips").innerHTML = serviceChips(h)
+    .map((c) => `<span class="chip"${c.tone ? ` data-tone="${c.tone}"` : ""}>${esc(c.label)}</span>`)
+    .join("");
   $("#set-src").textContent = !h ? "Unknown" : h.contentSource === "mock" ? "Mock (free test). Set DEEPSEEK_API_KEY on the server to use DeepSeek." : "DeepSeek";
+  const el3d = $("#set-3d");
+  if (el3d) el3d.textContent = !h ? "Unknown" : h.visual3d === "mock" ? "Offline 3D mock. Set OPENAI_API_KEY for live OpenAI 3D cutouts." : `OpenAI (${h.visual3d})`;
   $("#set-vision").textContent = !h ? "Unknown" : h.visionCheck === "off" ? "Off. Set OPENAI_API_KEY on the server to turn it on." : `On (${h.visionCheck})`;
   $("#set-workers").textContent = h ? `${plural(h.jobConcurrency, "worker")}. An operator sets this on the server.` : "Unknown";
 }
 
 (async function start() {
-  const [templates, health] = await Promise.all([api("/api/templates").catch(() => []), api("/api/health").catch(() => null), loadArchetypes()]);
+  const [templates, health] = await Promise.all([api("/api/templates").catch(() => []), api("/api/health").catch(() => null), loadArchetypes(), brands.load()]);
   state.templates = templates;
   state.health = health;
   showHealth(health);
   const first = templates.find(isTyped) || templates[0];
-  state.create.styleId = first ? first.id : null;
+  state.create.styleIds = first ? [first.id] : null;
   await render();
 })();

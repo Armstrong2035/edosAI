@@ -53,7 +53,9 @@ npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
 npm run verify                      # prove the validation layers still fire
 npm test                            # check the rules of src/behaviour/ and of the tools
+npm run eval -- --drafts            # score the arc finder against the reference arcs (calls DeepSeek)
 npm run eval:review                 # check the reference arcs in evals/ and write their review pages
+npm run study -- --queries "faith"  # scan TikTok, Instagram & YouTube carousels and write a study
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails and style previews
@@ -80,12 +82,32 @@ template logs an error and the others still load.
 
 ---
 
+### New style for a brand
+
+In the dashboard, a new style always starts on the **New style** screen. Open Design →
+Brands, and click "Add a style" on a brand, or "New style" at the top. Pick the brand in the
+"Brand" list. Then pick one of the three ways:
+
+| Way | Use it when | What happens |
+|---|---|---|
+| A design direction | You have no images | The direction form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
+| Images of finished slides | You have old carousels | Edos rebuilds the design. See the next section. |
+| A clean background | You have a file from a designer | Edos makes a starter style. The box editor opens on it. |
+
+Each way puts the new style into the brand that the list shows. With "No brand", a direction
+makes a new brand from the name that you give it. The other two ways make a style with no
+brand, and you can move it into a brand later. The address keeps the brand and the way, for
+example `#/design/new-style/4/screenshots`.
+
+The screen does not import HTML slides. That stays a terminal tool for the team:
+`npm run import-html` and `npm run match`, in "Importing a design" below.
+
 ### A template from images of a finished design
 
 Use this when you have images of a design with its text still on them, such as exported
 slides from Canva. Edos rebuilds the design as an image template.
 
-1. Open Design, then the Template editor tab.
+1. Open the New style screen of the brand, and pick "Images of finished slides".
 2. Add one to three images of the same size. For a set, add the cover, a middle slide and the
    last slide.
 3. Set what each image is for: every slide, the cover, every slide after the cover, the middle
@@ -94,10 +116,11 @@ slides from Canva. Edos rebuilds the design as an image template.
    alignment and its colour. Change a slot name if necessary. Clear "Text slot" for text that
    stays the same on every slide, such as a brand name. That text stays in the image.
 5. Pick the heading font and the body font. Edos cannot read a font from an image.
-6. Give the template a name and a slug, and click "Create the template".
+6. Give the style a name and a slug, and click "Create the style".
 
 Edos then shows each original image next to a render with sample text in the new boxes. "Use
-in a new run" selects the template on Create.
+in a new run" selects the style on Create. "Move the boxes in the box editor" opens the box
+editor on the new style.
 
 How it works:
 
@@ -125,10 +148,11 @@ Then use either the editor or the terminal. Both call the same code, so they can
 #### In the browser (easiest)
 
 ```bash
-npm start          # then open http://localhost:3000/editor.html
+npm start          # then open http://localhost:3000/#/design/new-style/background
 ```
 
-1. Upload the export, give it a slug, click **Create template**.
+1. Pick the brand. Upload the export, give it a name and a slug, and click **Upload and place
+   the text boxes**. The box editor (`/editor.html?slug=<slug>`) opens on the new style.
 2. **Drag the boxes** onto the artwork. Drag a corner to resize. Arrow keys nudge by 1px, and
    Shift with an arrow key nudges by 10px.
 3. Switch between **Slide 1 / Middle / Last** to place each role's boxes.
@@ -466,48 +490,88 @@ not change past runs. They show it as "(deleted)".
 
 For a single text, open the settings line under the text box on Create. The "Narrative
 archetype" dropdown lists every archetype. An archetype that the selected style cannot use is
-disabled. The default is "Let the model choose". For a transcript, each idea gets its own
+disabled. The default is "Let the model choose". For a transcript, each arc gets its own
 archetype in the review. In the terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
 start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
 
 ## The dashboard
 
-The dashboard has three sections in the top bar:
+The dashboard has four sections in the top bar:
 
-- **Create.** Paste a transcript or a short text.
+- **Create.** Paste a transcript, a YouTube link or a short text.
 - **Library.** Every transcript and every single-text run, newest first. A count on the tab
-  shows how many ideas wait for review. Search and filter by state: to review, running, done
-  or failed.
-- **Design.** The styles, the archetypes, the template editor and Import and match.
+  shows how many arcs and ideas wait for review. Search, filter by state (to review, running, done
+  or failed) and filter by brand.
+- **Intelligence.** Track a watchlist of TikTok, Instagram and YouTube creators or scan keywords
+  and hashtags, rank carousels that outperform their creator's baseline, visually deconstruct
+  the winning slides, synthesize a Markdown study, save proposed Narrative Archetypes in one
+  click, and load outlier carousel slides directly into the New style screen.
+- **Design.** The brands and their styles, and the archetypes. "New style" adds a style to a
+  brand from a direction, from images of finished slides, or from a clean background.
 
-The gear button at the right of the top bar shows the content source, the vision check and
-the workers. It also sets the theme: light, dark or the system setting.
+The status chips in the top bar show the live services. The gear button at the right of the
+top bar shows the content source, the vision check and the workers. It also sets the theme:
+light, dark or the system setting.
+
+### Brands
+
+A brand holds its styles. A style is in a brand when its `schema.json` names the brand as
+`group`. The template files stay the one record of which style is in which brand. The `brands`
+table keeps the details that a template does not keep: the handle, the website, the brief, the
+colours, the logo, the mascot sheet and the choices of the last direction.
+
+- **Design → Brands** shows each brand with its palette, its type, its mascot sheet and its
+  styles. Use "New brand" and "Edit brand" to set the details. Use the "Brand" list on a style
+  card to move the style to another brand, or to no brand.
+- **Add a style to a brand** opens the New style screen for that brand. The new style goes into
+  that brand. A direction gets the details of the brand. A direction compile with the name of a
+  brand also adds its styles to that brand.
+- **Edit layout** on an image style opens the box editor on that style.
+- **Create** makes each run with the styles of one brand. Pick the brand in the Output card, and
+  then check one or more of its styles.
+- A rename writes the new name into the `schema.json` of each style of the brand. A delete
+  takes the `group` out of each style. The styles stay.
+- A style group with no brand record gets one when the server starts, for example the group of
+  a template folder from another install.
 
 ## From a transcript to carousels
 
-The main input is a transcript. Edos splits it into ideas, and you review each idea before
-Edos makes its carousels. Nothing is generated until you approve an idea.
+The main input is a transcript. Edos finds its narrative arcs, and you review each arc before
+Edos makes its carousels. Nothing is generated until you approve an arc.
+
+An arc is one complete story or teaching with a central idea. It has the size of one
+carousel: usually 2 to 6 minutes of speech. The model first maps the transcript into sections,
+and then it finds the arcs. An arc can have context: earlier segments that set it up.
+
+Transcripts from before the arcs keep their ideas. You can still read, edit and approve
+those ideas. Edos does not change them into arcs.
 
 ### 1. Paste the text
 
 1. Open Create.
-2. Paste the text. Edos decides from the length: 1,500 characters or more splits into ideas,
+2. Paste the text. Edos decides from the length: 1,500 characters or more finds the arcs,
    and a shorter text makes one run.
-3. To change the style, the variants, the most ideas or the decision, click "Change" on the
-   settings line under the text box.
-4. Click "Split into ideas", or "Generate" for one run.
+3. In the Output card, pick the brand. Then check its styles, and set the variants and the route.
+   Each approved arc makes one carousel for each style and each variant.
+4. Click "Find the arcs", or "Generate" for one run.
 
-A split needs at least 200 characters. The review opens when the split is ready.
+A transcript needs at least 200 characters. The review opens when the arcs are ready.
 
-### 2. Read the split
+### 2. Read the arcs
 
-The review shows the split first:
+The review shows the arcs first:
 
-- The approval count, and a timeline with a block for each idea. A block is solid when the idea
+- The approval count, and a timeline with a block for each arc. A block is solid when the arc
   is approved, and hatched when it is skipped.
-- A list of the ideas on the left, with their state.
-- One idea at a time on the right: its title, its summary, its part of the transcript with the
-  timestamps, and the planned slides with the suggested archetype and its reason.
+- A list of the arcs on the left, with their state.
+- One arc at a time on the right: its title, its central idea, its part of the transcript with
+  the timestamps, its context, the planned slides and the styles of the arc.
+
+An arc starts with "Let the model choose" as its archetype, because the arc finder does not
+suggest one. To set an archetype, use the editor. A refine can also suggest one.
+
+The run uses only the text of the arc. It does not use the context. "Context" under the text
+opens the context and its timestamps, so that you can see the setting of the arc.
 
 Edos reads these timestamp forms:
 
@@ -518,43 +582,72 @@ Edos reads these timestamp forms:
 
 A form counts only when two or more lines use it and the times go up. Thus a Bible reference
 such as "John 3:16" is not a timestamp. A transcript without timestamps is cut into parts of
-the text, and the ideas show part numbers instead of times.
+the text, and the arcs show part numbers instead of times.
 
-Edos cuts the transcript into numbered segments. The model names each idea by segment ranges
-and does not copy text. Thus the text and the timestamps of an idea come from the transcript
-exactly.
+Edos cuts the transcript into numbered segments. The model names each section and each arc by
+segment ranges and does not copy text. Thus the text and the timestamps of an arc come from
+the transcript exactly.
 
-### 3. Approve, skip or edit each idea
+### 3. Approve, skip or edit each arc
 
-- **Approve and generate** (key <kbd>A</kbd>) starts the run for this idea with the style and
-  the variants of the transcript. The review moves to the next idea.
-- **Skip** (key <kbd>S</kbd>) puts the idea aside. "Restore" brings it back.
+- **Approve and generate** (key <kbd>A</kbd>) starts the run for this arc with the styles of
+  the arc and the variants of the transcript. The review moves to the next arc.
+- **Styles for this arc** shows a chip for each style of the brands of the arc. A click on a chip
+  adds the style to the arc, or removes it. The arc then has its own styles. "Use the transcript
+  styles" gives the arc the styles of the transcript again. An arc keeps at least one style.
+- **Skip** (key <kbd>S</kbd>) puts the arc aside. "Restore" brings it back.
 - **Edit** (key <kbd>E</kbd>) opens the editor. Each change saves at once.
-- The arrow keys, or <kbd>J</kbd> and <kbd>K</kbd>, move between the ideas.
-- "Approve the N remaining ideas" approves every draft at once, after a confirmation.
+- The arrow keys, or <kbd>J</kbd> and <kbd>K</kbd>, move between the arcs.
+- "Approve the N remaining arcs" approves every draft at once, after a confirmation.
 
 The editor changes these items:
 
-- The title and the summary.
+- The title and the central idea.
 - The range, with "From" and "To". A new range gives new text and new timestamps.
-- The narrative archetype. The model suggests only archetypes that the style can use.
+- The narrative archetype. The model suggests only archetypes that each style of the arc can use.
 - The text for the run. "Use the transcript text again" removes a hand edit.
 - "Refine with the model". Write a note, such as "end before the story about the farmer", and
   click "Refine". The model shows a proposal. Click "Use this" to take it, or "Keep mine".
 
-"Runs use … for each idea" under the title opens the style and the variants of the transcript.
-"More" holds Rename and Delete.
+The editor does not change the context.
+
+"Runs use … for each arc" under the title opens the styles and the variants of the transcript.
+Each arc that has no styles of its own uses the styles of the transcript. A new style list
+clears the archetype of a draft arc when the archetype does not fit each style. The model then
+chooses the archetype. "More" holds Rename and Delete.
 
 ### 4. See the results
 
-"See the results" shows the best variant of each approved idea, with "Download .zip". "Compare
+"See the results" shows the best variant of each approved arc, with "Download .zip". "Compare
 all variants" opens the run. The run page shows each variant with its slides, its text and its
 checks, and a List and Compare switch. "Rerun this variant" makes new wording for one variant,
-for example after a failed validation. A click on a slide opens a large view with the text of
-each slot.
+for example after a failed validation. A click on a slide opens the touch-up of that slide.
 
-Without a DeepSeek key, the mock cuts the segments into groups of about the same size, and
-suggests the usable archetypes in turn. Its refine follows the words "shorter" and "longer".
+### 5. Touch up one slide
+
+The touch-up shows the slide, its fit and a field for each text slot. The fit says how far
+auto-fit made each slot smaller, for example "Fits · hook auto-fit 120 → 96 px".
+
+1. Change the text in a field. The count shows the length and the soft limit of the slot.
+2. Click "Re-render this slide", or push Enter in a one-line field.
+
+Only that slide renders again, with auto-fit and the overflow check. The other slides stay the
+same:
+
+- When each slot fits, Edos keeps the new text and the new image. The changed slots get the
+  mark "Edited", and the slide strip shows "Edited" under the slide.
+- When a slot does not fit at its smallest font size, Edos keeps the old text and the old image.
+  The message gives the number of characters that fit.
+- After a touch-up, Edos checks each slide of the variant again. A failed variant whose last
+  overflow is gone passes and gets a new zip.
+- When the vision check is on, it checks the new image.
+
+An image slot of a 3D style has its own controls: a new brief and "Re-roll 3D visual", or
+"Upload PNG". They follow the same rules. "Rerun this variant" removes the hand edits, so it
+asks first.
+
+Without a DeepSeek key, the mock makes one section and cuts the segments into arcs of 8
+segments. Its refine follows the words "shorter" and "longer".
 
 ## Validation layers
 
@@ -565,6 +658,7 @@ suggests the usable archetypes in turn. Its refine follows the words "shorter" a
 | DOM overflow check | Hard spillover past the floor | free |
 | Slot rewrite + re-render | Recovers a variant that would otherwise be lost | one small LLM call |
 | Sampled vision check | Orphans, crowding, visual imbalance | % of slides only |
+| Touch-up re-render | The same auto-fit and overflow check for a hand edit of one slide | free, one slide |
 
 Model output is **HTML-escaped** on injection — it is text, never markup.
 
@@ -645,10 +739,13 @@ src/
                            builders and schema validation that more than one tool uses
   templates/               registry (disk → DB) and slot injection
   render/                  browser pool, auto-fit source, slide renderer, font guard,
-                           previews (one image per slide type for the Styles library)
+                           previews (one image per slide type for the style cards)
   import/                  npm run import-html: strip, measure, wrap, write
+  intel/                   carousel intelligence: outlier ranking, slide cache, study runner
   match/                   npm run match: SSIM, heat map, side-by-side
   pipeline/                queue, per-variant job, run orchestration
+  brands/                  brands: the field rules, the store and the operations that write
+                           the group of each style
   storage/                 path helpers, zip
   server/                  express API + static dashboard
     templateRoutes.ts      create / edit / preview / delete templates
@@ -656,9 +753,11 @@ src/
 public/
   index.html + app.js      dashboard: Create, Library and Design (hash routes)
   app.css                  dashboard styles, from the v2 design export
-  fonts/                   Geist for the dashboard UI, with its OFL licence
-  editor.html + editor.js  template editor: upload, drag boxes, save
-  styles.css + editor.css  template editor styles (the old look, until stage 2+)
+  brands.js                the Brands screen and the brand lookups of Create and Library
+  newStyle.js              the New style screen: a direction, images of slides, or a clean background
+  fonts/                   Inter, Space Grotesk and JetBrains Mono for the dashboard UI, with their OFL licences
+  editor.html + editor.js  box editor: drag the text boxes of an image style, save (?slug= opens one)
+  styles.css + editor.css  box editor styles (the old look, until stage 2+)
 scripts/
   verify-validation.ts     npm run verify
   preview-template.ts      npm run preview
@@ -666,10 +765,11 @@ scripts/
   check-template.ts        npm run check
   import-html.ts           npm run import-html
   match-template.ts        npm run match
+  eval.ts                  npm run eval
   eval-review.ts           npm run eval:review
   fixtures/typed-test-v1/  the typed test template that verify uses
-tests/                     npm test: the guards of src/behaviour/ and of the tools, and the parser
-evals/                     the reference arcs for scores; evals/README.md has the rubric
+tests/                     npm test: the guards of src/behaviour/ and of the tools, the parser, the score
+evals/                     the reference arcs and the score; evals/README.md has the rubric
 ```
 
 ## API
@@ -677,21 +777,23 @@ evals/                     the reference arcs for scores; evals/README.md has th
 | Route | Purpose |
 |---|---|
 | `GET /api/health` | Which content source and vision setting are live |
-| `GET /api/templates` | Templates with slot schemas and thumbnails |
+| `GET /api/templates` | Templates with slot schemas and thumbnails. `group` is the brand name |
 | `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
-| `GET /api/transcripts` | The transcripts, with the count of draft, approved and rejected ideas |
-| `POST /api/transcripts` | `{ input_text, max_ideas?, template_id?, variants? }`: split a transcript into draft ideas → `{ id }` |
-| `GET /api/transcripts/:id` | The transcript, its segments and its ideas, with times and runs |
-| `PUT /api/transcripts/:id` | Change `title`, `template_id` or `variants` |
-| `DELETE /api/transcripts/:id` | Delete a transcript and its ideas. The runs stay |
-| `PUT /api/ideas/:id` | Change a draft idea: `title`, `summary`, `ranges`, `archetype` or `text` |
-| `POST /api/ideas/:id/refine` | `{ note, preview? }`: the model changes the idea as the note says. With `preview: true`, the reply is a proposal and nothing is saved |
-| `POST /api/ideas/:id/status` | `{ status: "rejected" \| "draft" }`: reject or restore an idea |
-| `POST /api/ideas/:id/approve` | Approve a draft idea and start its run |
+| `GET /api/transcripts` | The transcripts, with their `kind` (`arc` or `idea`) and the count of draft, approved and rejected arcs or ideas |
+| `POST /api/transcripts` | `{ input_text, template_ids?, variants? }`: find the arcs of a transcript as drafts → `{ id }` |
+| `GET /api/transcripts/:id` | The transcript, its segments, its `kind`, its `sections` (the map, for arcs) and its arcs or ideas, with times and runs. An arc also has `context`, `context_text` and `context_time_text`. The `template_ids` of an arc are its own styles, or `null` for the styles of the transcript |
+| `PUT /api/transcripts/:id` | Change `title`, `template_ids` or `variants`. The reply has the arcs, because a new style list can clear the archetype of an arc |
+| `DELETE /api/transcripts/:id` | Delete a transcript and its arcs or ideas. The runs stay |
+| `PUT /api/ideas/:id` | Change a draft arc or idea: `title`, `summary` (the central idea of an arc), `ranges`, `archetype`, `text` or `template_ids`. A `template_ids` of `null`, or the list of the transcript, gives the arc the styles of its transcript again |
+| `POST /api/ideas/:id/refine` | `{ note, preview? }`: the model changes the arc or idea as the note says. With `preview: true`, the reply is a proposal and nothing is saved |
+| `POST /api/ideas/:id/status` | `{ status: "rejected" \| "draft" }`: reject or restore an arc or idea |
+| `POST /api/ideas/:id/approve` | Approve a draft arc or idea and start its run with the styles of the arc |
 | `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype?, title?, source_id? }` → `{ id }` |
-| `GET /api/runs/:id` | Run status with variants grouped by template |
+| `GET /api/runs/:id` | Run status with variants grouped by template. Each slide has `fit` (the fit of each text slot at its last render, or `null` from before the fit was kept) and `edited` (the slots changed by hand) |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
 | `POST /api/variants/:id/rerun` | Run one finished variant again with new wording |
+| `POST /api/variants/:id/slides/:n/text` | `{ slots: { name: text } }`: new text for slots of slide `n` of a finished variant. The slide renders again. A slot that overflows → 422 with `code: "overflow"`, and nothing changes |
+| `POST /api/variants/:id/slides/:n/visual` | `{ slot, visual_brief?, image_base64? }`: a new 3D visual for an image slot of slide `n`, from the model or from an upload |
 
 Archetypes:
 
@@ -702,11 +804,23 @@ Archetypes:
 | `PUT /api/archetypes/:key` | Change an archetype. The key stays |
 | `DELETE /api/archetypes/:key` | Delete an archetype. Past runs keep the key |
 
+Brands:
+
+| Route | Purpose |
+|---|---|
+| `GET /api/brands` | Every brand, with the ids of its styles, its palette, its font and its mascot sheet |
+| `POST /api/brands` | Create — `{ name, handle?, website?, brief?, colors? }` |
+| `PUT /api/brands/:id` | Change the details. A new name goes into the `schema.json` of each style of the brand |
+| `DELETE /api/brands/:id` | Delete a brand. Its styles stay, with no brand |
+| `PUT /api/brands/styles/:slug` | `{ brand_id }`: put a style in a brand, or `null` to take it out of its brand |
+| `POST /api/directions/compile` | Make styles from a direction. `brand_id?` adds them to that brand. With no `brand_id`, a brand with the same name gets them, or the compile makes a new brand |
+
 Template editing:
 
 | Route | Purpose |
 |---|---|
-| `POST /api/templates` | Create from a design export — `{ slug, name, filename, image_base64 }` |
+| `POST /api/templates` | Create from a design export — `{ slug, name, filename, image_base64, brand_id? }`. `brand_id` puts the new style in that brand. An unknown brand gets 404 before a file is written |
+| `POST /api/templates/recreate` | Create from images of finished slides — `{ slug, name, width, height, images, slots, brand_id? }`. `brand_id` works as above |
 | `GET /api/templates/:slug/edit` | Schema plus a background image URL, for the editor canvas |
 | `GET /api/templates/:slug/background` | Streams the background image |
 | `PUT /api/templates/:slug/schema` | Validate, write `schema.json`, reload, redraw thumbnail |

@@ -186,8 +186,10 @@ export function sampleContentFor(
     const filler =
       def.type === "paragraph"
         ? "This body copy shows how a full paragraph sits inside its box once the auto-fit pass has sized it to fit."
-        : // Spaces, not underscores: one long word cannot wrap, so it looks clipped.
-          `Sample ${name.replace(/_/g, " ")} text for this box`;
+        : def.type === "image"
+          ? `3D studio sculpture for ${slideType ?? name}`
+          : // Spaces, not underscores: one long word cannot wrap, so it looks clipped.
+            `Sample ${name.replace(/_/g, " ")} text for this box`;
 
     // Cut on a word boundary. A mid-word cut looks like a clipping bug in the
     // preview when it is only the sample text hitting the character limit.

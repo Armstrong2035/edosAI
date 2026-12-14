@@ -11,3 +11,4 @@ dist/
 
 # The test set keeps transcripts that belong to their speakers.
 /evals/cases/
+/evals/results/

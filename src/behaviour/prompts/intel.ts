@@ -1,0 +1,163 @@
+/**
+ * The prompts of the carousel intelligence module.
+ *
+ * - `analyze_carousel` reads the slide images (OpenAI vision) or caption/meta
+ *   (DeepSeek fallback) of one outlier post and deconstructs its hook, slide
+ *   progression, visual design and CTA.
+ * - `write_carousel_study` (DeepSeek) synthesizes a cohort of ranked posts and
+ *   deconstructed outliers into a study and proposes Edos narrative archetypes.
+ */
+
+export const ANALYZE_CAROUSEL_VISION_PROMPT = `You analyze one high-performing social media post and its slide images in order.
+
+Post context:
+- Platform: {platform} ({kind})
+- Creator: {author}
+- Outlier performance: {outlier_reason}
+- Metrics: {metrics}
+- Title / caption: {caption}
+- Total slides in post: {total_slides} (showing {shown_slides} image(s) in slide order)
+
+Examine every shown image carefully. Read the actual words on each slide, observe how much text sits on each frame, how the design guides the eye, how slide 1 stops the scroll, how the middle slides sustain momentum, and how the final slide earns saves, shares or comments.`;
+
+export const ANALYZE_CAROUSEL_SCHEMA_NAME = "carousel_deconstruction";
+
+export const ANALYZE_CAROUSEL_SCHEMA = {
+  type: "object",
+  properties: {
+    hook_text: {
+      type: "string",
+      description: "Exact headline or opening text read from slide 1 (or video cover).",
+    },
+    hook_mechanism: {
+      type: "string",
+      description: "Named hook pattern and why it stops the scroll (e.g. contrarian reframe, tension question, numbered promise, myth vs truth).",
+    },
+    narrative_arc: {
+      type: "string",
+      description: "One or two sentences explaining how the post moves from the opening tension to the closing takeaway.",
+    },
+    visual_style: {
+      type: "string",
+      description: "Palette, typography hierarchy, text alignment, whitespace and background contrast observed in the slides.",
+    },
+    cta_mechanism: {
+      type: "string",
+      description: "How the closing slide or caption prompts saves, shares, comments or follows.",
+    },
+    why_it_performed: {
+      type: "string",
+      description: "Concrete explanation tying the copy, pacing and visual choices to its outlier engagement.",
+    },
+    slides: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          slide_index: { type: "integer" },
+          role: {
+            type: "string",
+            description: "Functional job of this slide: hook, setup, scripture, point, proof, contrast, quote, reflection, or cta.",
+          },
+          extracted_text: {
+            type: "string",
+            description: "Words visible on this slide, condensed only if very long.",
+          },
+          word_count: { type: "integer" },
+        },
+        required: ["slide_index", "role", "extracted_text", "word_count"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: [
+    "hook_text",
+    "hook_mechanism",
+    "narrative_arc",
+    "visual_style",
+    "cta_mechanism",
+    "why_it_performed",
+    "slides",
+  ],
+  additionalProperties: false,
+} as const;
+
+export const ANALYZE_CAROUSEL_TEXT_SYSTEM_PROMPT = `You are a social media carousel analyst. When slide images cannot be inspected directly, you deconstruct an outlier post from its platform metadata, slide count, title, caption and engagement metrics. Never invent visual facts you cannot know; mark visual_style clearly as inferred from format metadata. Return valid JSON only.`;
+
+export const ANALYZE_CAROUSEL_TEXT_PROMPT = `Deconstruct this high-performing social post:
+
+- Platform: {platform} ({kind})
+- Creator: {author}
+- Outlier performance: {outlier_reason}
+- Metrics: {metrics}
+- Slide count: {total_slides}
+- Title / caption:
+{caption}
+
+Return JSON in this exact shape:
+{
+  "hook_text": "opening hook line from the title or first line of caption",
+  "hook_mechanism": "named hook pattern and why it earns attention",
+  "narrative_arc": "how the post frames and resolves its central claim",
+  "visual_style": "format note (caption-only analysis; no slide image inspection)",
+  "cta_mechanism": "how the post prompts saves, shares or replies",
+  "why_it_performed": "why this post outperformed its baseline",
+  "slides": [
+    { "slide_index": 1, "role": "hook", "extracted_text": "...", "word_count": 10 }
+  ]
+}`;
+
+export const CAROUSEL_STUDY_SYSTEM_PROMPT = `You are the lead content strategist for Edos, a fixed-template carousel publishing system. You write rigorous, evidence-backed studies of outlier social carousels across TikTok, Instagram and YouTube.
+
+Rules:
+- Ground every claim in the provided post data, metrics and slide deconstructions. Cite real creator handles and post metrics from the input; never invent accounts or numbers.
+- Separate signal from noise: focus on what outperformed each creator's baseline (saves, shares, outlier multipliers) rather than raw follower size alone.
+- Translate observations into concrete rules an editor can apply immediately: hook formulas, slide-count bounds, word-density pacing, visual contrast lessons, and cross-platform topic signals.
+- Propose 2 to 4 Narrative Archetypes that drop straight into Edos. Each archetype instruction must describe the narrative job of each slide part in plain words (without hardcoding CSS or visual design) so any Edos template style can use it.
+- Return valid JSON only. No text outside the JSON object.`;
+
+export const CAROUSEL_STUDY_USER_PROMPT = `STUDY FOCUS: {study_title}
+
+COHORT OVERVIEW:
+{cohort_overview}
+
+DECONSTRUCTED TOP OUTLIER CAROUSELS:
+{deconstructed_outliers}
+
+ADDITIONAL RANKED POSTS & YOUTUBE TOPIC SIGNALS:
+{additional_signals}
+
+Write a complete Carousel Intelligence Study and return JSON in this exact shape:
+{
+  "headline": "One sharp sentence naming the strongest pattern in this cohort",
+  "executive_summary": "Two or three tight paragraphs synthesizing what won across platforms, citing specific creators and outlier multipliers.",
+  "hook_patterns": [
+    {
+      "name": "Short pattern name (e.g. Contrarian Reframe)",
+      "formula": "Fill-in-the-blank opening structure",
+      "why_it_works": "Why readers stop and swipe slide 1",
+      "examples": ["@creator — \"exact hook\" (4.2x median)"]
+    }
+  ],
+  "pacing_and_structure": {
+    "ideal_slide_range": [5, 8],
+    "density_rule": "Concrete word-count rhythm from slide 1 through middle slides to the close",
+    "progression_patterns": ["Step-by-step narrative flow observed in top outliers"],
+    "cta_patterns": ["Closing mechanisms that earned saves, shares or comments"]
+  },
+  "visual_principles": [
+    "Concrete typography, contrast, alignment or whitespace principle seen in the winning slides"
+  ],
+  "topic_and_angle_signals": [
+    "High-performing themes or YouTube video/Short hooks that translate directly into carousels"
+  ],
+  "proposed_archetypes": [
+    {
+      "name": "Archetype name (max 50 chars)",
+      "description": "One-sentence summary for the Edos run picker (max 180 chars)",
+      "instruction": "Clear slide-by-slide narrative instruction for the Edos slide writer: how to open on slide 1, how to build the middle slides, and how to land the final slide.",
+      "min_slides": 5,
+      "max_slides": 8
+    }
+  ]
+}`;
