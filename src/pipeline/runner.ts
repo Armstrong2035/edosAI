@@ -48,7 +48,7 @@ export function startRun(input: StartRunInput): GenerationRun {
   const key = input.archetype || null;
   if (key) {
     const archetype = getArchetype(key);
-    if (!archetype) throw new Error(`there is no archetype "${key}"`);
+    if (!archetype) throw new Error(`there is no format "${key}"`);
     for (const template of templates) {
       const problem = fitProblem(template.slot_schema, template.name, archetype);
       if (problem) throw new Error(problem);
@@ -111,11 +111,11 @@ export function settleRun(runId: number): void {
  */
 export function rerunVariant(variantId: number): void {
   const variant = getVariant(variantId);
-  if (!variant) throw new Error("variant not found");
-  if (!isDone(variant.status)) throw new Error("this variant is still at work");
+  if (!variant) throw new Error("version not found");
+  if (!isDone(variant.status)) throw new Error("this version is still in progress");
   const run = getRun(variant.run_id);
   const template = getTemplate(variant.template_id);
-  if (!run || !template) throw new Error("the run or its style is gone");
+  if (!run || !template) throw new Error("the carousels or their style are gone");
   resetVariant(variant.id);
   setRunStatus(run.id, "running");
   enqueueVariant(getVariant(variant.id)!, template, run.input_text);

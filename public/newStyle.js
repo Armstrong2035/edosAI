@@ -1,8 +1,9 @@
 /* ======================================================================
    New style (#/design/new-style). A brand gets a new style in one of
-   three ways: a design direction, images of finished slides, or a clean
-   background with text boxes. HTML import is a terminal tool for the
-   team, so it is not on this screen.
+   three ways. The screen calls them "A theme" (a design direction in the
+   code), "Your existing slides" (images of finished slides), and "A
+   background image" (a clean background with text boxes). HTML import is
+   a terminal tool for the team, so it is not on this screen.
 
    The hash holds the brand and the way, so that a reload keeps them:
    #/design/new-style[/<brand id>][/direction|screenshots|background]
@@ -18,22 +19,22 @@ export const slugFrom = (name) =>
 const METHODS = [
   {
     key: "direction",
-    title: "A design direction",
-    text: "Pick a direction, such as Revibe. Edos makes styles from your brand brief, with colours that pass the WCAG contrast check.",
-    fit: "You need no images",
-    step: "Make the style from a direction",
+    title: "A theme",
+    text: "Pick a theme, such as Revibe. Add your colours and logo, and Edos makes the styles.",
+    fit: "No design files needed",
+    step: "Set up the theme",
   },
   {
     key: "screenshots",
-    title: "Images of finished slides",
-    text: "Add one to three slides. Edos finds the text, removes it, and puts a text box where each block of text was.",
+    title: "Your existing slides",
+    text: "Upload one to three slides you've posted before. Edos copies the layout and turns the text into boxes you can fill.",
     fit: "You have old carousels",
-    step: "Add the images",
+    step: "Add your slides",
   },
   {
     key: "background",
-    title: "A clean background",
-    text: "Upload an image with no text on it. Then place the text boxes for the cover, the middle slides and the last slide.",
+    title: "A background image",
+    text: "Upload a background with no text on it. Then place the text boxes for the cover, middle and last slide.",
     fit: "You have a file from a designer",
     step: "Upload the background",
   },
@@ -81,9 +82,9 @@ export function createNewStyleModule(deps) {
 
   function whereNote() {
     const b = brand();
-    if (b) return `The new style goes into <b>${esc(b.name)}</b>.`;
-    if (ui.method === "direction") return "The direction makes a new brand from the name that you give in step 2.";
-    return "The new style has no brand. You can move it into a brand later, on the Brands screen.";
+    if (b) return `Adds a style to <b>${esc(b.name)}</b>.`;
+    if (ui.method === "direction") return "The theme makes a new brand with the name you give below.";
+    return "The style won't have a brand. You can add it to one later.";
   }
 
   function brandPicker() {
@@ -101,17 +102,17 @@ export function createNewStyleModule(deps) {
   function backgroundForm() {
     const bg = ui.bg;
     return `<form class="ns-bg" id="ns-bg" novalidate>
-      <p class="muted">The size of the image sets the size of the slides. The box editor opens next, with a text box for the cover, the middle slides and the last slide.</p>
+      <p class="muted">Your slides will be the same size as the image. Next, you'll place the text boxes.</p>
       <div class="ns-bg-file">
         <div class="field"><label class="label" for="ns-bg-file">Background image</label><input id="ns-bg-file" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="ns-bg-file-hint"><span class="hint" id="ns-bg-file-hint">PNG, JPG or WEBP, with no text on it.</span></div>
         ${bg.previewUrl ? `<img class="ns-bg-prev" src="${esc(bg.previewUrl)}" alt="The chosen background">` : ""}
       </div>
       <div class="ns-two">
         <div class="field"><label class="label" for="ns-bg-name">Name</label><input class="input" id="ns-bg-name" maxlength="80" value="${esc(bg.name)}" placeholder="Spring series"></div>
-        <div class="field"><label class="label" for="ns-bg-slug">Slug</label><input class="input" id="ns-bg-slug" maxlength="49" value="${esc(bg.slug)}" placeholder="spring-series" aria-describedby="ns-bg-slug-hint"><span class="hint" id="ns-bg-slug-hint">Lower-case letters, digits and dashes.</span></div>
+        <div class="field"><label class="label" for="ns-bg-slug">Short name</label><input class="input" id="ns-bg-slug" maxlength="49" value="${esc(bg.slug)}" placeholder="spring-series" aria-describedby="ns-bg-slug-hint"><span class="hint" id="ns-bg-slug-hint">Used in links. Lowercase letters, numbers and dashes.</span></div>
       </div>
       <p class="err" id="ns-bg-err" role="alert">${esc(bg.error)}</p>
-      <div class="formbar"><button class="btn btn-primary" type="submit" id="ns-bg-go" ${bg.busy ? "disabled" : ""}>${bg.busy ? `${ic("spin", "ic-spin")}Uploading` : "Upload and place the text boxes"}</button></div>
+      <div class="formbar"><button class="btn btn-primary" type="submit" id="ns-bg-go" ${bg.busy ? "disabled" : ""}>${bg.busy ? `${ic("spin", "ic-spin")}Uploading` : "Upload and add text boxes"}</button></div>
     </form>`;
   }
 
@@ -171,7 +172,7 @@ export function createNewStyleModule(deps) {
       return repaint("#ns-bg-file");
     }
     if (!STYLE_SLUG.test(bg.slug)) {
-      bg.error = "Give the style a slug: lower-case letters, digits and dashes.";
+      bg.error = "Give the style a short name: lowercase letters, numbers and dashes.";
       return repaint("#ns-bg-slug");
     }
     bg.busy = true;
@@ -186,7 +187,7 @@ export function createNewStyleModule(deps) {
       location.href = `/editor.html?slug=${encodeURIComponent(out.slug)}`;
     } catch (err) {
       bg.busy = false;
-      bg.error = `The style was not created. ${err.message}`;
+      bg.error = `Couldn't create the style. ${err.message}`;
       repaint("#ns-bg-go");
     }
   }

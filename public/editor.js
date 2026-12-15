@@ -28,10 +28,13 @@ let dirty = false;
 
 /* ------------------------------------------------------------------- utils */
 
+// Many server errors start in lower case. The editor shows each one as a sentence.
+const sentence = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
+
 async function api(path, options) {
   const res = await fetch(path, options);
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || `${res.status} ${res.statusText}`);
+  if (!res.ok) throw new Error(body.error ? sentence(body.error) : `${res.status} ${res.statusText}`);
   return body;
 }
 
@@ -106,7 +109,7 @@ function reset() {
   els.stageActions.hidden = true;
   els.stageHint.hidden = true;
   els.renderStrip.hidden = true;
-  els.stageTitle.textContent = "Select a template";
+  els.stageTitle.textContent = "Pick a style";
   els.props.innerHTML = `<p class="empty">Select a box.</p>`;
 }
 
@@ -132,11 +135,11 @@ async function selectTemplate(next) {
     els.canvas.hidden = true;
     els.stageEmpty.hidden = false;
     els.stageEmpty.textContent =
-      "This is an HTML template. Its layout lives in template.html, so it is not editable here.";
+      "This style is built in code, so you can't move its boxes here.";
     els.roleTabs.hidden = true;
     els.stageActions.hidden = true;
     els.stageHint.hidden = true;
-    els.props.innerHTML = `<p class="empty">HTML templates are edited in their own file.</p>`;
+    els.props.innerHTML = `<p class="empty">Code styles change in their own files.</p>`;
     await loadTemplates();
     return;
   }
@@ -348,7 +351,7 @@ function renderProps() {
         ${field("Height", numberInput("box.h", def.box.h))}
 
         ${isAuto ? "" : field("Applies to", selectInput("applies_to", def.applies_to, SELECTS.applies_to), true)}
-        ${isAuto ? "" : field("Soft char limit", numberInput("soft_char_limit", def.soft_char_limit))}
+        ${isAuto ? "" : field("Character limit", numberInput("soft_char_limit", def.soft_char_limit))}
         ${field("Font size", numberInput("style.size", st.size))}
         ${field("Min size", numberInput("style.minSize", st.minSize))}
         ${field("Weight", numberInput("style.weight", st.weight, 100))}
@@ -363,7 +366,7 @@ function renderProps() {
           isAuto
             ? ""
             : field(
-                "Guidance — what this slot is for",
+                "Notes for Edos: what goes in this box",
                 `<textarea class="guidance" data-path="guidance">${esc(def.guidance || "")}</textarea>`,
                 true,
               )
@@ -372,7 +375,7 @@ function renderProps() {
     </div>
 
     <div class="danger">
-      <button type="button" class="btn btn--danger" id="btn-delete">Delete this template</button>
+      <button type="button" class="btn btn--danger" id="btn-delete">Delete this style</button>
     </div>`;
 }
 
@@ -410,10 +413,10 @@ function syncBoxInputs() {
 
 els.props.addEventListener("click", async (event) => {
   if (!event.target.closest("#btn-delete")) return;
-  if (!confirm(`Delete the template "${slug}"? This removes its folder from disk.`)) return;
+  if (!confirm(`Delete the style "${slug}"? You can't undo this.`)) return;
   try {
     await api(`/api/templates/${slug}`, { method: "DELETE" });
-    toast("Template deleted.");
+    toast("Style deleted.");
     reset();
     await loadTemplates(false);
   } catch (err) {
@@ -445,7 +448,7 @@ els.btnSave.addEventListener("click", async () => {
 els.btnRender.addEventListener("click", async () => {
   if (!schema) return;
   els.btnRender.disabled = true;
-  els.btnRender.textContent = "Rendering…";
+  els.btnRender.textContent = "Making the preview…";
   try {
     if (dirty) {
       await api(`/api/templates/${slug}/schema`, {
@@ -472,12 +475,12 @@ els.btnRender.addEventListener("click", async () => {
         </figure>`,
       )
       .join("");
-    toast("Rendered with sample copy.");
+    toast("Preview ready, with sample text.");
   } catch (err) {
     toast(err.message, true);
   } finally {
     els.btnRender.disabled = false;
-    els.btnRender.textContent = "Render preview";
+    els.btnRender.textContent = "Preview";
   }
 });
 
@@ -496,7 +499,7 @@ async function init() {
   const wanted = new URLSearchParams(location.search).get("slug");
   if (!wanted) return;
   if (templates.some((t) => t.slug === wanted)) await selectTemplate(wanted);
-  else toast(`No template is named "${wanted}".`, true);
+  else toast(`Couldn't find the style "${wanted}".`, true);
 }
 
 void init();

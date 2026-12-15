@@ -89,7 +89,7 @@ export function parseBrandDirectionInput(raw: unknown): BrandDirectionInput {
   const directionId = typeof b.direction_id === "string" && b.direction_id.trim() ? b.direction_id.trim() : "revibe";
   const entry = DIRECTIONS[directionId];
   if (!entry) {
-    throw new DirectionInputError(`Unknown design direction "${directionId}".`);
+    throw new DirectionInputError(`Unknown theme "${directionId}".`);
   }
 
   const checkedName = checkBrandName(b.brand_name);
@@ -165,7 +165,7 @@ export function writeDirectionTemplates(
   options: { overwrite?: boolean; targetRootDir?: string } = {},
 ): CompiledTemplateBundle[] {
   const entry = DIRECTIONS[input.directionId];
-  if (!entry) throw new DirectionInputError(`Unknown design direction "${input.directionId}".`);
+  if (!entry) throw new DirectionInputError(`Unknown theme "${input.directionId}".`);
 
   const rootDir = options.targetRootDir ?? config.templatesDir;
   const prefix = input.slugPrefix ?? slugifyBrand(input.brandName);

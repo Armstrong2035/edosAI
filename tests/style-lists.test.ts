@@ -150,7 +150,7 @@ test("approval uses the style list of the arc", async () => {
   store.updateIdea(arcs[1]!, { template_ids: [9999] });
   const empty = await send("POST", `/ideas/${arcs[1]}/approve`, {});
   assert.equal(empty.status, 400);
-  assert.equal(empty.json.error, "pick at least one style for this arc first");
+  assert.equal(empty.json.error, "pick at least one style for this idea first");
   assert.equal(store.getIdea(arcs[1]!)!.status, "draft");
 });
 

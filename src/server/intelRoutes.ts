@@ -186,7 +186,7 @@ intelApi.post("/studies", (req, res) => {
 
   if (targets.length === 0 && queries.length === 0) {
     res.status(400).json({
-      error: "add at least one active watchlist account, extra creator handle, or search keyword/hashtag",
+      error: "add a creator you track, an extra account, or a keyword or hashtag",
     });
     return;
   }
@@ -221,7 +221,7 @@ intelApi.post("/studies", (req, res) => {
 intelApi.get("/studies/:id", (req, res) => {
   const study = getStudy(Number(req.params.id));
   if (!study) {
-    res.status(404).json({ error: "study not found" });
+    res.status(404).json({ error: "report not found" });
     return;
   }
   const posts = listPostsForStudy(study.id).map(postOut);
@@ -231,7 +231,7 @@ intelApi.get("/studies/:id", (req, res) => {
 intelApi.get("/studies/:id/markdown", (req, res) => {
   const study = getStudy(Number(req.params.id));
   if (!study || !study.markdown) {
-    res.status(404).json({ error: "study markdown is not ready" });
+    res.status(404).json({ error: "the report is not ready yet" });
     return;
   }
   const slug = study.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `study-${study.id}`;
@@ -246,7 +246,7 @@ intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
   const idx = Number(req.params.index);
   const proposed = study?.summary?.proposed_archetypes?.[idx];
   if (!study || !study.summary || !proposed) {
-    res.status(404).json({ error: "proposed archetype not found" });
+    res.status(404).json({ error: "suggested format not found" });
     return;
   }
   if (proposed.saved_key) {
@@ -274,7 +274,7 @@ intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
 
 intelApi.delete("/studies/:id", (req, res) => {
   if (!deleteStudy(Number(req.params.id))) {
-    res.status(404).json({ error: "study not found" });
+    res.status(404).json({ error: "report not found" });
     return;
   }
   res.status(204).end();

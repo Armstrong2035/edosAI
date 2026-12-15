@@ -22,31 +22,31 @@
   <main class="editor">
     <!-- ------------------------------------------------- left: templates -->
     <section class="panel editor__list" aria-labelledby="tpl-heading">
-      <h2 id="tpl-heading">Templates</h2>
+      <h2 id="tpl-heading">Styles</h2>
       <ul class="tpl-list" id="tpl-list"></ul>
 
       <h2 class="panel__subhead">New style</h2>
-      <p class="field__hint">A new style starts on the New style screen of a brand. Upload a clean background there, and the style opens here.</p>
+      <p class="field__hint">To add a style, upload a background image on the New style page.</p>
       <a class="btn btn--small" href="/#/design/new-style/background">Add a style</a>
     </section>
 
     <!-- ------------------------------------------------- centre: canvas -->
     <section class="editor__stage" aria-labelledby="stage-heading">
       <div class="stage-bar">
-        <h2 id="stage-heading" class="stage-title" id="stage-title">Select a template</h2>
+        <h2 id="stage-heading" class="stage-title" id="stage-title">Pick a style</h2>
         <div class="role-tabs" id="role-tabs" hidden>
           <button type="button" data-role="first" class="is-active">Slide 1</button>
           <button type="button" data-role="middle">Middle</button>
           <button type="button" data-role="last">Last</button>
         </div>
         <div class="stage-actions" id="stage-actions" hidden>
-          <button type="button" class="btn btn--small" id="btn-render">Render preview</button>
+          <button type="button" class="btn btn--small" id="btn-render">Preview</button>
           <button type="button" class="btn btn--small btn--primary" id="btn-save">Save</button>
         </div>
       </div>
 
       <div class="canvas-wrap" id="canvas-wrap">
-        <p class="empty" id="stage-empty">Pick a template on the left.</p>
+        <p class="empty" id="stage-empty">Pick a style on the left.</p>
         <div class="canvas" id="canvas" hidden>
           <img id="canvas-bg" alt="">
           <!-- box divs are injected here -->
@@ -63,7 +63,7 @@
 
     <!-- ------------------------------------------------- right: slot props -->
     <section class="panel editor__props" aria-labelledby="props-heading">
-      <h2 id="props-heading">Slot</h2>
+      <h2 id="props-heading">Text box</h2>
       <div id="props"><p class="empty">Select a box.</p></div>
     </section>
   </main>

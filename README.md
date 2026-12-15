@@ -90,11 +90,13 @@ Brands, and click "Add a style" on a brand, or "New style" at the top. Pick the 
 
 | Way | Use it when | What happens |
 |---|---|---|
-| A design direction | You have no images | The direction form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
-| Images of finished slides | You have old carousels | Edos rebuilds the design. See the next section. |
-| A clean background | You have a file from a designer | Edos makes a starter style. The box editor opens on it. |
+| A theme | You have no design files | The theme form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
+| Your existing slides | You have old carousels | Edos rebuilds the design. See the next section. |
+| A background image | You have a file from a designer | Edos makes a starter style. The box editor opens on it. |
 
-Each way puts the new style into the brand that the list shows. With "No brand", a direction
+The code calls a theme a design direction (`src/directions/`).
+
+Each way puts the new style into the brand that the list shows. With "No brand", a theme
 makes a new brand from the name that you give it. The other two ways make a style with no
 brand, and you can move it into a brand later. The address keeps the brand and the way, for
 example `#/design/new-style/4/screenshots`.
@@ -107,20 +109,21 @@ The screen does not import HTML slides. That stays a terminal tool for the team:
 Use this when you have images of a design with its text still on them, such as exported
 slides from Canva. Edos rebuilds the design as an image template.
 
-1. Open the New style screen of the brand, and pick "Images of finished slides".
+1. Open the New style screen of the brand, and pick "Your existing slides".
 2. Add one to three images of the same size. For a set, add the cover, a middle slide and the
    last slide.
 3. Set what each image is for: every slide, the cover, every slide after the cover, the middle
    slides or the last slide. The images must cover each slide once.
 4. Check the blocks of text that Edos found. Each block shows its size, its line count, its
-   alignment and its colour. Change a slot name if necessary. Clear "Text slot" for text that
-   stays the same on every slide, such as a brand name. That text stays in the image.
+   alignment and its colour. Change a text box name if necessary. Clear "Changes per slide"
+   for text that stays the same on every slide, such as a brand name. That text stays in the
+   image.
 5. Pick the heading font and the body font. Edos cannot read a font from an image.
-6. Give the style a name and a slug, and click "Create the style".
+6. Give the style a name and a short name (the slug), and click "Create the style".
 
-Edos then shows each original image next to a render with sample text in the new boxes. "Use
-in a new run" selects the style on Create. "Move the boxes in the box editor" opens the box
-editor on the new style.
+Edos then shows each original image next to a render with sample text in the new boxes. "Make
+carousels with it" selects the style on Create. "Adjust in the box editor" opens the box editor
+on the new style.
 
 How it works:
 
@@ -151,13 +154,13 @@ Then use either the editor or the terminal. Both call the same code, so they can
 npm start          # then open http://localhost:3000/#/design/new-style/background
 ```
 
-1. Pick the brand. Upload the export, give it a name and a slug, and click **Upload and place
-   the text boxes**. The box editor (`/editor.html?slug=<slug>`) opens on the new style.
+1. Pick the brand. Upload the export, give it a name and a short name (the slug), and click
+   **Upload and add text boxes**. The box editor (`/editor.html?slug=<slug>`) opens on the new style.
 2. **Drag the boxes** onto the artwork. Drag a corner to resize. Arrow keys nudge by 1px, and
    Shift with an arrow key nudges by 10px.
 3. Switch between **Slide 1 / Middle / Last** to place each role's boxes.
-4. Set the font size, colour, alignment and **guidance** on the right.
-5. **Render preview** draws the three roles with sample copy and flags any overflow.
+4. Set the font size, colour, alignment and **Notes for Edos** (the `guidance`) on the right.
+5. **Preview** draws the three roles with sample copy and flags any overflow.
 6. **Save** writes `schema.json` and redraws the thumbnail.
 
 The editor refuses to save a box that falls outside the canvas, and it validates before it
@@ -443,8 +446,8 @@ error  cover/headline: font guard: typed-test-v1, slot "cover/headline": "Cinzel
 
 ## Narrative archetypes
 
-An archetype tells the model how to tell the story. Archetypes are shared: every style can
-use every archetype. The style gives the look and the slide types, and the archetype gives
+An archetype tells the model how to tell the story. The app calls an archetype a format.
+Archetypes are shared: every style can use every archetype. The style gives the look and the slide types, and the archetype gives
 the narrative.
 
 An archetype has these fields:
@@ -472,27 +475,28 @@ The server adds each starter to the database once. The `archetype_seeds` table r
 starters that the database got. Thus a deleted starter does not come back, and a starter that
 a later version adds reaches an old database at the next start.
 
-### Editing archetypes in the dashboard
+### Editing formats in the dashboard
 
-1. Open Design, then the Archetypes tab.
-2. Select an archetype, or click "New archetype".
-3. Change the name, the description, the instruction, the slide range or the locked order.
+1. Open Design, then the Formats tab.
+2. Select a format, or click "New format".
+3. Change the name, the description, the instructions for Edos, the slide range or the locked
+   order ("Lock the order of slide types").
 4. Click "Save".
 
-The summary shows the slide range and which styles can use the archetype. The server checks
-each save. It refuses an archetype that no style can use.
+The summary shows the slide range and which styles can use the format. The server checks
+each save. It refuses a format that no style can use.
 
-The key of a new archetype comes from its name, for example `short_story`. A new name does
-not change the key, so past runs keep their link to the archetype. A deleted archetype does
-not change past runs. They show it as "(deleted)".
+The key of a new format comes from its name, for example `short_story`. A new name does not
+change the key, so past runs keep their link to the format. A deleted format does not change
+past runs. They show it as "(deleted)".
 
-### Picking an archetype
+### Picking a format
 
-For a single text, open the settings line under the text box on Create. The "Narrative
-archetype" dropdown lists every archetype. An archetype that the selected style cannot use is
-disabled. The default is "Let the model choose". For a transcript, each arc gets its own
-archetype in the review. In the terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
-start when a template cannot use the archetype. `npm run generate -- --list` shows the keys.
+For a single text, open the settings line under the text box on Create. The "Format" list
+shows every format. A format that the selected style cannot use is disabled. The default is
+"Let Edos pick". For a transcript, each idea gets its own format in the review. In the
+terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
+start when a template cannot use the format. `npm run generate -- --list` shows the keys.
 
 ## The dashboard
 
@@ -500,35 +504,37 @@ The dashboard has four sections in the top bar:
 
 - **Create.** Paste a transcript, a YouTube link or a short text.
 - **Library.** Every transcript and every single-text run, newest first. A count on the tab
-  shows how many arcs and ideas wait for review. Search, filter by state (to review, running, done
+  shows how many ideas wait for review. Search, filter by state (to review, in progress, done
   or failed) and filter by brand.
-- **Intelligence.** Track a watchlist of TikTok, Instagram and YouTube creators or scan keywords
-  and hashtags, rank carousels that outperform their creator's baseline, visually deconstruct
-  the winning slides, synthesize a Markdown study, save proposed Narrative Archetypes in one
-  click, and load outlier carousel slides directly into the New style screen.
-- **Design.** The brands and their styles, and the archetypes. "New style" adds a style to a
-  brand from a direction, from images of finished slides, or from a clean background.
+- **Research.** Track TikTok, Instagram and YouTube creators, or search keywords and
+  hashtags. Edos ranks the carousels that do better than the usual posts of their creator. It
+  studies the top posts and writes a report. One click saves a suggested format, and another
+  loads the slides of a top post into the New style screen. The code calls this section
+  Intelligence (`src/intel/`).
+- **Design.** The brands and their styles, and the formats. "New style" adds a style to a
+  brand from a theme, from your existing slides, or from a background image.
 
-The status chips in the top bar show the live services. The gear button at the right of the
-top bar shows the content source, the vision check and the workers. It also sets the theme:
-light, dark or the system setting.
+The status chips in the top bar show the live services: writing, 3D images, the design check
+and research. The gear button at the right of the top bar shows the same services and the
+number of carousels that Edos makes at once. It also sets the appearance: light, dark or the
+system setting.
 
 ### Brands
 
 A brand holds its styles. A style is in a brand when its `schema.json` names the brand as
 `group`. The template files stay the one record of which style is in which brand. The `brands`
 table keeps the details that a template does not keep: the handle, the website, the brief, the
-colours, the logo, the mascot sheet and the choices of the last direction.
+colours, the logo, the mascot sheet and the choices of the last theme.
 
 - **Design → Brands** shows each brand with its palette, its type, its mascot sheet and its
   styles. Use "New brand" and "Edit brand" to set the details. Use the "Brand" list on a style
   card to move the style to another brand, or to no brand.
 - **Add a style to a brand** opens the New style screen for that brand. The new style goes into
-  that brand. A direction gets the details of the brand. A direction compile with the name of a
-  brand also adds its styles to that brand.
+  that brand. A theme gets the details of the brand. A theme compile with the name of a brand
+  also adds its styles to that brand.
 - **Edit layout** on an image style opens the box editor on that style.
-- **Create** makes each run with the styles of one brand. Pick the brand in the Output card, and
-  then check one or more of its styles.
+- **Create** makes each run with the styles of one brand. Pick the brand in the "Your
+  carousels" card, and then check one or more of its styles.
 - A rename writes the new name into the `schema.json` of each style of the brand. A delete
   takes the `group` out of each style. The styles stay.
 - A style group with no brand record gets one when the server starts, for example the group of
@@ -536,42 +542,44 @@ colours, the logo, the mascot sheet and the choices of the last direction.
 
 ## From a transcript to carousels
 
-The main input is a transcript. Edos finds its narrative arcs, and you review each arc before
-Edos makes its carousels. Nothing is generated until you approve an arc.
+The main input is a transcript. Edos finds the ideas in it, and you review each idea before
+Edos makes its carousels. Edos makes nothing until you approve an idea.
 
-An arc is one complete story or teaching with a central idea. It has the size of one
-carousel: usually 2 to 6 minutes of speech. The model first maps the transcript into sections,
-and then it finds the arcs. An arc can have context: earlier segments that set it up.
+An idea is one complete story or teaching with a main point. It has the size of one carousel:
+usually 2 to 6 minutes of speech. The model first maps the transcript into sections, and then
+it finds the ideas. An idea can have context: earlier parts that set it up.
 
-Transcripts from before the arcs keep their ideas. You can still read, edit and approve
-those ideas. Edos does not change them into arcs.
+The code calls an idea of this kind an arc (`kind: "arc"`). Transcripts from before the arcs
+keep their older ideas (`kind: "idea"`). You can still read, edit and approve them. Edos does
+not change them into arcs. The app calls both kinds an idea.
 
 ### 1. Paste the text
 
 1. Open Create.
-2. Paste the text. Edos decides from the length: 1,500 characters or more finds the arcs,
-   and a shorter text makes one run.
-3. In the Output card, pick the brand. Then check its styles, and set the variants and the route.
-   Each approved arc makes one carousel for each style and each variant.
-4. Click "Find the arcs", or "Generate" for one run.
+2. Paste the text. With the mode "Auto", Edos decides from the length: 1,500 characters or
+   more finds the ideas, and a shorter text makes one run. "Find ideas" and "Use as is" set the
+   mode by hand.
+3. In the "Your carousels" card, pick the brand. Then check its styles, and set the versions.
+   Each approved idea makes one carousel for each style and each version.
+4. Click "Find ideas", or "Make carousels" for one run.
 
-A transcript needs at least 200 characters. The review opens when the arcs are ready.
+A transcript needs at least 200 characters. The review opens when the ideas are ready.
 
-### 2. Read the arcs
+### 2. Read the ideas
 
-The review shows the arcs first:
+The review shows the ideas first:
 
-- The approval count, and a timeline with a block for each arc. A block is solid when the arc
-  is approved, and hatched when it is skipped.
-- A list of the arcs on the left, with their state.
-- One arc at a time on the right: its title, its central idea, its part of the transcript with
-  the timestamps, its context, the planned slides and the styles of the arc.
+- The approval count, and a timeline with a block for each idea. A block is solid when the
+  idea is approved, and hatched when it is skipped.
+- A list of the ideas on the left, with their state.
+- One idea at a time on the right: its title, its main point, its part of the transcript with
+  the timestamps, its context, the planned slides and the styles of the idea.
 
-An arc starts with "Let the model choose" as its archetype, because the arc finder does not
-suggest one. To set an archetype, use the editor. A refine can also suggest one.
+An idea starts with "Edos picks" as its format, because the idea finder does not suggest one.
+To set a format, use the editor. A rewrite can also suggest one.
 
-The run uses only the text of the arc. It does not use the context. "Context" under the text
-opens the context and its timestamps, so that you can see the setting of the arc.
+The run uses only the text of the idea. It does not use the context. "Context" under the text
+opens the context and its timestamps, so that you can see the setting of the idea.
 
 Edos reads these timestamp forms:
 
@@ -582,72 +590,74 @@ Edos reads these timestamp forms:
 
 A form counts only when two or more lines use it and the times go up. Thus a Bible reference
 such as "John 3:16" is not a timestamp. A transcript without timestamps is cut into parts of
-the text, and the arcs show part numbers instead of times.
+the text, and the ideas show part numbers instead of times.
 
-Edos cuts the transcript into numbered segments. The model names each section and each arc by
-segment ranges and does not copy text. Thus the text and the timestamps of an arc come from
+Edos cuts the transcript into numbered segments. The model names each section and each idea by
+segment ranges and does not copy text. Thus the text and the timestamps of an idea come from
 the transcript exactly.
 
-### 3. Approve, skip or edit each arc
+### 3. Approve, skip or edit each idea
 
-- **Approve and generate** (key <kbd>A</kbd>) starts the run for this arc with the styles of
-  the arc and the variants of the transcript. The review moves to the next arc.
-- **Styles for this arc** shows a chip for each style of the brands of the arc. A click on a chip
-  adds the style to the arc, or removes it. The arc then has its own styles. "Use the transcript
-  styles" gives the arc the styles of the transcript again. An arc keeps at least one style.
-- **Skip** (key <kbd>S</kbd>) puts the arc aside. "Restore" brings it back.
+- **Approve** (key <kbd>A</kbd>) starts the run for this idea with the styles of the idea and
+  the versions of the transcript. The review moves to the next idea.
+- **Styles for this idea** shows a chip for each style of the brands of the idea. A click on a
+  chip adds the style to the idea, or removes it. The idea then has its own styles. "Use the
+  defaults" gives the idea the styles of the transcript again. An idea keeps at least one
+  style.
+- **Skip** (key <kbd>S</kbd>) puts the idea aside. "Restore" brings it back.
 - **Edit** (key <kbd>E</kbd>) opens the editor. Each change saves at once.
-- The arrow keys, or <kbd>J</kbd> and <kbd>K</kbd>, move between the arcs.
-- "Approve the N remaining arcs" approves every draft at once, after a confirmation.
+- The arrow keys, or <kbd>J</kbd> and <kbd>K</kbd>, move between the ideas.
+- "Approve all N" approves every idea that waits for review, after a confirmation.
 
 The editor changes these items:
 
-- The title and the central idea.
+- The title and the main point.
 - The range, with "From" and "To". A new range gives new text and new timestamps.
-- The narrative archetype. The model suggests only archetypes that each style of the arc can use.
-- The text for the run. "Use the transcript text again" removes a hand edit.
-- "Refine with the model". Write a note, such as "end before the story about the farmer", and
-  click "Refine". The model shows a proposal. Click "Use this" to take it, or "Keep mine".
+- The format. Edos suggests only formats that each style of the idea can use.
+- "Text Edos uses". "Reset to the transcript" removes a hand edit.
+- "Ask Edos to rewrite". Write a note, such as "end before the story about the farmer", and
+  click "Rewrite". Edos shows a new version. Click "Use this" to take it, or "Keep mine".
 
 The editor does not change the context.
 
-"Runs use … for each arc" under the title opens the styles and the variants of the transcript.
-Each arc that has no styles of its own uses the styles of the transcript. A new style list
-clears the archetype of a draft arc when the archetype does not fit each style. The model then
-chooses the archetype. "More" holds Rename and Delete.
+The settings line under the title, for example "… · 2 versions per idea", opens the styles and
+the versions of the transcript. Each idea that has no styles of its own uses the styles of
+the transcript. A new style list clears the format of an idea in review when the format does
+not fit each style. Edos then picks the format. "More" holds Rename and Delete transcript.
 
-### 4. See the results
+### 4. See the carousels
 
-"See the results" shows the best variant of each approved arc, with "Download .zip". "Compare
-all variants" opens the run. The run page shows each variant with its slides, its text and its
-checks, and a List and Compare switch. "Rerun this variant" makes new wording for one variant,
-for example after a failed validation. A click on a slide opens the touch-up of that slide.
+"See the carousels" shows the best version of each approved idea, with "Download .zip".
+"Compare versions" opens the run. The run page shows each version with its slides, its text
+and its checks, and a List and Compare switch. "Try again" makes new wording for one version,
+for example after a failed validation. A click on a slide opens the slide editor ("Edit
+slide").
 
-### 5. Touch up one slide
+### 5. Edit one slide
 
-The touch-up shows the slide, its fit and a field for each text slot. The fit says how far
-auto-fit made each slot smaller, for example "Fits · hook auto-fit 120 → 96 px".
+The slide editor shows the slide, its fit and a field for each text box. The fit says how far
+auto-fit made each text box smaller, for example "Fits · Hook shrunk to 96 px".
 
-1. Change the text in a field. The count shows the length and the soft limit of the slot.
-2. Click "Re-render this slide", or push Enter in a one-line field.
+1. Change the text in a field. The count shows the length and the soft limit of the text box.
+2. Click "Update slide", or push Enter in a one-line field.
 
 Only that slide renders again, with auto-fit and the overflow check. The other slides stay the
 same:
 
-- When each slot fits, Edos keeps the new text and the new image. The changed slots get the
-  mark "Edited", and the slide strip shows "Edited" under the slide.
-- When a slot does not fit at its smallest font size, Edos keeps the old text and the old image.
-  The message gives the number of characters that fit.
-- After a touch-up, Edos checks each slide of the variant again. A failed variant whose last
+- When each text box fits, Edos keeps the new text and the new image. The changed text boxes
+  get the mark "Edited", and the slide strip shows "Edited" under the slide.
+- When a text box does not fit at its smallest font size, Edos keeps the old text and the old
+  image. The message gives the number of characters that fit.
+- After an edit, Edos checks each slide of the version again. A failed version whose last
   overflow is gone passes and gets a new zip.
-- When the vision check is on, it checks the new image.
+- When the design check is on, it checks the new image.
 
-An image slot of a 3D style has its own controls: a new brief and "Re-roll 3D visual", or
-"Upload PNG". They follow the same rules. "Rerun this variant" removes the hand edits, so it
+An image box of a 3D style has its own controls: "Describe the 3D image" with "Make a new
+image", or "Upload PNG". They follow the same rules. "Try again" removes the hand edits, so it
 asks first.
 
-Without a DeepSeek key, the mock makes one section and cuts the segments into arcs of 8
-segments. Its refine follows the words "shorter" and "longer".
+Without a DeepSeek key, the mock makes one section and cuts the segments into ideas of 8
+segments. Its rewrite follows the words "shorter" and "longer".
 
 ## Validation layers
 

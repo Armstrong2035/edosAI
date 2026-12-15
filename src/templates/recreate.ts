@@ -107,7 +107,7 @@ const clampInt = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(h
 
 /** Checks the input from the browser and returns a clean schema. Throws RecreateError. */
 export function buildRecreatedSchema(input: RecreateInput): SlotSchema {
-  if (!SLUG_PATTERN.test(input.slug)) throw new RecreateError("The slug must use lower-case letters, digits and dashes.");
+  if (!SLUG_PATTERN.test(input.slug)) throw new RecreateError("The short name must use lower-case letters, digits and dashes.");
   const name = String(input.name || "").trim().slice(0, 80) || input.slug;
   const width = clampInt(input.width, 200, 4000);
   const height = clampInt(input.height, 200, 4000);
@@ -119,16 +119,16 @@ export function buildRecreatedSchema(input: RecreateInput): SlotSchema {
   const problem = roleProblem(roles);
   if (problem) throw new RecreateError(`The images do not fit the slides: ${problem}.`);
 
-  if (!Array.isArray(input.slots) || input.slots.length === 0) throw new RecreateError("Keep at least one text slot.");
+  if (!Array.isArray(input.slots) || input.slots.length === 0) throw new RecreateError("Keep at least one text box.");
   const slots: Record<string, SlotDef> = {};
   const fonts = new Map<string, FontFace[]>();
   for (const s of input.slots) {
     const slotName = String(s.name || "").trim();
     if (!/^[a-z][a-z0-9_]{0,39}$/.test(slotName)) {
-      throw new RecreateError(`"${slotName}" is not a valid slot name. Use lower-case letters, digits and underscores, and start with a letter.`);
+      throw new RecreateError(`"${slotName}" is not a valid text box name. Use lower-case letters, digits and underscores, and start with a letter.`);
     }
-    if (slots[slotName]) throw new RecreateError(`Two slots are named "${slotName}". Give each slot its own name.`);
-    if (!roles.includes(s.role)) throw new RecreateError(`Slot "${slotName}" is for an image that is not in the set.`);
+    if (slots[slotName]) throw new RecreateError(`Two text boxes are named "${slotName}". Give each one its own name.`);
+    if (!roles.includes(s.role)) throw new RecreateError(`The text box "${slotName}" is on an image that is not in the set.`);
     const x = clampInt(s.box?.x, 0, width - 10);
     const y = clampInt(s.box?.y, 0, height - 10);
     const box = { x, y, w: clampInt(s.box?.w, 10, width - x), h: clampInt(s.box?.h, 10, height - y) };
@@ -166,7 +166,7 @@ export function buildRecreatedSchema(input: RecreateInput): SlotSchema {
   for (const role of ["first", "middle", "last"] as const) {
     const has = input.slots.some((s) => RENDER_ROLES[s.role].includes(role));
     if (!has) {
-      throw new RecreateError(`The ${role === "first" ? "cover" : role === "middle" ? "middle slides" : "last slide"} has no text slot. Keep at least one text box on its image.`);
+      throw new RecreateError(`The ${role === "first" ? "cover" : role === "middle" ? "middle slides" : "last slide"} has no text box. Keep at least one text box on its image.`);
     }
   }
 
@@ -194,7 +194,7 @@ export function buildRecreatedSchema(input: RecreateInput): SlotSchema {
 export function writeRecreatedTemplate(input: RecreateInput): SlotSchema {
   const schema = buildRecreatedSchema(input);
   const dir = templateDirFor(input.slug);
-  if (fs.existsSync(dir)) throw new RecreateError(`A template named "${input.slug}" already exists. Pick another slug.`);
+  if (fs.existsSync(dir)) throw new RecreateError(`A style named "${input.slug}" already exists. Pick another short name.`);
 
   // Decode every image before the first write, so a bad image leaves no directory.
   const files = new Map<string, Buffer>();

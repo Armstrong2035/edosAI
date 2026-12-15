@@ -21,7 +21,7 @@ export function createBrandsModule(deps) {
       ui.brands = (await api("/api/brands")).brands || [];
     } catch (err) {
       ui.brands = [];
-      toast(`The brands did not load. ${err.message}`);
+      toast(`Couldn't load the brands. ${err.message}`);
     }
   }
 
@@ -90,12 +90,12 @@ export function createBrandsModule(deps) {
     const moveTo = [...ui.brands.map((b) => [b.id, b.name]), ["none", "No brand"]]
       .map(([k, n]) => `<option value="${k}" ${sameKey(k, brandKey) ? "selected" : ""}>${esc(n)}</option>`)
       .join("");
-    const facts = `${t.width}×${t.height} · ${t.kind === "image" ? "Image" : "HTML"} · ${isTyped(t) ? plural(t.slide_types.length, "slide type") : "first, middle and last"}`;
+    const facts = `${t.width}×${t.height} · ${isTyped(t) ? plural(t.slide_types.length, "slide type") : "cover, middle and last"}`;
     return `<li class="card style-card">
       <div class="style-prev" aria-hidden="true">${strip}</div>
       <div><h4>${esc(t.name)}</h4><p class="style-meta">${esc(facts)}</p>${t.description ? `<p class="style-desc">${esc(t.description)}</p>` : ""}</div>
       <div class="style-acts">
-        <button type="button" class="btn btn-sm" data-use-style="${t.id}">Use in a run</button>
+        <button type="button" class="btn btn-sm" data-use-style="${t.id}">Use</button>
         ${t.kind === "image" ? `<a class="btn btn-sm" href="/editor.html?slug=${encodeURIComponent(t.slug)}">Edit layout</a>` : ""}
         <label class="style-move"><span class="label">Brand</span><span class="sr-only"> of ${esc(t.name)}</span><select class="select" data-move="${esc(t.slug)}">${moveTo}</select></label>
       </div>
@@ -109,9 +109,9 @@ export function createBrandsModule(deps) {
     const palette = b.palette.length
       ? `<div class="swatches">${b.palette.map((hex) => `<span class="brand-sw" style="background:${esc(hex)}" title="${esc(hex)}"></span>`).join("")}</div>`
       : `<span class="hint">No colours yet.</span>`;
-    const typeNote = b.direction_name ? `<span class="hint">From the ${esc(b.direction_name)} direction${s.rounded_corners ? " · rounded corners" : ""}</span>` : "";
+    const typeNote = b.direction_name ? `<span class="hint">From the ${esc(b.direction_name)} theme${s.rounded_corners ? " · rounded corners" : ""}</span>` : "";
     const mascot = b.mascot_url
-      ? `<div class="fact fact-mascot"><img src="${esc(b.mascot_url)}" alt="The mascot sheet of ${esc(b.name)}"><div class="od-stack" style="--od-gap:4px"><p class="label">Mascot sheet</p><span>${esc(s.character_brief || "The recurring 3D character")}</span></div></div>`
+      ? `<div class="fact fact-mascot"><img src="${esc(b.mascot_url)}" alt="The mascot of ${esc(b.name)}"><div class="od-stack" style="--od-gap:4px"><p class="label">Mascot</p><span>${esc(s.character_brief || "Your 3D character")}</span></div></div>`
       : "";
     return `<section class="card brand-open" aria-labelledby="br-name">
       <div class="brand-head">${avatar(b, 64)}
@@ -120,13 +120,13 @@ export function createBrandsModule(deps) {
       </div>
       <div class="brand-facts">
         <div class="fact"><p class="label">Palette</p>${palette}</div>
-        <div class="fact"><p class="label">Type</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span>${typeNote}</div>
+        <div class="fact"><p class="label">Fonts</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span>${typeNote}</div>
         ${mascot}
       </div>
       <div class="od-stack" style="--od-gap:12px">
         <h3 class="label">Styles · ${styles.length}</h3>
         <ul class="style-grid">${styles.map((t) => styleCard(t, b.id)).join("")}
-          <li><a class="add-style" href="#/design/new-style/${b.id}"><span class="plus" aria-hidden="true">+</span><b>Add a style to ${esc(b.name)}</b><span class="hint">From a design direction, images of slides, or a clean background</span></a></li>
+          <li><a class="add-style" href="#/design/new-style/${b.id}"><span class="plus" aria-hidden="true">+</span><b>Add a style to ${esc(b.name)}</b><span class="hint">From a theme, your existing slides, or a background image</span></a></li>
         </ul>
       </div>
     </section>`;
@@ -150,7 +150,7 @@ export function createBrandsModule(deps) {
         <div class="field"><label class="label" for="bf-handle">Handle</label><input class="input" id="bf-handle" maxlength="44" placeholder="@morningbread" value="${esc(f.handle)}"></div>
         <div class="field"><label class="label" for="bf-web">Website</label><input class="input" id="bf-web" maxlength="60" placeholder="morningbread.org" value="${esc(f.website)}"></div>
       </div>
-      <div class="field"><label class="label" for="bf-brief">What the brand does, and its voice</label><textarea class="textarea" id="bf-brief" maxlength="260" rows="2">${esc(f.brief)}</textarea></div>
+      <div class="field"><label class="label" for="bf-brief">What the brand does, and how it sounds</label><textarea class="textarea" id="bf-brief" maxlength="260" rows="2">${esc(f.brief)}</textarea></div>
       <fieldset class="field"><legend class="label">Colours</legend><div class="od-cluster" style="--od-gap:10px">${colors}${
         f.colors.length < MAX_COLORS ? `<button type="button" class="btn btn-sm" id="bf-cadd">${ic("plus")}Add a colour</button>` : ""
       }</div></fieldset>
@@ -166,11 +166,11 @@ export function createBrandsModule(deps) {
   function view() {
     const loose = unbranded();
     const open = byId(ui.open) || ui.brands.find((b) => stylesFor(b.id).length) || ui.brands[0] || null;
-    const bar = `<div class="brands-bar"><p class="muted">A brand holds its styles. Create makes each run with the styles of one brand.</p>
+    const bar = `<div class="brands-bar"><p class="muted">Each brand has its own styles. Pick a brand when you make carousels.</p>
       <div class="od-cluster"><button type="button" class="btn" id="br-new">${ic("plus")}New brand</button><a class="btn btn-primary" href="#/design/new-style">New style</a></div></div>`;
     const form = ui.form ? formHTML(ui.form) : "";
     if (!ui.brands.length && !loose.length) {
-      return `${bar}${form}<div class="empty"><h2>No brands or styles yet</h2><p>Make a brand and its first styles from a design direction, such as Revibe.</p><a class="btn btn-primary" href="#/design/new-style/direction">Start from a direction</a></div>`;
+      return `${bar}${form}<div class="empty"><h2>No brands yet</h2><p>Start with a theme, such as Revibe. It makes your first brand and its styles.</p><a class="btn btn-primary" href="#/design/new-style/direction">Start from a theme</a></div>`;
     }
     const others = ui.brands.filter((b) => b !== open);
     return `${bar}<div class="od-stack" style="--od-gap:20px">${form}
@@ -191,9 +191,9 @@ export function createBrandsModule(deps) {
       const out = await api(`/api/brands/styles/${encodeURIComponent(slug)}`, { method: "PUT", json: { brand_id: sameKey(key, "none") ? null : Number(key) } });
       ui.brands = out.brands;
       await onStylesChanged();
-      toast(`${style ? style.name : slug} is now ${sameKey(key, "none") ? "a style with no brand" : `in ${byId(key).name}`}.`);
+      toast(sameKey(key, "none") ? `${style ? style.name : slug} has no brand now.` : `Moved ${style ? style.name : slug} to ${byId(key).name}.`);
     } catch (err) {
-      toast(`The style did not move. ${err.message}`);
+      toast(`Couldn't move the style. ${err.message}`);
     }
   }
 
@@ -285,7 +285,7 @@ export function createBrandsModule(deps) {
       }
       if (e.target.closest("#bf-del")) {
         const f = ui.form;
-        confirmDlg(`Delete ${f.original}?`, "Its styles stay. They move to the styles with no brand.", "Delete the brand", async () => {
+        confirmDlg(`Delete ${f.original}?`, "Its styles stay, without a brand.", "Delete the brand", async () => {
           try {
             await api(`/api/brands/${f.id}`, { method: "DELETE" });
             await load();
@@ -295,7 +295,7 @@ export function createBrandsModule(deps) {
             toast(`Deleted ${f.original}.`);
             paint("#br-new");
           } catch (err) {
-            toast(`The brand was not deleted. ${err.message}`);
+            toast(`Couldn't delete the brand. ${err.message}`);
           }
         });
       }

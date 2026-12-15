@@ -141,18 +141,18 @@ const intOrNull = (v: unknown, label: string, lo: number, hi: number): number | 
 
 /** Checks a request body, or a starter, and returns the fields of an archetype. */
 export function parseArchetypeInput(raw: unknown): Omit<Archetype, "key"> {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ArchetypeInputError("the archetype must be an object");
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ArchetypeInputError("the format must be an object");
   const r = raw as Record<string, unknown>;
 
   const name = typeof r.name === "string" ? r.name.trim() : "";
-  if (!name) throw new ArchetypeInputError("the archetype needs a name");
+  if (!name) throw new ArchetypeInputError("the format needs a name");
   if (name.length > 60) throw new ArchetypeInputError("the name can have 60 characters at most");
 
   const description = typeof r.description === "string" ? r.description.trim() : "";
   if (description.length > 200) throw new ArchetypeInputError("the description can have 200 characters at most");
 
   const instruction = typeof r.instruction === "string" ? r.instruction.trim() : "";
-  if (!instruction) throw new ArchetypeInputError("the archetype needs an instruction for the model");
+  if (!instruction) throw new ArchetypeInputError("the format needs instructions for Edos");
   if (instruction.length > 2000) throw new ArchetypeInputError("the instruction can have 2000 characters at most");
 
   const min_slides = intOrNull(r.min_slides, "the minimum slide count", 1, 30);
@@ -164,7 +164,7 @@ export function parseArchetypeInput(raw: unknown): Omit<Archetype, "key"> {
   let steps: ArchetypeStep[] | null = null;
   if (r.steps !== null && r.steps !== undefined) {
     if (!Array.isArray(r.steps) || r.steps.length === 0) throw new ArchetypeInputError("locked steps must be a list of one step or more");
-    if (r.steps.length > 20) throw new ArchetypeInputError("an archetype can lock 20 steps at most");
+    if (r.steps.length > 20) throw new ArchetypeInputError("a format can lock 20 steps at most");
     steps = r.steps.map((s: unknown, i: number) => {
       const step = (s ?? {}) as Record<string, unknown>;
       const type = typeof step.type === "string" ? step.type : "";

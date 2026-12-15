@@ -48,16 +48,16 @@ export function createIntelModule(deps) {
   function scannerBanner(health) {
     if (!health) return "";
     if (health.intelScanner === "needs_apify_token") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>APIFY_TOKEN is not set.</strong> Add <code>APIFY_TOKEN</code> to <code>.env</code> and restart the server to scan live TikTok, Instagram and YouTube posts.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Live scanning is off.</strong> Set <code>APIFY_TOKEN</code> on the server to scan real TikTok, Instagram and YouTube posts.</span></p>`;
     }
     if (health.intelScanner === "mock") {
-      return `<p class="note">${ic("clock")}<span>Running in <strong>offline mock mode</strong> (no API keys set). Studies use built-in sample posts so you can test the full workflow locally.</span></p>`;
+      return `<p class="note">${ic("clock")}<span><strong>Sample data.</strong> Reports use built-in sample posts until the server has its API keys.</span></p>`;
     }
     const vis =
       health.visionDeconstruct && health.visionDeconstruct !== "text_fallback"
-        ? `OpenAI vision (${esc(health.visionDeconstruct)}) inspects top outlier slides`
-        : "Caption-only fallback (set OPENAI_API_KEY for visual slide inspection)";
-    return `<p class="small muted" style="margin-bottom:var(--s4)">Live Apify scanner ready · ${vis}.</p>`;
+        ? "Edos looks at the slides of each top post"
+        : "Edos reads captions only. Set OPENAI_API_KEY on the server to look at the slides";
+    return `<p class="small muted" style="margin-bottom:var(--s4)">Live scanning is on · ${vis}.</p>`;
   }
 
   function viewOverview(health) {
@@ -67,22 +67,22 @@ export function createIntelModule(deps) {
 
     return `<div class="wrap intel">
       <div class="head">
-        <h1 tabindex="-1" class="pfocus">Carousel Intelligence</h1>
-        <p>Scan TikTok Photo Mode, Instagram carousels and YouTube for posts that outperform their creator's baseline, deconstruct the slides, and turn what works into Edos archetypes and templates.</p>
+        <h1 tabindex="-1" class="pfocus">Research</h1>
+        <p>Find the carousels that beat a creator's usual numbers, see why they work, and turn them into formats and styles.</p>
       </div>
       ${scannerBanner(health)}
 
       <div class="intel-grid">
         <section class="intel-panel" aria-labelledby="intel-new-h">
-          <h2 id="intel-new-h">Run a new study</h2>
+          <h2 id="intel-new-h">New report</h2>
           <form id="intel-study-form" class="od-stack" style="--od-gap:var(--s4);margin-top:var(--s4)" novalidate>
             <div class="field">
-              <label class="label" for="is-title">Study title <span class="muted" style="font-weight:400">(optional)</span></label>
+              <label class="label" for="is-title">Report name <span class="muted" style="font-weight:400">(optional)</span></label>
               <input class="input" id="is-title" maxlength="120" placeholder="e.g. Church & faith carousels — Q4" value="${esc(f.title)}">
             </div>
 
             <div class="field">
-              <span class="label">Platforms to scan</span>
+              <span class="label">Platforms</span>
               <div class="intel-checks">
                 ${["tiktok", "instagram", "youtube"]
                   .map(
@@ -94,11 +94,11 @@ export function createIntelModule(deps) {
 
             <label class="intel-chk">
               <input type="checkbox" id="is-use-wl" ${f.useWatchlist ? "checked" : ""}>
-              <span>Include active watchlist accounts (${plural(activeCount, "account")})</span>
+              <span>Include the creators you track (${activeCount})</span>
             </label>
 
             <div class="field">
-              <label class="label" for="is-queries">Keywords or hashtags <span class="muted" style="font-weight:400">(comma or new line)</span></label>
+              <label class="label" for="is-queries">Keywords or hashtags <span class="muted" style="font-weight:400">(separate with commas)</span></label>
               <input class="input" id="is-queries" placeholder="e.g. #biblestudy, christian carousel, sermon notes" value="${esc(f.queries)}">
             </div>
 
@@ -110,11 +110,11 @@ export function createIntelModule(deps) {
 
             <div class="intel-two">
               <div class="field">
-                <label class="label" for="is-max">Posts per target</label>
+                <label class="label" for="is-max">Posts per account</label>
                 <input class="input" id="is-max" type="number" min="3" max="50" value="${f.maxPerTarget}">
               </div>
               <div class="field">
-                <label class="label" for="is-top">Top outliers to deconstruct</label>
+                <label class="label" for="is-top">Top posts to study</label>
                 <input class="input" id="is-top" type="number" min="1" max="15" value="${f.topOutliers}">
               </div>
             </div>
@@ -122,7 +122,7 @@ export function createIntelModule(deps) {
             <p class="err" id="is-err" hidden></p>
             <div>
               <button class="btn btn-primary btn-lg" type="submit" id="is-go" ${f.busy ? "disabled" : ""}>
-                ${f.busy ? `${ic("spin", "ic-spin")} Starting study…` : "Scan & write study"}
+                ${f.busy ? `${ic("spin", "ic-spin")} Starting…` : "Find top posts"}
               </button>
             </div>
           </form>
@@ -130,10 +130,10 @@ export function createIntelModule(deps) {
 
         <section class="intel-panel" aria-labelledby="intel-wl-h">
           <div class="od-row" style="justify-content:space-between">
-            <h2 id="intel-wl-h">Creator watchlist</h2>
+            <h2 id="intel-wl-h">Creators you track</h2>
             <span class="xs muted">${plural(wl.length, "account")}</span>
           </div>
-          <p class="small muted" style="margin-top:4px">Scanning 10+ posts per account lets Edos measure true outlier multipliers against each creator's own median.</p>
+          <p class="small muted" style="margin-top:4px">Edos compares each post with the creator's usual numbers. Scan 10 or more posts per account for the best results.</p>
 
           <form id="intel-wl-form" class="intel-wl-add" novalidate>
             <label class="sr-only" for="wl-plat">Platform</label>
@@ -162,13 +162,13 @@ export function createIntelModule(deps) {
                   </li>`,
                   )
                   .join("")}</ul>`
-              : `<p class="small muted" style="margin-top:var(--s4)">No accounts saved yet. Add creators in your niche to track their breakout carousels.</p>`
+              : `<p class="small muted" style="margin-top:var(--s4)">No creators yet. Add creators in your niche to spot their best carousels.</p>`
           }
         </section>
       </div>
 
       <section class="recent" aria-labelledby="intel-past-h">
-        <h2 id="intel-past-h">Studies</h2>
+        <h2 id="intel-past-h">Reports</h2>
         ${
           ui.studies.length
             ? `<ul class="rows">${ui.studies
@@ -177,7 +177,7 @@ export function createIntelModule(deps) {
                     <span class="t">${esc(s.title)}</span>
                     <span class="m">${esc(s.platforms.map((p) => PLAT_LABEL[p] || p).join(" · "))} · ${
                       s.status === "complete"
-                        ? `${plural(s.post_count, "post")} ranked, ${plural(s.analyzed_count, "outlier")} deconstructed${s.headline ? ` — ${esc(s.headline)}` : ""}`
+                        ? `${plural(s.post_count, "post")} ranked, ${plural(s.analyzed_count, "top post")} studied${s.headline ? ` — ${esc(s.headline)}` : ""}`
                         : s.status === "failed"
                           ? esc(s.error || "Failed")
                           : esc(s.step)
@@ -186,7 +186,7 @@ export function createIntelModule(deps) {
                   </a></li>`,
                 )
                 .join("")}</ul>`
-            : `<p class="small muted">No studies yet. Run your first cross-platform scan above.</p>`
+            : `<p class="small muted">No reports yet.</p>`
         }
       </section>
     </div>`;
@@ -270,7 +270,7 @@ export function createIntelModule(deps) {
         ui.wlForm.busy = false;
         await loadOverview();
         rerender();
-        toast("Added to watchlist.");
+        toast("Creator added.");
       } catch (err) {
         ui.wlForm.busy = false;
         const el = document.getElementById("wl-err");
@@ -328,8 +328,8 @@ export function createIntelModule(deps) {
         <strong>@${esc(p.author_handle)}</strong>
         <span class="intel-mult">${esc(p.outlier_reason)}</span>
         <span class="od-fill"></span>
-        ${canRecreate ? `<button type="button" class="btn btn-sm" data-intel-recreate="${p.id}">Rebuild as template</button>` : ""}
-        <a class="link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Source ↗</a>
+        ${canRecreate ? `<button type="button" class="btn btn-sm" data-intel-recreate="${p.id}">Use as a style</button>` : ""}
+        <a class="link" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">View post ↗</a>
       </div>
 
       <p class="small muted">${esc(metricsLine(p.metrics))}${p.slide_urls?.length ? ` · ${plural(p.slide_urls.length, "slide")}` : ""}</p>
@@ -349,20 +349,20 @@ export function createIntelModule(deps) {
       ${
         a
           ? `<div class="intel-analysis">
-              <div class="intel-hook-line"><span class="xs muted">SLIDE 1 HOOK</span><p><strong>“${esc(a.hook_text)}”</strong></p></div>
+              <div class="intel-hook-line"><span class="xs muted">HOOK</span><p><strong>“${esc(a.hook_text)}”</strong></p></div>
               <div class="intel-a-grid">
-                <div><span class="xs muted">Hook mechanism</span><p class="small">${esc(a.hook_mechanism)}</p></div>
-                <div><span class="xs muted">Narrative arc</span><p class="small">${esc(a.narrative_arc)}</p></div>
-                <div><span class="xs muted">Visual style ${a.visual_inspected ? "(Vision)" : "(Metadata)"}</span><p class="small">${esc(a.visual_style)}</p></div>
-                <div><span class="xs muted">Why it performed</span><p class="small">${esc(a.why_it_performed)}</p></div>
+                <div><span class="xs muted">Why the hook works</span><p class="small">${esc(a.hook_mechanism)}</p></div>
+                <div><span class="xs muted">How it flows</span><p class="small">${esc(a.narrative_arc)}</p></div>
+                <div><span class="xs muted">Look ${a.visual_inspected ? "(from the slides)" : "(from the caption)"}</span><p class="small">${esc(a.visual_style)}</p></div>
+                <div><span class="xs muted">Why it did well</span><p class="small">${esc(a.why_it_performed)}</p></div>
               </div>
               ${
                 a.slides && a.slides.length
-                  ? `<details class="disc"><summary>Slide-by-slide breakdown (${a.slides.length})</summary>
+                  ? `<details class="disc"><summary>Slide by slide (${a.slides.length})</summary>
                       <ol class="intel-slist">${a.slides
                         .map(
                           (s) =>
-                            `<li><span class="mono xs muted">${String(s.slide_index).padStart(2, "0")} · ${esc(s.role)} (${s.word_count}w)</span><span>${esc(s.extracted_text)}</span></li>`,
+                            `<li><span class="mono xs muted">${String(s.slide_index).padStart(2, "0")} · ${esc(s.role)} · ${plural(s.word_count, "word")}</span><span>${esc(s.extracted_text)}</span></li>`,
                         )
                         .join("")}</ol>
                     </details>`
@@ -379,26 +379,26 @@ export function createIntelModule(deps) {
     const isRunning = s.status === "pending" || s.status === "running";
 
     return `<div class="wrap intel-detail">
-      <a class="crumb" href="#/intel">${ic("left")}Carousel Intelligence</a>
+      <a class="crumb" href="#/intel">${ic("left")}Research</a>
       <div class="thead">
         <div class="thead-top">
           <h1 tabindex="-1" class="pfocus">${esc(s.title)}</h1>
           <div class="od-cluster">
-            ${s.markdown ? `<a class="btn" href="/api/intel/studies/${s.id}/markdown">${ic("download")}Download .md</a>` : ""}
+            ${s.markdown ? `<a class="btn" href="/api/intel/studies/${s.id}/markdown">${ic("download")}Download</a>` : ""}
             <button type="button" class="btn" id="intel-del-study">${ic("trash")}Delete</button>
           </div>
         </div>
         <div class="progress">
           ${badge(RSTATE, s.status)}
-          <span class="muted">${esc(s.config.platforms.map((p) => PLAT_LABEL[p] || p).join(" · "))} · ${plural(s.post_count, "post")} ranked · ${plural(s.analyzed_count, "outlier")} deconstructed · ${esc(when(s.created_at))}</span>
+          <span class="muted">${esc(s.config.platforms.map((p) => PLAT_LABEL[p] || p).join(" · "))} · ${plural(s.post_count, "post")} ranked · ${plural(s.analyzed_count, "top post")} studied · ${esc(when(s.created_at))}</span>
         </div>
       </div>
 
       ${
         isRunning
-          ? `<div class="waiting"><p><strong>${ic("spin", "ic-spin")} ${esc(s.step)}</strong></p><p class="small muted">This page updates automatically as scraping, vision deconstruction and study synthesis finish.</p></div>`
+          ? `<div class="waiting"><p><strong>${ic("spin", "ic-spin")} ${esc(s.step)}</strong></p><p class="small muted">This page updates by itself as Edos works.</p></div>`
           : s.status === "failed"
-            ? `<p class="note" data-tone="err">${ic("alert")}<span><strong>Study failed:</strong> ${esc(s.error || "Unknown error")}</span></p>`
+            ? `<p class="note" data-tone="err">${ic("alert")}<span><strong>The report failed:</strong> ${esc(s.error || "Unknown error")}</span></p>`
             : ""
       }
 
@@ -416,7 +416,7 @@ export function createIntelModule(deps) {
 
               <div class="intel-two-col">
                 <section class="intel-panel">
-                  <h2>Winning hook formulas</h2>
+                  <h2>Hooks that work</h2>
                   <div class="od-stack" style="--od-gap:var(--s4);margin-top:var(--s3)">
                     ${r.hook_patterns
                       .map(
@@ -432,23 +432,23 @@ export function createIntelModule(deps) {
                 </section>
 
                 <section class="intel-panel">
-                  <h2>Pacing & visual rules</h2>
+                  <h2>Pacing and look</h2>
                   <div class="od-stack" style="--od-gap:var(--s3);margin-top:var(--s3)">
-                    <div><span class="xs muted">IDEAL SLIDE COUNT</span><p><strong>${r.pacing_and_structure.ideal_slide_range[0]}–${r.pacing_and_structure.ideal_slide_range[1]} slides</strong></p></div>
-                    <div><span class="xs muted">WORD DENSITY</span><p class="small">${esc(r.pacing_and_structure.density_rule)}</p></div>
+                    <div><span class="xs muted">BEST SLIDE COUNT</span><p><strong>${r.pacing_and_structure.ideal_slide_range[0]}–${r.pacing_and_structure.ideal_slide_range[1]} slides</strong></p></div>
+                    <div><span class="xs muted">WORDS PER SLIDE</span><p class="small">${esc(r.pacing_and_structure.density_rule)}</p></div>
                     ${
                       r.pacing_and_structure.progression_patterns?.length
-                        ? `<div><span class="xs muted">PROGRESSION</span><ul class="intel-bullets">${r.pacing_and_structure.progression_patterns.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+                        ? `<div><span class="xs muted">FLOW</span><ul class="intel-bullets">${r.pacing_and_structure.progression_patterns.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
                         : ""
                     }
                     ${
                       r.visual_principles?.length
-                        ? `<div><span class="xs muted">VISUAL PRINCIPLES</span><ul class="intel-bullets">${r.visual_principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+                        ? `<div><span class="xs muted">LOOK</span><ul class="intel-bullets">${r.visual_principles.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
                         : ""
                     }
                     ${
                       r.topic_and_angle_signals?.length
-                        ? `<div><span class="xs muted">TOPIC & YOUTUBE SIGNALS</span><ul class="intel-bullets">${r.topic_and_angle_signals.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
+                        ? `<div><span class="xs muted">TOPICS AND ANGLES</span><ul class="intel-bullets">${r.topic_and_angle_signals.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`
                         : ""
                     }
                   </div>
@@ -458,8 +458,8 @@ export function createIntelModule(deps) {
               <section class="intel-panel" style="margin-top:var(--s5)">
                 <div class="od-row" style="justify-content:space-between;flex-wrap:wrap">
                   <div>
-                    <h2>Proposed Edos Narrative Archetypes</h2>
-                    <p class="small muted">Distilled from this cohort's winning carousels. Save any archetype to use it immediately on Create.</p>
+                    <h2>Formats to try</h2>
+                    <p class="small muted">Based on the top posts. Save one to use it on Create.</p>
                   </div>
                 </div>
                 <div class="intel-arch-grid">
@@ -475,8 +475,8 @@ export function createIntelModule(deps) {
                       <div>
                         ${
                           a.saved_key
-                            ? `<span class="badge" data-tone="ok">${ic("check")}Saved as ${esc(a.saved_key)}</span>`
-                            : `<button type="button" class="btn btn-primary btn-sm" data-save-arch="${idx}">Save to Archetypes</button>`
+                            ? `<span class="badge" data-tone="ok">${ic("check")}Saved</span>`
+                            : `<button type="button" class="btn btn-primary btn-sm" data-save-arch="${idx}">Save format</button>`
                         }
                       </div>
                     </div>`,
@@ -491,7 +491,7 @@ export function createIntelModule(deps) {
       ${
         s.posts && s.posts.length
           ? `<section style="margin-top:var(--s6)">
-              <h2 style="margin-bottom:var(--s4)">Ranked outlier carousels & signals (${s.posts.length})</h2>
+              <h2 style="margin-bottom:var(--s4)">Top posts (${s.posts.length})</h2>
               <div class="od-stack" style="--od-gap:var(--s4)">
                 ${s.posts.map((p, idx) => renderPostCard(p, idx + 1)).join("")}
               </div>
@@ -503,10 +503,10 @@ export function createIntelModule(deps) {
 
   function bindStudyDetail(s, rerender) {
     document.getElementById("intel-del-study")?.addEventListener("click", () => {
-      confirmDlg("Delete this study?", `“${s.title}” and its cached slide images will be removed.`, "Delete", async () => {
+      confirmDlg("Delete this report?", `This removes “${s.title}” and its saved slide images.`, "Delete", async () => {
         try {
           await api(`/api/intel/studies/${s.id}`, { method: "DELETE" });
-          toast("Study deleted.");
+          toast("Report deleted.");
           location.hash = "#/intel";
         } catch (err) {
           toast(err.message);
@@ -524,7 +524,7 @@ export function createIntelModule(deps) {
           await loadArchetypes();
           await loadStudy(s.id);
           rerender();
-          toast(`Saved archetype "${out.key}".`);
+          toast("Format saved.");
         } catch (err) {
           saveBtn.disabled = false;
           toast(err.message);
@@ -544,8 +544,8 @@ export function createIntelModule(deps) {
           await openRecreateFromUrls(picked, `${post.author_handle} ${post.platform}`);
         } catch (err) {
           rcBtn.disabled = false;
-          rcBtn.textContent = "Rebuild as template";
-          toast(`Could not load slides: ${err.message}`);
+          rcBtn.textContent = "Use as a style";
+          toast(`Couldn't load the slides. ${err.message}`);
         }
       }
     });

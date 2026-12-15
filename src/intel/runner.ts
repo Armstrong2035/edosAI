@@ -58,7 +58,7 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
       return getStudy(studyId)!;
     }
 
-    updateStudy(studyId, { step: `Ranking ${scanned.posts.length} posts for outliers…` });
+    updateStudy(studyId, { step: `Ranking ${scanned.posts.length} posts…` });
     const ranked = rankSocialPosts(scanned.posts);
     const savedPosts = saveRankedPosts(studyId, ranked);
     updateStudy(studyId, { post_count: savedPosts.length });
@@ -74,7 +74,7 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
     for (let i = 0; i < toInspect.length; i++) {
       const post = toInspect[i]!;
       updateStudy(studyId, {
-        step: `Deconstructing outlier ${i + 1} of ${toInspect.length} (@${post.author_handle})…`,
+        step: `Studying top post ${i + 1} of ${toInspect.length} (@${post.author_handle})…`,
       });
 
       const cached = await cachePostSlides(studyId, post.id, post.slide_urls);
@@ -100,7 +100,7 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
       }
     }
 
-    updateStudy(studyId, { step: "Synthesizing study & narrative archetypes…" });
+    updateStudy(studyId, { step: "Writing the report…" });
     const synthesized = await TOOLS.write_carousel_study({
       studyTitle: study.title,
       posts: ranked,
@@ -111,7 +111,7 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
     if (!synthesized.ok) {
       updateStudy(studyId, {
         status: "failed",
-        step: "Synthesis failed",
+        step: "The report failed",
         error: synthesized.error.message,
         completed: true,
       });
@@ -129,7 +129,7 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
 
     updateStudy(studyId, {
       status: "complete",
-      step: "Complete",
+      step: "Done",
       summary: synthesized.report,
       markdown,
       analyzed_count: deconstructed.length,

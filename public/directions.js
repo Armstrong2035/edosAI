@@ -89,7 +89,7 @@ export function createDirectionsModule(deps) {
       try {
         f.characterSheetDataUrl = await dataUrlOf(brand.mascot_url);
       } catch (err) {
-        toast(`The mascot sheet of ${brand.name} did not load. Make a new one in step 3. ${err.message}`);
+        toast(`Couldn't load the mascot of ${brand.name}. Make a new one in step 3. ${err.message}`);
       }
     }
   }
@@ -117,15 +117,15 @@ export function createDirectionsModule(deps) {
 
   function modeNote() {
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Offline 3D preview mode:</strong> <code>OPENAI_API_KEY</code> is not set, so 3D visual slots render local 3D-shaded studio placeholders. Set <code>OPENAI_API_KEY</code> in <code>.env</code> for live OpenAI <code>gpt-image-2</code> transparent 3D renders, or upload PNGs (including green-screen renders) on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> The 3D images are placeholders until <code>OPENAI_API_KEY</code> is set on the server. You can still upload your own PNGs on any slide.</span></p>`;
     }
-    return `<p class="small muted">3D studio cutouts run on <code>${esc(ui.imagesMode)}</code> with native alpha transparency.</p>`;
+    return "";
   }
 
   function view() {
     const dir = currentDirection();
     if (!dir) {
-      return `<div class="empty"><h2>No design directions found</h2><p>Restart the server to load the built-in directions.</p></div>`;
+      return `<div class="empty"><h2>No themes found</h2><p>Restart the server to load the built-in themes.</p></div>`;
     }
     const f = ui.form;
     const preset = dir.palettePresets.find((p) => p.id === f.palettePresetId) || dir.palettePresets[0];
@@ -134,7 +134,7 @@ export function createDirectionsModule(deps) {
       <section class="dir-hero">
         <div class="od-stack" style="--od-gap:8px">
           <div class="od-cluster" style="--od-gap:10px">
-            <span class="sect-label" style="margin:0">Design direction</span>
+            <span class="sect-label" style="margin:0">Theme</span>
             <span class="badge" data-tone="info">${ic("check")}Built-in</span>
           </div>
           <h2>${esc(dir.name)}</h2>
@@ -152,10 +152,10 @@ export function createDirectionsModule(deps) {
               <div class="od-cluster" style="justify-content:space-between;--od-gap:12px">
                 <div>
                   <span class="badge" data-tone="ok">${ic("check")}Brand styles ready</span>
-                  <h3 style="margin-top:4px">Created ${plural(ui.created.templates.length, "template")} under “${esc(ui.created.brand_name)}”</h3>
+                  <h3 style="margin-top:4px">Made ${plural(ui.created.templates.length, "style")} for ${esc(ui.created.brand_name)}</h3>
                 </div>
                 <div class="od-cluster" style="--od-gap:10px">
-                  <button type="button" class="btn btn-primary" id="dir-use-all">Fit a script into ${ui.created.templates.length > 1 ? "these templates" : "this template"}</button>
+                  <button type="button" class="btn btn-primary" id="dir-use-all">Use ${ui.created.templates.length > 1 ? "these styles" : "this style"}</button>
                   <a class="btn" href="#/design/brands/${ui.created.brand_id}">See the brand</a>
                 </div>
               </div>
@@ -163,7 +163,7 @@ export function createDirectionsModule(deps) {
                 ${ui.created.templates
                   .map(
                     (t) =>
-                      `<li><strong>${esc(t.name)}</strong> <span class="small muted mono">templates/${esc(t.slug)}/</span></li>`,
+                      `<li><strong>${esc(t.name)}</strong></li>`,
                   )
                   .join("")}
               </ul>
@@ -174,20 +174,20 @@ export function createDirectionsModule(deps) {
       <form class="dir-form" id="dir-form" novalidate>
         <div class="dir-grid">
           <div class="dir-card">
-            <h3>1. Brand basics</h3>
+            <h3>1. Your brand</h3>
             ${
               f.brandId
-                ? `<p class="small muted">The new styles go into <strong>${esc(f.brandName)}</strong>. Its details carry over, and a change here updates the brand. <a href="#/design/new-style/direction">Start a new brand instead</a></p>`
-                : `<p class="small muted">Only the brand name is required. Everything else has sensible ${esc(dir.name)} defaults. A name that a brand already has adds the new styles to that brand.</p>`
+                ? `<p class="small muted">Using the details of <strong>${esc(f.brandName)}</strong>. Changes here update the brand. <a href="#/design/new-style/direction">Start a new brand instead</a></p>`
+                : `<p class="small muted">Only the name is required. If a brand with this name exists, the styles go into it.</p>`
             }
             <div class="field">
-              <label class="label" for="dir-brand">Brand or series name</label>
+              <label class="label" for="dir-brand">Brand name</label>
               <input class="input" id="dir-brand" type="text" maxlength="60" placeholder="e.g. Atarodo or Crumb House" value="${esc(f.brandName)}" required ${f.brandId ? "readonly" : ""}>
             </div>
             <div class="field">
-              <label class="label" for="dir-brief">What you do &amp; voice (one line)</label>
+              <label class="label" for="dir-brief">What you do, in one line</label>
               <input class="input" id="dir-brief" type="text" maxlength="240" placeholder="e.g. Scotch bonnet hot sauce from Ibadan — funny, bold, concrete" value="${esc(f.brandBrief)}">
-              <span class="hint">Shapes each slot’s writing guidance inside the generated templates.</span>
+              <span class="hint">Edos uses this to write in your voice.</span>
             </div>
             <div class="pgrid">
               <div class="field">
@@ -200,7 +200,7 @@ export function createDirectionsModule(deps) {
               </div>
             </div>
             <div class="field">
-              <span class="label">Logo mark (optional)</span>
+              <span class="label">Logo (optional)</span>
               <div class="od-cluster" style="--od-gap:12px">
                 <label class="btn btn-sm" style="cursor:pointer">
                   <input type="file" id="dir-logo" accept="image/png,image/svg+xml,image/webp,image/jpeg" hidden>
@@ -209,18 +209,18 @@ export function createDirectionsModule(deps) {
                 ${
                   f.logoDataUri
                     ? `<span class="dir-logo-chip"><img src="${esc(f.logoDataUri)}" alt=""><span>${esc(f.logoName || "Logo")}</span><button type="button" class="link danger" id="dir-logo-clear">Remove</button></span>`
-                    : `<span class="small muted">Without a logo, ${esc(dir.name)} renders a bold typographic monogram.</span>`
+                    : `<span class="small muted">No logo? ${esc(dir.name)} uses your initials.</span>`
                 }
               </div>
             </div>
           </div>
 
           <div class="dir-card">
-            <h3>2. Palette &amp; typography</h3>
-            <p class="small muted">Slides rotate flat vibrant grounds. Contrast is solved automatically to WCAG AA (&ge; 4.5:1).</p>
+            <h3>2. Colours and fonts</h3>
+            <p class="small muted">Each slide uses a different colour from the set. Edos keeps the text easy to read.</p>
             <div class="field">
-              <span class="label">Slide ground palette</span>
-              <div class="dir-presets" role="group" aria-label="Palette presets">
+              <span class="label">Colour set</span>
+              <div class="dir-presets" role="group" aria-label="Colour sets">
                 ${dir.palettePresets
                   .map(
                     (p) => `<button type="button" class="dir-preset" data-preset="${esc(p.id)}" aria-pressed="${!f.useCustomColors && f.palettePresetId === p.id}">
@@ -232,7 +232,7 @@ export function createDirectionsModule(deps) {
               </div>
               <label class="rc-check small" style="margin-top:6px">
                 <input type="checkbox" id="dir-custom-chk" ${f.useCustomColors ? "checked" : ""}>
-                Use custom brand colours instead
+                Use my brand colours instead
               </label>
               ${
                 f.useCustomColors
@@ -251,7 +251,7 @@ export function createDirectionsModule(deps) {
             </div>
 
             <div class="field">
-              <label class="label" for="dir-font">Display &amp; body font pairing</label>
+              <label class="label" for="dir-font">Fonts</label>
               <select class="select" id="dir-font">
                 ${dir.fontPairings
                   .map(
@@ -265,21 +265,21 @@ export function createDirectionsModule(deps) {
 
             <label class="rc-check small">
               <input type="checkbox" id="dir-round" ${f.roundedCorners ? "checked" : ""}>
-              Rounded card &amp; tile corners (leave off for sharp flyer corners)
+              Rounded corners
             </label>
           </div>
         </div>
 
         <div class="dir-card">
-          <h3>3. 3D visuals &amp; templates to generate</h3>
-          <p class="small muted">Generate several matched templates for this brand at once — for example a 3D Flyer template for hero carousels and a Bold Type sibling for instant batch runs.</p>
+          <h3>3. Images and styles</h3>
+          <p class="small muted">Pick the styles to make. You can make more than one at once.</p>
 
           <div class="field">
-            <span class="label" id="dir-vmode-lbl">3D visual mode</span>
+            <span class="label" id="dir-vmode-lbl">Images</span>
             <div class="seg" role="group" aria-labelledby="dir-vmode-lbl">
-              <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D studio objects</button>
-              <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D recurring mascot</button>
-              <button type="button" data-vmode="type_only" aria-pressed="${f.visualMode === "type_only"}">Type only</button>
+              <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D objects</button>
+              <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D mascot</button>
+              <button type="button" data-vmode="type_only" aria-pressed="${f.visualMode === "type_only"}">No images</button>
             </div>
           </div>
 
@@ -287,20 +287,20 @@ export function createDirectionsModule(deps) {
             f.visualMode === "3d_mascot"
               ? `<div class="dir-mascot-box">
                   <div class="field" style="flex:1;min-width:240px">
-                    <label class="label" for="dir-char">Recurring 3D character description</label>
+                    <label class="label" for="dir-char">Describe your mascot</label>
                     <input class="input" id="dir-char" type="text" maxlength="220" placeholder="e.g. A smiling red scotch-bonnet chilli pepper wearing a gold luchador mask" value="${esc(f.characterBrief)}">
-                    <span class="hint">Edos saves one 3D character sheet inside the template so every slide keeps the same mascot.</span>
+                    <span class="hint">Edos keeps the same mascot on every slide.</span>
                     <div class="od-cluster" style="margin-top:8px;--od-gap:10px">
                       <button type="button" class="btn btn-sm" id="dir-gen-sheet" ${f.sheetBusy ? "disabled" : ""}>
-                        ${f.sheetBusy ? `${ic("spin", "ic-spin")} Generating 3D mascot…` : f.characterSheetDataUrl ? "Re-roll 3D mascot" : "Preview 3D mascot"}
+                        ${f.sheetBusy ? `${ic("spin", "ic-spin")} Making the mascot…` : f.characterSheetDataUrl ? "Make a new one" : "Preview the mascot"}
                       </button>
                     </div>
                   </div>
                   ${
                     f.characterSheetDataUrl
                       ? `<figure class="dir-sheet-prev">
-                          <div class="checker"><img src="${esc(f.characterSheetDataUrl)}" alt="3D mascot preview"></div>
-                          <figcaption class="xs muted">${f.characterSheetMocked ? "Offline mock cutout" : "3D character sheet"}</figcaption>
+                          <div class="checker"><img src="${esc(f.characterSheetDataUrl)}" alt="Mascot preview"></div>
+                          <figcaption class="xs muted">${f.characterSheetMocked ? "Sample image" : "Your mascot"}</figcaption>
                         </figure>`
                       : ""
                   }
@@ -309,7 +309,7 @@ export function createDirectionsModule(deps) {
           }
 
           <div class="field">
-            <span class="label">Templates to create under this brand</span>
+            <span class="label">Styles to make</span>
             <div class="dir-editions">
               ${dir.editions
                 .map((ed) => {
@@ -331,7 +331,7 @@ export function createDirectionsModule(deps) {
 
           <div class="formbar">
             <button type="submit" class="btn btn-primary btn-lg" id="dir-submit" ${f.busy ? "disabled" : ""}>
-              ${f.busy ? `${ic("spin", "ic-spin")} Building brand templates…` : "Generate brand templates"}
+              ${f.busy ? `${ic("spin", "ic-spin")} Making the styles…` : "Make the styles"}
             </button>
           </div>
         </div>
@@ -440,7 +440,7 @@ export function createDirectionsModule(deps) {
       if (e.target.closest("#dir-gen-sheet")) {
         syncInputs();
         if (!f.characterBrief.trim()) {
-          f.error = "Describe the 3D mascot in one short line before previewing.";
+          f.error = "Describe the mascot first.";
           rerender();
           document.getElementById("dir-char")?.focus();
           return;
@@ -455,7 +455,7 @@ export function createDirectionsModule(deps) {
           });
           f.characterSheetDataUrl = out.image_data_url;
           f.characterSheetMocked = Boolean(out.mocked);
-          toast("3D mascot preview ready.");
+          toast("Mascot ready.");
         } catch (err) {
           f.error = err.message;
         } finally {
@@ -477,7 +477,7 @@ export function createDirectionsModule(deps) {
         e.preventDefault();
         syncInputs();
         if (!f.brandName.trim()) {
-          f.error = "Enter a brand or series name.";
+          f.error = "Enter a brand name.";
           rerender();
           document.getElementById("dir-brand")?.focus();
           return;
@@ -516,7 +516,7 @@ export function createDirectionsModule(deps) {
             false,
             out.brand_id,
           );
-          toast(`Created ${plural((out.templates || []).length, "template")} for ${out.brand_name}.`);
+          toast(`Made ${plural((out.templates || []).length, "style")} for ${out.brand_name}.`);
         } catch (err) {
           f.error = err.message;
         } finally {

@@ -164,7 +164,7 @@ api.post("/archetypes", (req, res) => {
 
 api.put("/archetypes/:key", (req, res) => {
   if (!getArchetype(req.params.key)) {
-    res.status(404).json({ error: "archetype not found" });
+    res.status(404).json({ error: "format not found" });
     return;
   }
   const fields = archetypeBody(req, res);
@@ -175,7 +175,7 @@ api.put("/archetypes/:key", (req, res) => {
 /** Past runs keep the key. They show it as a deleted archetype. */
 api.delete("/archetypes/:key", (req, res) => {
   if (!deleteArchetype(req.params.key)) {
-    res.status(404).json({ error: "archetype not found" });
+    res.status(404).json({ error: "format not found" });
     return;
   }
   res.json({ ok: true });
@@ -398,7 +398,7 @@ api.post("/transcripts", async (req, res) => {
   }
   const found = await TOOLS.find_arcs({ segments: parsed.segments });
   if (!found.ok) {
-    res.status(502).json({ error: `The model did not find the arcs. ${found.error.message}` });
+    res.status(502).json({ error: found.error.message });
     return;
   }
   try {
@@ -473,11 +473,11 @@ function draftIdea(req: express.Request, res: express.Response): { idea: IdeaRec
   const idea = getIdea(Number(req.params.id));
   const t = idea ? getTranscript(idea.source_id) : null;
   if (!idea || !t) {
-    res.status(404).json({ error: "arc or idea not found" });
+    res.status(404).json({ error: "idea not found" });
     return null;
   }
   if (idea.status === "approved") {
-    res.status(409).json({ error: `this ${idea.kind} is approved and its run started, so it cannot change` });
+    res.status(409).json({ error: "this idea is approved and its carousels are on the way, so it can't change" });
     return null;
   }
   return { idea, t };
@@ -521,7 +521,7 @@ api.put("/ideas/:id", (req, res) => {
   if (body.archetype !== undefined) {
     const key = body.archetype === null || body.archetype === "" ? null : String(body.archetype);
     if (key && !getArchetype(key)) {
-      res.status(400).json({ error: `there is no archetype "${key}"` });
+      res.status(400).json({ error: `there is no format "${key}"` });
       return;
     }
     f.archetype = key;
@@ -544,7 +544,7 @@ api.put("/ideas/:id", (req, res) => {
   if (typeof body.text === "string") {
     const text = body.text.trim();
     if (text.length < 40) {
-      res.status(400).json({ error: `the text of an ${idea.kind} must have at least 40 characters` });
+      res.status(400).json({ error: "an idea needs at least 40 characters of text" });
       return;
     }
     f.text = text;
@@ -578,7 +578,7 @@ api.post("/ideas/:id/refine", async (req, res) => {
     archetypes: usableArchetypes(stylesOfIdea(t, idea)),
   });
   if (!refined.ok) {
-    res.status(502).json({ error: `The model did not refine the ${idea.kind}. ${refined.error.message}` });
+    res.status(502).json({ error: refined.error.message });
     return;
   }
   const out = refined.idea;
@@ -601,7 +601,7 @@ api.post("/ideas/:id/refine", async (req, res) => {
     res.json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {
     // The handler is async, so Express does not catch a database error here.
-    res.status(500).json({ error: `The refined idea was not saved. ${(err as Error).message}` });
+    res.status(500).json({ error: `The rewrite was not saved. ${(err as Error).message}` });
   }
 });
 
@@ -624,16 +624,16 @@ api.post("/ideas/:id/approve", (req, res) => {
   if (!found) return;
   const { idea, t } = found;
   if (idea.status !== "draft") {
-    res.status(409).json({ error: `only a draft ${idea.kind} can be approved. Restore it first` });
+    res.status(409).json({ error: "you can only approve an idea that is in review. Restore it first" });
     return;
   }
   const templateIds = stylesOf(stylesOfIdea(t, idea)).map((s) => s.id);
   if (!templateIds.length) {
-    res.status(400).json({ error: `pick at least one style for this ${idea.kind} first` });
+    res.status(400).json({ error: "pick at least one style for this idea first" });
     return;
   }
   if (idea.text.trim().length < 40) {
-    res.status(400).json({ error: `the text of an ${idea.kind} must have at least 40 characters` });
+    res.status(400).json({ error: "an idea needs at least 40 characters of text" });
     return;
   }
   try {
@@ -682,7 +682,7 @@ api.post("/runs", (req, res) => {
 
   // One shared archetype for every style. Empty or null lets the model choose.
   if (body.archetype !== undefined && body.archetype !== null && typeof body.archetype !== "string") {
-    res.status(400).json({ error: "archetype must be an archetype key or null" });
+    res.status(400).json({ error: "archetype must be a format key or null" });
     return;
   }
   const archetype = (body.archetype as string | null | undefined) || null;
@@ -709,7 +709,7 @@ api.post("/runs", (req, res) => {
 api.get("/runs/:id", (req, res) => {
   const run = getRun(Number(req.params.id));
   if (!run) {
-    res.status(404).json({ error: "run not found" });
+    res.status(404).json({ error: "carousels not found" });
     return;
   }
 
@@ -888,7 +888,7 @@ api.post("/variants/:id/rerun", (req, res) => {
 api.get("/variants/:id/zip", (req, res) => {
   const variant = getVariant(Number(req.params.id));
   if (!variant?.zip_path) {
-    res.status(404).json({ error: "no zip for this variant" });
+    res.status(404).json({ error: "no zip for this version" });
     return;
   }
 
