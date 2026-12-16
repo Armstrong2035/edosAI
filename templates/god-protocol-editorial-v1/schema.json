@@ -155,7 +155,7 @@
     "series": {
       "type": "short_text",
       "soft_char_limit": 25,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"series\"."
+      "fixed": "{brand.name}"
     },
     "label": {
       "type": "short_text",
@@ -165,7 +165,8 @@
     "verse": {
       "type": "paragraph",
       "soft_char_limit": 90,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"verse\"."
+      "guidance": "TODO(Bezalel): write the guidance for slot \"verse\".",
+      "quote": true
     },
     "reference": {
       "type": "short_text",
@@ -210,7 +211,8 @@
     "quote": {
       "type": "short_text",
       "soft_char_limit": 60,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"quote\"."
+      "guidance": "TODO(Bezalel): write the guidance for slot \"quote\".",
+      "quote": true
     },
     "attribution": {
       "type": "short_text",
@@ -225,7 +227,8 @@
     "scripture": {
       "type": "short_text",
       "soft_char_limit": 65,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"scripture\"."
+      "guidance": "TODO(Bezalel): write the guidance for slot \"scripture\".",
+      "quote": true
     },
     "line": {
       "type": "short_text",
@@ -235,17 +238,17 @@
     "join_label": {
       "type": "short_text",
       "soft_char_limit": 15,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"join_label\"."
+      "fixed": "Join the study"
     },
     "link": {
       "type": "short_text",
       "soft_char_limit": 15,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"link\"."
+      "fixed": "{brand.handle|Link in bio}"
     },
     "footer": {
       "type": "short_text",
       "soft_char_limit": 25,
-      "guidance": "TODO(Bezalel): write the guidance for slot \"footer\"."
+      "fixed": "{brand.name}"
     },
     "slide_number": {
       "type": "auto",

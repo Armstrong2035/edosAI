@@ -161,3 +161,41 @@ Write a complete Carousel Intelligence Study and return JSON in this exact shape
     }
   ]
 }`;
+
+/**
+ * find_writing_style: the writing rules that the top posts of a report share.
+ *
+ * Code does the parts that a model does badly. It counts the creators behind
+ * each rule and drops a rule with too few, so that one creator's habit does
+ * not become a rule. It drops a rule that copies the words of a post. It
+ * counts the words on the slides. So the prompt asks for patterns and the
+ * post numbers behind them, and not for numbers. The posts go in without
+ * their creators' handles, so that no rule names a creator.
+ */
+export const WRITING_STYLE_SYSTEM_PROMPT = `You study the slide text of top social carousels and write the rules of their writing style. A slide writer will follow your rules for a different speaker and a different topic.
+
+Rules:
+- Each rule describes a pattern that several of the posts share. Name the posts that show it by their numbers.
+- Write each rule as an instruction to a slide writer, in plain words, in at most two short sentences.
+- Describe the pattern. Do not quote or copy the sentences of a post.
+- Do not give word counts or slide counts. They are counted separately.
+- Use only the posts below. Do not use what you know about other posts.
+- A post marked "slides read: no" was studied from its caption only. Do not base a rule about the words on a slide on such a post alone.
+- Return valid JSON only. No text outside the JSON object.`;
+
+export const WRITING_STYLE_USER_PROMPT = `TOP POSTS ({post_count} posts from {creator_count} creators):
+
+{posts}
+
+Write between 3 and {max_rules} rules. Each rule has a kind:
+- "hook": how the first slide stops the scroll.
+- "story": how the slides move from the opening to the point.
+- "words": the voice and the wording of a slide.
+- "ending": how the last slide asks for a save, a share or a comment.
+
+Return JSON in this exact shape:
+{
+  "rules": [
+    { "kind": "hook", "rule": "Open with ...", "posts": [1, 4, 6] }
+  ]
+}`;

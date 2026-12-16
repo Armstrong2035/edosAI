@@ -28,6 +28,8 @@ export interface Input {
   currentText: string;
   /** The length that fits the box, in characters. */
   targetChars: number;
+  /** The writing style of the brand, as the first prompt of the variant had it. "" for none. */
+  writingStyle?: string;
 }
 
 export type Output = { ok: true; text: string } | Failure<"failed">;
@@ -44,7 +46,12 @@ export async function run(input: Input): Promise<Output> {
     const reply = await chat(
       [
         { role: "system", content: SLIDES_SYSTEM_PROMPT },
-        { role: "user", content: buildSlidesPrompt(input.inputText, input.schema, 0, input.archetype) },
+        {
+          role: "user",
+          content: buildSlidesPrompt(input.inputText, input.schema, 0, input.archetype, {
+            writingStyle: input.writingStyle,
+          }),
+        },
         {
           role: "assistant",
           content: JSON.stringify({ slide_index: input.slideIndex, [input.slotName]: input.currentText }),

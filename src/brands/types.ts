@@ -26,6 +26,10 @@ export interface BrandRecord {
   /** The direction of the last style that a direction made for this brand. */
   direction_id: string | null;
   direction_settings: BrandDirectionSettings;
+  /** The rules that the slide writer follows for the styles of this brand, or "". */
+  writing_style: string;
+  /** Where the writing style came from, such as a Research report, or "". */
+  writing_style_source: string;
   created_at: string;
   updated_at: string;
 }

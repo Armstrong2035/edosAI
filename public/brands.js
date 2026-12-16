@@ -14,6 +14,7 @@ export function createBrandsModule(deps) {
     brands: [],
     open: null, // the id of the brand in view
     form: null, // the brand form while it is open
+    styleDraft: null, // { id, text, busy } while a person changes the writing style of a brand
   };
 
   async function load() {
@@ -123,6 +124,7 @@ export function createBrandsModule(deps) {
         <div class="fact"><p class="label">Fonts</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span>${typeNote}</div>
         ${mascot}
       </div>
+      ${writingStyleHTML(b)}
       <div class="od-stack" style="--od-gap:12px">
         <h3 class="label">Styles · ${styles.length}</h3>
         <ul class="style-grid">${styles.map((t) => styleCard(t, b.id)).join("")}
@@ -130,6 +132,21 @@ export function createBrandsModule(deps) {
         </ul>
       </div>
     </section>`;
+  }
+
+  /** The writing style of a brand. The slide writer follows it. A person can save it from a Research report or type it. */
+  function writingStyleHTML(b) {
+    const draft = ui.styleDraft && ui.styleDraft.id === b.id ? ui.styleDraft : null;
+    const text = draft ? draft.text : b.writing_style;
+    const changed = text !== b.writing_style;
+    const source = b.writing_style_source ? `Started from ${esc(b.writing_style_source)}.` : "";
+    return `<form class="od-stack brand-style" id="bws" data-brand="${b.id}" novalidate aria-labelledby="bws-h" style="--od-gap:8px">
+        <h3 class="label" id="bws-h">Writing style</h3>
+        <p class="hint" id="bws-help">Edos writes the slides of ${esc(b.name)} in this style. Save a style from a Research report, or type one here. Leave it empty for no style.</p>
+        <textarea class="textarea" id="bws-text" rows="7" maxlength="2000" aria-labelledby="bws-h" aria-describedby="bws-help bws-src">${esc(text)}</textarea>
+        <p class="hint" id="bws-src">${source}</p>
+        <div><button class="btn btn-primary" type="submit" ${!changed || (draft && draft.busy) ? "disabled" : ""}>Save the writing style</button></div>
+      </form>`;
   }
 
   function brandRow(b) {
@@ -217,6 +234,29 @@ export function createBrandsModule(deps) {
     }
   }
 
+  /** Keeps what a person types in the writing style, and turns the save button on when the text changed. */
+  function styleTyped(text) {
+    const form = document.getElementById("bws");
+    const id = Number(form.dataset.brand);
+    ui.styleDraft = { id, text, busy: false };
+    form.querySelector("button[type=submit]").disabled = text === (byId(id)?.writing_style ?? "");
+  }
+
+  /** Sends the writing style of the open brand. It returns the selector of the control that gets focus next. */
+  async function saveWritingStyle() {
+    const draft = ui.styleDraft;
+    try {
+      const saved = await api(`/api/brands/${draft.id}/writing-style`, { method: "PUT", json: { writing_style: draft.text } });
+      await load();
+      ui.styleDraft = null;
+      toast(saved.writing_style ? `Saved the writing style of ${saved.name}.` : `${saved.name} has no writing style now.`);
+    } catch (err) {
+      draft.busy = false;
+      toast(`Couldn't save the writing style. ${err.message}`);
+    }
+    return "#bws-text";
+  }
+
   function bind(rerender) {
     const root = document.getElementById("main");
     if (!root) return;
@@ -228,6 +268,10 @@ export function createBrandsModule(deps) {
     root.oninput = (e) => {
       const f = ui.form;
       const t = e.target;
+      if (t.id === "bws-text") {
+        styleTyped(t.value);
+        return;
+      }
       if (!f) return;
       if (t.dataset.ci !== undefined) {
         f.colors[Number(t.dataset.ci)] = t.value.toUpperCase();
@@ -300,6 +344,17 @@ export function createBrandsModule(deps) {
         });
       }
     };
+
+    const styleForm = document.getElementById("bws");
+    if (styleForm) {
+      styleForm.onsubmit = async (e) => {
+        e.preventDefault();
+        if (!ui.styleDraft) return;
+        ui.styleDraft.busy = true;
+        paint(null);
+        paint(await saveWritingStyle());
+      };
+    }
 
     const form = document.getElementById("bf");
     if (form) {

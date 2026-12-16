@@ -13,6 +13,7 @@ import type {
   SocialMetrics,
   SocialPlatform,
   SocialPostKind,
+  WritingStyle,
 } from "../types.js";
 import { studyStorageDir } from "./images.js";
 
@@ -108,6 +109,8 @@ interface StudyRow {
   post_count: number;
   analyzed_count: number;
   error: string | null;
+  writing_style_json: string | null;
+  writing_style_error: string | null;
   created_at: string;
   completed_at: string | null;
 }
@@ -123,6 +126,8 @@ const toStudy = (r: StudyRow): IntelStudyRecord => ({
   post_count: r.post_count,
   analyzed_count: r.analyzed_count,
   error: r.error,
+  writing_style: r.writing_style_json ? (JSON.parse(r.writing_style_json) as WritingStyle) : null,
+  writing_style_error: r.writing_style_error,
   created_at: r.created_at,
   completed_at: r.completed_at,
 });
@@ -156,6 +161,8 @@ export function updateStudy(
     post_count: number;
     analyzed_count: number;
     error: string | null;
+    writing_style: WritingStyle | null;
+    writing_style_error: string | null;
     completed: boolean;
   }>,
 ): void {
@@ -189,6 +196,14 @@ export function updateStudy(
   if (patch.error !== undefined) {
     sets.push("error = ?");
     values.push(patch.error);
+  }
+  if (patch.writing_style !== undefined) {
+    sets.push("writing_style_json = ?");
+    values.push(patch.writing_style ? JSON.stringify(patch.writing_style) : null);
+  }
+  if (patch.writing_style_error !== undefined) {
+    sets.push("writing_style_error = ?");
+    values.push(patch.writing_style_error);
   }
   if (patch.completed) {
     sets.push("completed_at = datetime('now')");

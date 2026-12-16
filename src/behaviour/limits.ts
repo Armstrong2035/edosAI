@@ -74,3 +74,25 @@ export const INTEL_POSTS_PER_TARGET_DEFAULT = 15;
 export const INTEL_POSTS_PER_TARGET_MAX = 50;
 export const ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS = 1600;
 export const STUDY_MAX_OUTPUT_TOKENS = 5000;
+
+// The marks of slide text that goes beyond the input text
+// (src/tools/write_slides/additions.ts). A note of the writer is cut to this
+// many characters.
+export const ADDITION_NOTE_CHARS = 160;
+// A quotation counts as found in the input text when this share of its
+// four-word runs is in the input text. A paraphrase shares fewer of them.
+export const MIN_QUOTE_MATCH = 0.6;
+
+// The writing style of a Research report (find_writing_style). A rule must
+// come from the top posts of at least MIN_STYLE_CREATORS creators, so that the
+// habit of one creator does not become a rule.
+export const MIN_STYLE_CREATORS = 2;
+export const MIN_STYLE_POSTS = 3;
+export const MAX_STYLE_RULES = 8;
+export const STYLE_RULE_CHARS = 200;
+// A rule that repeats this many words in a row from a post copies that post,
+// so it is dropped. The writer gets patterns, not the sentences of others.
+export const STYLE_COPY_WORDS = 6;
+export const WRITING_STYLE_MAX_OUTPUT_TOKENS = 2000;
+// The longest writing style that a brand keeps. The slide writer reads all of it.
+export const MAX_WRITING_STYLE_CHARS = 2000;

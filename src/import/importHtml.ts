@@ -4,6 +4,7 @@ import type { Page } from "playwright";
 import { describeFontProblem, fontGuardSource, type FontProblem } from "../render/fontGuard.js";
 import { withPage } from "../render/browser.js";
 import { fontFaceCss } from "../templates/fonts.js";
+import { GUIDANCE_PLACEHOLDER } from "../templates/inject.js";
 import type { FontFace, SlideTypeDef, SlotDef, SlotSchema, SlotType } from "../types.js";
 import { editStyle, elementSpans, findByPath } from "./htmlSpans.js";
 import { stripDesignCanvas } from "./strip.js";
@@ -285,7 +286,7 @@ export interface ImportResult {
   keptGuidance: number;
 }
 
-const TODO = (what: string) => `TODO(Bezalel): write the guidance for ${what}.`;
+const TODO = (what: string) => `${GUIDANCE_PLACEHOLDER} write the guidance for ${what}.`;
 
 export async function importHtml(options: {
   sourceDir: string;
@@ -414,6 +415,15 @@ export async function importHtml(options: {
         def.guidance = old;
         result.keptGuidance++;
       }
+    }
+    // Keep the fixed text and the quote flag too. Edos does not write a fixed slot, so it has no guidance.
+    for (const [name, def] of Object.entries(slotDefs)) {
+      const old = previous.slots?.[name];
+      if (old?.fixed !== undefined) {
+        def.fixed = old.fixed;
+        delete def.guidance;
+      }
+      if (old?.quote !== undefined) def.quote = old.quote;
     }
   }
 

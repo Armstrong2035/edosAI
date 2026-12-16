@@ -29,6 +29,8 @@ CREATE TABLE IF NOT EXISTS brands (
   logo               TEXT,                         -- data URI, or NULL
   direction_id       TEXT,                         -- the direction of its last style from a direction, or NULL
   direction_settings TEXT NOT NULL DEFAULT '{}',   -- JSON choices of the direction form for its next style
+  writing_style      TEXT NOT NULL DEFAULT '',     -- the rules that the slide writer follows for the styles of this brand
+  writing_style_source TEXT NOT NULL DEFAULT '',   -- where the writing style came from, such as a Research report
   created_at         TEXT NOT NULL DEFAULT (datetime('now')),
   updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -103,6 +105,7 @@ CREATE TABLE IF NOT EXISTS slides (
   image_path   TEXT,
   fit          TEXT,                     -- JSON [SlotFit] of the last render, or NULL from before it was kept
   edited       TEXT,                     -- JSON [slot name] that a person changed in the touch-up, or NULL
+  additions    TEXT,                     -- JSON [SlideAddition]: text that goes beyond the input text, or NULL
   UNIQUE (variant_id, slide_index)
 );
 
@@ -181,6 +184,8 @@ CREATE TABLE IF NOT EXISTS intel_studies (
   post_count     INTEGER NOT NULL DEFAULT 0,
   analyzed_count INTEGER NOT NULL DEFAULT 0,
   error          TEXT,
+  writing_style_json  TEXT,                -- JSON WritingStyle from the top posts, or NULL
+  writing_style_error TEXT,                -- why the report has no writing style, or NULL
   created_at     TEXT NOT NULL DEFAULT (datetime('now')),
   completed_at   TEXT
 );

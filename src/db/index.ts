@@ -85,8 +85,20 @@ export function db(): Database.Database {
   }
   // Migration for a slides table from before the touch-up. An old slide has no fit until it renders again.
   const slideColumns = handle.prepare(`PRAGMA table_info(slides)`).all() as Array<{ name: string }>;
-  for (const name of ["fit", "edited"]) {
+  // "additions" is from before the marks of text that goes beyond the input text.
+  for (const name of ["fit", "edited", "additions"]) {
     if (!slideColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE slides ADD COLUMN ${name} TEXT`);
+  }
+  // Migration for brands and Research reports from before the writing style.
+  const brandColumns = handle.prepare(`PRAGMA table_info(brands)`).all() as Array<{ name: string }>;
+  for (const name of ["writing_style", "writing_style_source"]) {
+    if (!brandColumns.some((c) => c.name === name)) {
+      handle.exec(`ALTER TABLE brands ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
+    }
+  }
+  const studyColumns = handle.prepare(`PRAGMA table_info(intel_studies)`).all() as Array<{ name: string }>;
+  for (const name of ["writing_style_json", "writing_style_error"]) {
+    if (!studyColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE intel_studies ADD COLUMN ${name} TEXT`);
   }
 
   instance = handle;

@@ -143,6 +143,16 @@ export function editBrand(id: number, input: BrandInput): BrandView {
   return brandView(id);
 }
 
+/**
+ * Sets the writing style of a brand. The source says where it came from, such
+ * as a Research report. An empty style has no source.
+ */
+export function setWritingStyle(id: number, text: string, source: string): BrandView {
+  requireBrand(id);
+  store.setBrandWritingStyle(id, text, text ? source : "");
+  return brandView(id);
+}
+
 /** Deletes the brand. Its styles stay, with no brand. */
 export function removeBrand(id: number): void {
   const brand = requireBrand(id);

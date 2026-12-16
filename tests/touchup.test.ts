@@ -145,3 +145,29 @@ test("a hand edit that removes the last overflow makes a failed variant pass", a
   assert.ok(slide(3).fit, "slide 3 has no fit after the check of the variant");
   assert.deepEqual(slide(2).edited, ["body"]);
 });
+
+test("a hand edit hides the mark of Edos on that text box only", async () => {
+  const last = repo.listSlidesForVariant(variantId).at(-1)!;
+  repo.setSlideAdditions(slide(1).id, [{ slot: "hook", note: "Edos added this claim.", by: "writer" }]);
+  repo.setSlideAdditions(last.id, [{ slot: "cta", note: "Edos added this question.", by: "writer" }]);
+
+  type ApiSlide = { slide_index: number; additions: Array<{ slot: string; note: string; by: string }> };
+  const slidesOf = async () => {
+    const run = (await (await fetch(`${base}/runs/${runId}`)).json()) as {
+      groups: Array<{ variants: Array<{ id: number; slides: ApiSlide[] }> }>;
+    };
+    return run.groups.flatMap((g) => g.variants).find((v) => v.id === variantId)!.slides;
+  };
+  const marksOn = (slides: ApiSlide[], index: number) => slides.find((s) => s.slide_index === index)!.additions;
+
+  // The hook of slide 1 has a hand edit from an earlier test, so its mark does not show.
+  let slides = await slidesOf();
+  assert.deepEqual(marksOn(slides, 1), []);
+  assert.deepEqual(marksOn(slides, last.slide_index), [{ slot: "cta", note: "Edos added this question.", by: "writer" }]);
+
+  const res = await editText(last.slide_index, { cta: "Save this for the slow days." });
+  assert.equal(res.status, 200, JSON.stringify(res.json));
+  slides = await slidesOf();
+  assert.deepEqual(marksOn(slides, last.slide_index), []);
+  assert.equal(repo.listSlidesForVariant(variantId).at(-1)!.additions.length, 1, "the record keeps the mark");
+});

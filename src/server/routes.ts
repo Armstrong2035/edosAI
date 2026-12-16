@@ -815,6 +815,8 @@ function buildVariant(
       // The fit of each text slot at the last render, for the touch-up. Null from before the fit was kept.
       fit: s.fit,
       edited: s.edited,
+      // A hand edit makes the text the person's own, so it clears the marks of that slot.
+      additions: s.additions.filter((a) => !s.edited.includes(a.slot)),
       image_url: s.image_path ? versioned(`/storage/${s.image_path}`, toAbsolute(s.image_path)) : null,
     })),
     vision_checks: vision,

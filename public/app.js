@@ -237,9 +237,21 @@ function thumbs(run, g, v, label) {
       const flag = flags.get(k);
       const tl = typeLabel(s.type, k, count);
       const edited = s.edited && s.edited.length;
-      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", text too long" : ""}${flag ? ", flagged" : ""}${edited ? ", edited" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Too long</span>' : ""}${flag ? '<span class="flag">· Flagged</span>' : ""}${edited ? '<span class="ed">· Edited</span>' : ""}</span></button></div>`;
+      const added = additionsOf(s).length;
+      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", text too long" : ""}${flag ? ", flagged" : ""}${edited ? ", edited" : ""}${added ? ", added by Edos" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Too long</span>' : ""}${flag ? '<span class="flag">· Flagged</span>' : ""}${edited ? '<span class="ed">· Edited</span>' : ""}${added ? '<span class="add">· Added by Edos</span>' : ""}</span></button></div>`;
     })
     .join("")}</div>`;
+}
+
+/** The parts of a slide that Edos added and the speaker did not say. The server leaves out the text boxes that a person edited. */
+const additionsOf = (s) => s.additions || [];
+const additionOf = (s, slot) => additionsOf(s).find((a) => a.slot === slot);
+const ADDED_TAG = '<span class="tag tag-add">Added by Edos</span>';
+
+/** The mark and the note for one text box in the text list. Empty when Edos added nothing there. */
+function addedNote(s, slot) {
+  const added = additionOf(s, slot);
+  return added ? ` ${ADDED_TAG}<span class="add-note">${esc(added.note)}</span>` : "";
 }
 
 /** The slides that a failed variant names in its error, such as "slide 3". */
@@ -1217,16 +1229,18 @@ function variantItem(run, g, v) {
   const open = !!state.openText[key] && v.slides.length > 0;
   const cur = v.status === "pending" ? 0 : v.status === "content_ready" ? 1 : v.status === "rendered" ? 2 : 3;
   const vision = (v.vision_checks || []).filter((x) => x.verdict !== "pass");
+  const added = v.slides.reduce((n, s) => n + additionsOf(s).length, 0);
   return `<li id="vc-${key}">
     <div class="vhead"><h3 tabindex="-1">Version ${v.variant_index + 1}</h3>${badge(VSTATE, v.status)}<span class="small muted">${v.status === "pending" ? "Writing" : plural(count, "slide")}</span></div>
     ${!done ? `<ol class="vsteps" aria-label="Progress">${["Written", "Designed", "Checked"].map((l, k) => `<li class="${k < cur ? "done" : k === cur ? "now" : ""}">${k < cur ? ic("check") : ""}${l}</li>`).join("")}</ol>` : ""}
     ${v.status === "failed_validation" && v.error ? `<p class="note" data-tone="err">${ic("x")}<span>${esc(v.error)}. Try again for new wording.</span></p>` : ""}
     ${done && vision.length ? `<p class="note" data-tone="warn">${ic("alert")}<span>Design check: ${vision.map((x) => `slide ${x.slide_index}: ${esc((x.issues || []).join(", ") || x.note || x.verdict)}`).join("; ")}.</span></p>` : ""}
+    ${done && added ? `<p class="note" data-tone="warn">${ic("alert")}<span>${plural(added, "addition")} to check. Edos added these words, and the speaker did not say them. Look for "Added by Edos" on the slides.</span></p>` : ""}
     ${thumbs(run, g, v, `Version ${v.variant_index + 1} slides`)}
     ${
       open
         ? `<div class="vtext">${v.slides
-            .map((s) => `<div class="row"><span><span class="mono muted">${pad2(s.slide_index)}</span> <strong>${esc(typeLabel(s.type, s.slide_index, count))}</strong></span><div>${s.slots.map((sl) => `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}${sl.edited ? ' <span class="tag">Edited</span>' : ""}</span><span class="c">${sl.text.length}${sl.limit ? "/" + sl.limit : ""}</span></div>`).join("")}</div></div>`)
+            .map((s) => `<div class="row"><span><span class="mono muted">${pad2(s.slide_index)}</span> <strong>${esc(typeLabel(s.type, s.slide_index, count))}</strong></span><div>${s.slots.map((sl) => `<div class="slot"><span class="k">${esc(sl.name)}</span><span>${esc(sl.text)}${sl.edited ? ' <span class="tag">Edited</span>' : ""}${addedNote(s, sl.name)}</span><span class="c">${sl.text.length}${sl.limit ? "/" + sl.limit : ""}</span></div>`).join("")}</div></div>`)
             .join("")}</div>`
         : ""
     }
@@ -1405,10 +1419,12 @@ function lbTextForm(v, s, slots) {
     .map((sl) => {
       const value = draft[sl.name] ?? sl.text;
       const id = `lb-slot-${sl.name}`;
-      const attrs = `class="${sl.kind === "paragraph" ? "textarea" : "input"}" id="${esc(id)}" data-edit-slot="${esc(sl.name)}" maxlength="1000" aria-describedby="${esc(id)}-n"`;
-      return `<div class="field"><div class="lb-slot-head"><label class="label" for="${esc(id)}">${esc(typeLabel(sl.name))}</label>${sl.edited ? '<span class="tag">Edited</span>' : ""}<span class="charcount ${sl.limit && value.length > sl.limit ? "over" : ""}" id="${esc(id)}-n">${charCount(value.length, sl.limit)}</span></div>${
+      const added = additionOf(s, sl.name);
+      const describedBy = `${esc(id)}-n${added ? ` ${esc(id)}-add` : ""}`;
+      const attrs = `class="${sl.kind === "paragraph" ? "textarea" : "input"}" id="${esc(id)}" data-edit-slot="${esc(sl.name)}" maxlength="1000" aria-describedby="${describedBy}"`;
+      return `<div class="field"><div class="lb-slot-head"><label class="label" for="${esc(id)}">${esc(typeLabel(sl.name))}</label>${sl.edited ? '<span class="tag">Edited</span>' : ""}${added ? ADDED_TAG : ""}<span class="charcount ${sl.limit && value.length > sl.limit ? "over" : ""}" id="${esc(id)}-n">${charCount(value.length, sl.limit)}</span></div>${
         sl.kind === "paragraph" ? `<textarea ${attrs} rows="4">${esc(value)}</textarea>` : `<input ${attrs} value="${esc(value)}">`
-      }</div>`;
+      }${added ? `<p class="hint add-note" id="${esc(id)}-add">${esc(added.note)}</p>` : ""}</div>`;
     })
     .join("")}<p class="err" id="lb-err" role="alert">${esc(lb.error || "")}</p>
     <button class="btn btn-primary" id="lb-render" ${lb.busy || !isDone(v) ? "disabled" : ""}>${busy ? `${ic("spin", "ic-spin")}Updating` : "Update slide"}</button>
@@ -2402,6 +2418,9 @@ const intel = createIntelModule({
   confirmDlg,
   loadArchetypes,
   openRecreateFromUrls,
+  // The brands module is made below. These run later, when a person saves a writing style.
+  brandList: () => brands.ui.brands,
+  reloadBrands: () => brands.load(),
 });
 
 /** Sends a style to Create, with its brand. */

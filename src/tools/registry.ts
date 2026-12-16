@@ -3,6 +3,7 @@ import * as checkSlide from "./check_slide/tool.js";
 import * as fetchYoutubeTranscript from "./fetch_youtube_transcript/tool.js";
 import * as findArcs from "./find_arcs/tool.js";
 import * as findIdeas from "./find_ideas/tool.js";
+import * as findWritingStyle from "./find_writing_style/tool.js";
 import * as generateSlideArt from "./generate_slide_art/tool.js";
 import * as refineIdea from "./refine_idea/tool.js";
 import * as rewriteSlot from "./rewrite_slot/tool.js";
@@ -35,6 +36,7 @@ export const TOOLS = {
   // Cross-platform carousel intelligence and study synthesis.
   scan_social_carousels: scanSocialCarousels.run,
   analyze_carousel: analyzeCarousel.run,
+  find_writing_style: findWritingStyle.run,
   write_carousel_study: writeCarouselStudy.run,
 } as const;
 

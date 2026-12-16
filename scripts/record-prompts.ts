@@ -162,7 +162,54 @@ await record(
     }),
 );
 
-const json = JSON.stringify(recorded, null, 2);
+/** A top post from one creator with its analysis, as find_writing_style reads it. */
+const studiedPost = (n: number, authorHandle: string) => ({
+  post: {
+    platform: "instagram" as const,
+    kind: "carousel" as const,
+    externalId: String(n),
+    url: `https://www.instagram.com/p/${n}/`,
+    authorHandle,
+    authorFollowers: 10000,
+    title: "",
+    caption: "Faith grows while you wait.",
+    publishedAt: null,
+    slideUrls: ["https://example.com/1.png", "https://example.com/2.png", "https://example.com/3.png"],
+    metrics: { views: null, likes: 5000, comments: 200, shares: null, saves: null },
+    engagementValue: 5600,
+    outlierMultiplier: 4,
+    outlierScore: 16,
+    outlierReason: "4.0× creator median",
+  },
+  analysis: {
+    visual_inspected: true,
+    hook_text: `Faith waits well ${n}`,
+    hook_mechanism: "Contrarian claim",
+    narrative_arc: "Claim to proof to action",
+    visual_style: "Dark serif layout",
+    cta_mechanism: "Save prompt",
+    why_it_performed: "Clear tension",
+    slides: [
+      { slide_index: 1, role: "hook", extracted_text: `Faith waits well ${n}`, word_count: 4 },
+      { slide_index: 2, role: "proof", extracted_text: "Abraham waited twenty five years for the promise", word_count: 8 },
+      { slide_index: 3, role: "cta", extracted_text: "Save this", word_count: 2 },
+    ],
+  },
+});
+await record(
+  "find_writing_style",
+  JSON.stringify({ rules: [{ kind: "hook", rule: "Open with a short claim.", posts: [1, 3] }] }),
+  () => TOOLS.find_writing_style({ posts: [studiedPost(1, "thegodprotocol"), studiedPost(2, "thegodprotocol"), studiedPost(3, "gracechurch")] }),
+);
+const writingStyle = "- First slide: Open with a short claim.\n- Words on a middle slide: 8.";
+await record("write_slides: typed, brand writing style", "{}", () =>
+  TOOLS.write_slides({ inputText: input, schema: typed.slot_schema, variantIndex: 0, archetype: null, writingStyle }),
+);
+await record("rewrite_slot: roles, brand writing style", "Shorter text", () =>
+  TOOLS.rewrite_slot({ inputText: input, schema: role.slot_schema, archetype: null, slideIndex: 2, slotName: "body", currentText: "A long body text here", targetChars: 12, writingStyle }),
+);
+
+const json =JSON.stringify(recorded, null, 2);
 fs.writeFileSync(outFile, json);
 const count = Object.values(recorded).reduce((n, r) => n + (r as { requests: unknown[] }).requests.length, 0);
 const fingerprint = crypto.createHash("sha256").update(json).digest("hex").slice(0, 16);

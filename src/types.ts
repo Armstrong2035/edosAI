@@ -74,6 +74,21 @@ export interface SlotDef {
    */
   guidance?: string;
 
+  /**
+   * The text of a slot that Edos does not write, such as a link or a footer.
+   * It can name a field of the brand: {brand.name}, {brand.handle} or
+   * {brand.website}. The text after "|" is used when the brand has no value,
+   * as in "{brand.handle|Link in bio}". src/templates/inject.ts fills it in.
+   */
+  fixed?: string;
+
+  /**
+   * The slot holds a quotation, such as a Bible verse or the speaker's words.
+   * When its words are not in the input text, the run marks the slot, so that
+   * a person checks it before the post goes out.
+   */
+  quote?: boolean;
+
   /** Image templates only. Required for every slot that renders. */
   box?: SlotBox;
   /** Image templates only. Required for every slot that renders. */
@@ -283,6 +298,20 @@ export interface SlideRecord {
   fit: SlotFit[] | null;
   /** The slots that a person changed by hand, in the touch-up. */
   edited: string[];
+  /** The text of this slide that goes beyond the input text. A hand edit of a slot clears its marks. */
+  additions: SlideAddition[];
+}
+
+/**
+ * One slot of a slide that says something the input text does not, such as a
+ * verse that the speaker named but did not read. The writer reports its own
+ * additions. A check in code marks a quotation or a Bible reference that is not
+ * in the input text and that the writer did not report.
+ */
+export interface SlideAddition {
+  slot: string;
+  note: string;
+  by: "writer" | "check";
 }
 
 /** How one text slot fits its box after auto-fit. */
@@ -443,6 +472,44 @@ export interface CarouselStudyReport {
   proposed_archetypes: ProposedArchetype[];
 }
 
+/** What one rule of a writing style is about. */
+export type WritingStyleKind = "hook" | "story" | "words" | "ending";
+
+/** One rule of a writing style, with the evidence for it. */
+export interface WritingStyleRule {
+  kind: WritingStyleKind;
+  text: string;
+  /** The number of studied top posts that show the rule. */
+  posts: number;
+  /** The number of different creators among those posts. */
+  creators: number;
+}
+
+/** Counts from the words that the studied top posts show on their slides. */
+export interface WritingStyleStats {
+  /** The number of top posts whose slide images were read. */
+  posts: number;
+  /** The slide count: the lower quartile, the median and the upper quartile. */
+  slides: [number, number, number];
+  /** The median word count of the first slide. */
+  first_slide_words: number;
+  /** The word count of a middle slide: the lower quartile, the median and the upper quartile. */
+  middle_slide_words: [number, number, number];
+  /** The median word count of the last slide, from the posts whose every slide was read. Null when none was. */
+  last_slide_words: number | null;
+}
+
+/**
+ * How the top posts of a Research report write their slides. The rules come
+ * from the model. Code counts the evidence of each rule and makes the stats.
+ */
+export interface WritingStyle {
+  rules: WritingStyleRule[];
+  stats: WritingStyleStats | null;
+  post_count: number;
+  creator_count: number;
+}
+
 export interface IntelWatchlistItem {
   id: number;
   platform: SocialPlatform;
@@ -479,6 +546,10 @@ export interface IntelStudyRecord {
   post_count: number;
   analyzed_count: number;
   error: string | null;
+  /** The writing style of the top posts, or null. */
+  writing_style: WritingStyle | null;
+  /** Why the report has no writing style, or null. */
+  writing_style_error: string | null;
   created_at: string;
   completed_at: string | null;
 }

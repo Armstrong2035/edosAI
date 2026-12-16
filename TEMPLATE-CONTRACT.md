@@ -168,6 +168,15 @@ This tells the model what to write. It never describes design.
 - `applies_to` is `slide_1_only`, `middle_slides`, `last_slide_only` or `all_slides`.
 - `soft_char_limit` guides the model. Auto-fit is the real check.
 - `guidance` controls the writing. A limit says how long. Guidance says what job the text does.
+- `fixed` is optional. It is the text of a slot that Edos does not write, such as a link, a
+  footer or a series name. The text can name a field of the brand: `{brand.name}`,
+  `{brand.handle}` or `{brand.website}`. The text after `|` shows when the brand has no value,
+  as in `{brand.handle|Link in bio}`. A run stores the text with each slide, so a later change
+  of the brand does not change a finished carousel. A preview has no brand, so it shows the
+  text after `|`. A fixed slot is `short_text` or `paragraph`, and it has no `guidance`.
+- `quote` is optional. Set it to `true` on a slot that holds a quotation, such as a verse.
+  When most of its words are not in the transcript, the dashboard marks the slot "Added by
+  Edos". The writer does not see this flag. A slot cannot be both `quote` and `fixed`.
 - `group` is optional. It is the name of the brand of the style. The Brands screen and the
   style lists use it. A style without a group has no brand. The Brands screen writes this
   field when a person moves a style, or renames or deletes a brand. A group with no brand
@@ -196,7 +205,8 @@ fills only the slots of that type.
 }
 ```
 
-- Each type lists the slots it uses. Every slot of the type is required on a slide of that type.
+- Each type lists the slots it uses. Every slot of the type that Edos writes is required on a
+  slide of that type. A `fixed` slot is not in the reply, because code fills it.
 - Each slot in a type must exist in `slots`, and must not be `auto`.
 - Every model slot must belong to at least one type.
 - `soft_char_limits` sets a limit for one slot in one type. It replaces the slot's own limit.

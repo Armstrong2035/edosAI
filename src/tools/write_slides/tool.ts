@@ -4,6 +4,7 @@ import { chatJson } from "../../llm/deepseek.js";
 import { SchemaViolation } from "../../llm/json.js";
 import { buildSlidesPrompt } from "../../llm/slidePrompt.js";
 import { failure, messageOf, type Failure } from "../contract.js";
+import { markAdditions, type MarkedAddition } from "./additions.js";
 import { generateMockContent } from "./mock.js";
 import { validateResponse } from "../../llm/validate.js";
 import type { Archetype, LLMSlideResponse, SlotSchema } from "../../types.js";
@@ -15,6 +16,10 @@ import type { Archetype, LLMSlideResponse, SlotSchema } from "../../types.js";
  * batch shows real spread rather than near-duplicates. The reply must pass
  * the slot schema of the style. Per spec section 9, a reply that fails is
  * asked for again once. Without a DeepSeek key, the offline mock writes it.
+ *
+ * The writer does not write a slot with fixed text, such as a link. The
+ * pipeline fills those in from the brand. Each text that goes beyond the input
+ * text comes back as an addition, so that a person checks it.
  */
 
 export interface Input {
@@ -25,6 +30,8 @@ export interface Input {
   variantIndex: number;
   /** The archetype that the person picked, or null to let the model choose. */
   archetype: Archetype | null;
+  /** The writing style of the brand of the template, or "" for none. */
+  writingStyle?: string;
 }
 
 export type Output =
@@ -33,6 +40,8 @@ export type Output =
       content: LLMSlideResponse;
       /** The reply as the model gave it, for the record of the variant. */
       raw: unknown;
+      /** The text of the slides that goes beyond the input text. */
+      additions: MarkedAddition[];
     }
   /** bad_reply: the reply broke the schema on each call. failed: the call itself failed. */
   | Failure<"bad_reply" | "failed">;
@@ -40,20 +49,26 @@ export type Output =
 export async function run(input: Input): Promise<Output> {
   if (usingMockLLM) {
     const mock = generateMockContent(input.inputText, input.schema, input.variantIndex, input.archetype);
-    return { ok: true, content: mock.validated, raw: mock.raw };
+    const additions = markAdditions(mock.raw, mock.validated, input.schema, input.inputText);
+    return { ok: true, content: mock.validated, raw: mock.raw, additions };
   }
 
   const messages = [
     { role: "system" as const, content: SLIDES_SYSTEM_PROMPT },
     {
       role: "user" as const,
-      content: buildSlidesPrompt(input.inputText, input.schema, input.variantIndex, input.archetype),
+      content: buildSlidesPrompt(input.inputText, input.schema, input.variantIndex, input.archetype, {
+        writingStyle: input.writingStyle,
+      }),
     },
   ];
   try {
     const reply = await chatJson(
       messages,
-      (raw) => ({ content: validateResponse(raw, input.schema, input.archetype), raw }),
+      (raw) => {
+        const content = validateResponse(raw, input.schema, input.archetype);
+        return { content, raw, additions: markAdditions(raw, content, input.schema, input.inputText) };
+      },
       { tool: "write_slides", temperature: config.temperatures.write_slides },
     );
     return { ok: true, ...reply };

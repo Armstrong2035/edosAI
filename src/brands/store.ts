@@ -13,6 +13,8 @@ interface BrandRow {
   logo: string | null;
   direction_id: string | null;
   direction_settings: string;
+  writing_style: string;
+  writing_style_source: string;
   created_at: string;
   updated_at: string;
 }
@@ -100,6 +102,13 @@ export function updateBrand(id: number, fields: Partial<BrandFields>): void {
   db()
     .prepare(`UPDATE brands SET ${sets.join(", ")} WHERE id = ?`)
     .run(...values, id);
+}
+
+/** Writes the writing style of a brand and where it came from. */
+export function setBrandWritingStyle(id: number, text: string, source: string): void {
+  db()
+    .prepare(`UPDATE brands SET writing_style = ?, writing_style_source = ?, updated_at = datetime('now') WHERE id = ?`)
+    .run(text, source, id);
 }
 
 export function deleteBrand(id: number): void {

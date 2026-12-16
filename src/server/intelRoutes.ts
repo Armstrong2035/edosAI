@@ -6,6 +6,10 @@ import {
   INTEL_TOP_OUTLIERS_MAX,
 } from "../behaviour/limits.js";
 import { ArchetypeInputError, createArchetype, parseArchetypeInput } from "../archetypes/store.js";
+import { cleanWritingStyle } from "../brands/input.js";
+import { setWritingStyle } from "../brands/service.js";
+import { writingStyleText } from "../intel/writingStyle.js";
+import { readBrandId, sendBrandError } from "./brandRoutes.js";
 import { cleanHandle } from "../tools/scan_social_carousels/normalize.js";
 import { startStudy } from "../intel/runner.js";
 import {
@@ -269,6 +273,35 @@ intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
     res.status(201).json({ key: created.key, archetype: created });
   } catch (err) {
     res.status(err instanceof ArchetypeInputError ? 400 : 500).json({ error: (err as Error).message });
+  }
+});
+
+/**
+ * Saves the writing style of a report to a brand. It replaces the brand's
+ * writing style, and the slide writer follows it for each style of the brand.
+ */
+intelApi.post("/studies/:id/writing-style/save", (req, res) => {
+  const study = getStudy(Number(req.params.id));
+  if (!study || !study.writing_style) {
+    res.status(404).json({ error: "this report has no writing style" });
+    return;
+  }
+  try {
+    const brandId = readBrandId((req.body ?? {}).brand_id);
+    if (brandId === null) {
+      res.status(400).json({ error: "pick a brand for the writing style" });
+      return;
+    }
+    const text = cleanWritingStyle(writingStyleText(study.writing_style));
+    // An empty text clears the style of a brand. A report with no rule and no counts must not do that.
+    if (!text) {
+      res.status(400).json({ error: "this report found no writing style to save" });
+      return;
+    }
+    const source = `Research report "${study.title}", ${study.created_at.slice(0, 10)}`;
+    res.json(setWritingStyle(brandId, text, source));
+  } catch (err) {
+    sendBrandError(res, err);
   }
 });
 

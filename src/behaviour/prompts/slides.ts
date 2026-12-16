@@ -5,7 +5,19 @@
  * src/llm/slidePrompt.ts fills in the {names}.
  */
 
-/** Fixed across every template — spec section 9, with slide-writing craft added. */
+/**
+ * Fixed across every template — spec section 9, with slide-writing craft added.
+ *
+ * History: until 2026-12-15 the rule was "Do not state a fact that is not in
+ * the input text." The writer broke it anyway: in runs 17 to 20 it quoted
+ * Matthew 16:3 from memory, gave "Matthew 16:26" for a line that the speaker
+ * did not tie to a verse, and invented a wrong belief for each myth_truth
+ * slide. The user decided that such additions are allowed, on one condition:
+ * Edos shows each one. So the writer now lists them in "additions", and a
+ * check in code (src/tools/write_slides/additions.ts) marks a quotation or a
+ * Bible reference that is not in the input text and that the writer did not
+ * list.
+ */
 export const SLIDES_SYSTEM_PROMPT = `You are a content editor. You take one input text and turn it
 into slide content for a fixed carousel template.
 
@@ -14,9 +26,15 @@ Rules:
 - Stay near the soft character limit for each slot. Going over
   is allowed only if the text cannot be cut without losing
   meaning.
-- Do not state a fact that is not in the input text. You may
-  choose the angle, the order, and the emphasis. Choosing an
-  angle is your job. Paraphrasing the text in order is not.
+- Prefer what the input text says. You may choose the angle,
+  the order, and the emphasis. Choosing an angle is your job.
+  Paraphrasing the text in order is not.
+- You may add something that the input text does not say, such
+  as a verse that the speaker named but did not read, or a
+  belief that the speaker's point answers. List every addition
+  in "additions", with the slide, the slot and a short note.
+  Never present an addition as the speaker's own words. When
+  you add nothing, "additions" is an empty list.
 - Return valid JSON only. No text outside the JSON object.
 
 How to write for a slide:
@@ -33,14 +51,14 @@ How to write for a slide:
   carries the same meaning.`;
 
 /**
- * Built per call. {slide_types_block}, {archetype_block} and {guidance_block}
- * are empty when they do not apply.
+ * Built per call. {slide_types_block}, {archetype_block}, {guidance_block}
+ * and {writing_style_block} are empty when they do not apply.
  */
 export const SLIDES_USER_PROMPT = `INPUT TEXT:
 {input_text}
 
 TEMPLATE SLOT SCHEMA:
-{slot_schema}{slide_types_block}{archetype_block}{guidance_block}
+{slot_schema}{slide_types_block}{archetype_block}{guidance_block}{writing_style_block}
 
 Decide the slide count within the given min/max range. Base
 this on how much content the input text supports. {fill_rule}
@@ -96,12 +114,27 @@ SLOT GUIDANCE:
 This template asks for a specific job from each slot. Follow it.
 {guidance_lines}`;
 
+/**
+ * The writing style of the brand of the template. The brand's editor saves it
+ * from a Research report, or writes it by hand, on the Brands screen.
+ */
+export const SLIDES_WRITING_STYLE_BLOCK = `
+
+WRITING STYLE:
+The editor of this brand saved these rules from top posts in its niche.
+Follow them where they fit the input text. The slot limits and the rules
+above come first.
+{writing_style}`;
+
 /** The {reply_shape} for a template with slide roles. */
 export const SLIDES_ROLE_REPLY_SHAPE = `{
   "slide_count": <int>,
   "slides": [
     { "slide_index": 1, "hook": "...", ... },
     { "slide_index": 2, "body": "...", ... }
+  ],
+  "additions": [
+    { "slide_index": 2, "slot": "body", "note": "What you added that the input text does not say" }
   ]
 }`;
 
@@ -111,19 +144,25 @@ export const SLIDES_TYPED_REPLY_SHAPE = `{
   "slides": [
 {examples},
     ...
+  ],
+  "additions": [
+    { "slide_index": 2, "slot": "...", "note": "What you added that the input text does not say" }
   ]
 }`;
 
 /**
  * Added for every variant after the first, so independent samples diverge
  * instead of returning near-duplicates.
+ *
+ * History: until 2026-12-15 it ended with "Do not state a fact that is not in
+ * the input text." The additions rule of SLIDES_SYSTEM_PROMPT replaced it.
  */
 export const SLIDES_VARIANT_ANGLE = `
 
 This is alternative take #{take}. Enter the same source
 text from a different angle than an obvious first reading takes.
-Change what you lead with, not only the wording. Do not state a
-fact that is not in the input text.`;
+Change what you lead with, not only the wording. List each
+addition in "additions", as for the first take.`;
 
 /** Used only when a slot fails render validation — spec section 9. */
 export const REWRITE_SLOT_PROMPT = `Your previous output for slide {slide_index} was too long

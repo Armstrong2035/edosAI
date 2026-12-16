@@ -12,7 +12,9 @@ const PLAT_LABEL = {
 };
 
 export function createIntelModule(deps) {
-  const { api, esc, ic, badge, RSTATE, when, plural, toast, confirmDlg, loadArchetypes, openRecreateFromUrls } = deps;
+  const { api, esc, ic, badge, RSTATE, when, plural, toast, confirmDlg, loadArchetypes, openRecreateFromUrls, brandList, reloadBrands } = deps;
+
+  const STYLE_KIND = { hook: "First slide", story: "Story", words: "Wording", ending: "Last slide" };
 
   const ui = {
     watchlist: [],
@@ -29,6 +31,7 @@ export function createIntelModule(deps) {
       busy: false,
     },
     wlForm: { platform: "instagram", handle: "", label: "", busy: false },
+    styleBrandId: null, // the brand that the writing style of a report goes to
   };
 
   async function loadOverview() {
@@ -374,6 +377,60 @@ export function createIntelModule(deps) {
     </article>`;
   }
 
+  /** A count from the stats: "8", or "6–9 (median 8)" for the range of the lower and the upper quartile. */
+  const spread = ([low, median, high]) => (low === high ? `${median}` : `${low}–${high} (median ${median})`);
+
+  /** The writing style of a report: the rules with their evidence, the word counts, and the save to a brand. */
+  function writingStyleHTML(s) {
+    const style = s.writing_style;
+    if (!style && !s.writing_style_error) return "";
+    const head = `<h2 id="ws-h">Writing style</h2>`;
+    if (!style) {
+      return `<section class="intel-panel" style="margin-top:var(--s5)" aria-labelledby="ws-h">${head}<p class="small muted">${esc(s.writing_style_error)}</p></section>`;
+    }
+    const st = style.stats;
+    const counts = st
+      ? [
+          ["Slides in a post", spread(st.slides)],
+          ["Words on the first slide", `about ${st.first_slide_words}`],
+          ["Words on a middle slide", spread(st.middle_slide_words)],
+          ...(st.last_slide_words !== null ? [["Words on the last slide", `about ${st.last_slide_words}`]] : []),
+        ]
+      : [];
+    const rules = style.rules.length
+      ? `<ul class="ws-rules">${style.rules
+          .map(
+            (r) =>
+              `<li><span class="xs muted">${esc(STYLE_KIND[r.kind] || r.kind)}</span><p class="small">${esc(r.text)}</p><p class="xs muted">${plural(r.posts, "post")} · ${plural(r.creators, "creator")}</p></li>`,
+          )
+          .join("")}</ul>`
+      : `<p class="small muted">No rule is shared by two or more creators.</p>`;
+    const stats = counts.length
+      ? `<dl class="ws-stats">${counts.map(([k, v]) => `<div><dt class="xs muted">${esc(k)}</dt><dd><strong>${esc(v)}</strong></dd></div>`).join("")}</dl>
+         <p class="xs muted">The counts come from the slides of ${plural(st.posts, "post")}.</p>`
+      : "";
+    return `<section class="intel-panel" style="margin-top:var(--s5)" aria-labelledby="ws-h">
+      ${head}
+      <p class="small muted">From ${plural(style.post_count, "top post")} by ${plural(style.creator_count, "creator")}. Edos keeps a rule only when two or more creators use it.</p>
+      ${rules}
+      ${stats}
+      ${style.rules.length || counts.length ? saveStyleHTML() : ""}
+    </section>`;
+  }
+
+  /** The brand picker and the button that save a writing style to a brand. */
+  function saveStyleHTML() {
+    const list = brandList();
+    if (!list.length) return `<p class="hint">Make a brand on the Brands screen. Then you can save this writing style to it.</p>`;
+    const picked = list.some((b) => b.id === ui.styleBrandId) ? ui.styleBrandId : list[0].id;
+    const options = list.map((b) => `<option value="${b.id}" ${b.id === picked ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+    return `<form class="ws-save" id="ws-save" novalidate>
+        <div class="field"><label class="label" for="ws-brand">Brand</label><select class="select" id="ws-brand">${options}</select></div>
+        <button class="btn btn-primary" type="submit">Save to brand</button>
+      </form>
+      <p class="hint">Edos writes the slides of the brand in this style. This replaces the writing style that the brand has now. You can change the text on the Brands screen.</p>`;
+  }
+
   function viewStudyDetail(s) {
     const r = s.summary;
     const isRunning = s.status === "pending" || s.status === "running";
@@ -488,6 +545,8 @@ export function createIntelModule(deps) {
           : ""
       }
 
+      ${writingStyleHTML(s)}
+
       ${
         s.posts && s.posts.length
           ? `<section style="margin-top:var(--s6)">
@@ -512,6 +571,26 @@ export function createIntelModule(deps) {
           toast(err.message);
         }
       });
+    });
+
+    const styleForm = document.getElementById("ws-save");
+    styleForm?.addEventListener("change", (e) => {
+      if (e.target.id === "ws-brand") ui.styleBrandId = Number(e.target.value);
+    });
+    styleForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const brandId = Number(document.getElementById("ws-brand").value);
+      const button = styleForm.querySelector("button[type=submit]");
+      button.disabled = true;
+      try {
+        const brand = await api(`/api/intel/studies/${s.id}/writing-style/save`, { method: "POST", json: { brand_id: brandId } });
+        await reloadBrands();
+        toast(`Saved the writing style to ${brand.name}.`);
+      } catch (err) {
+        toast(`Couldn't save the writing style. ${err.message}`);
+      } finally {
+        button.disabled = false;
+      }
     });
 
     document.querySelector(".intel-detail")?.addEventListener("click", async (e) => {

@@ -21,7 +21,9 @@ import {
   templateRecordFromDir,
   validateSchema,
 } from "../src/templates/registry.js";
-import { injectSlide } from "../src/templates/inject.js";
+import { injectSlide, slotsForSlide, withFixedText } from "../src/templates/inject.js";
+import { checkAgainstInput } from "../src/tools/write_slides/additions.js";
+import { buildWritingStylePrompt, run as findWritingStyle, type StudiedPost } from "../src/tools/find_writing_style/tool.js";
 import { generateMockContent } from "../src/tools/write_slides/mock.js";
 import { buildSlidesPrompt } from "../src/llm/slidePrompt.js";
 import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
@@ -179,6 +181,9 @@ async function main(): Promise<void> {
   verifyTranscripts();
   verifyIdeas();
   verifyArcs();
+  await verifyBrandText();
+  verifyAdditions();
+  await verifyWritingStyle();
   await verifyRecreate();
 
   console.log(
@@ -759,6 +764,73 @@ function verifyArcs(): void {
   check("the arcs prompt numbers the segments with times", prompt.includes("[3] (1:30) Segment 3."));
   check("the arcs prompt names the last segment", /ends at\ssegment 8\./.test(prompt) && prompt.includes("numbered 0 to 8"));
   check("the arcs prompt asks for no number of arcs", !/at most \d+ (arcs|ideas)/.test(prompt));
+}
+
+/**
+ * The fixed text of the God Protocol style: the writer never sees it, a run
+ * fills it from the brand, and the close slide still fits.
+ */
+async function verifyBrandText(): Promise<void> {
+  console.log("\nFixed brand text");
+  const template = getTemplateBySlug("god-protocol-editorial-v1");
+  if (!template) throw new Error("god-protocol-editorial-v1 template not found");
+  const schema = template.slot_schema;
+  const html = readTemplateHtml(template);
+  const closeIndex = Object.keys(schema.slide_types!).indexOf("close") + 1;
+  const count = Object.keys(schema.slide_types!).length;
+
+  check("the writer does not write the link, the footer or the series", !slotsForSlide(schema, closeIndex, count, "close").some((n) => ["link", "footer", "series", "join_label"].includes(n)));
+  const prompt = buildSlidesPrompt("Faith grows while you wait.", schema, 0);
+  check("the prompt names no fixed slot", !/"(link|footer|series|join_label)"/.test(prompt));
+  check("the prompt has no placeholder guidance", !prompt.includes("TODO(Bezalel)"));
+
+  const brand = { name: "The God Protocol", handle: "@thegodprotocol", website: "" };
+  const [close] = withFixedText([{ slide_index: closeIndex, type: "close", headline: "Walk in it", line: "One step today." }], schema, brand);
+  check("a run fills the link from the brand handle", close!.link === "@thegodprotocol" && close!.footer === "The God Protocol");
+  const preview = injectSlide(html, schema, { slide_index: closeIndex, type: "close", headline: "Walk in it", line: "One step today." }, count);
+  check("a preview with no brand shows the fallback link", preview.includes("Link in bio"));
+
+  const rendered = await renderSlide(template, html, close!, count, path.join(OUT, "brand-close.png"));
+  check("the close slide with the brand text fits", rendered.overflow.offenders.length === 0, rendered.overflow.offenders.map((o) => o.slot).join(", "));
+}
+
+/** The check of additions: a verse that the speaker did not read is marked, and the speaker's own words are not. */
+function verifyAdditions(): void {
+  console.log("\nMarks of additions");
+  const schema = validateSchema(
+    "marks",
+    { template_id: "marks", width: 1080, height: 1350, min_slides: 1, max_slides: 3, slots: { verse: { type: "paragraph", applies_to: "all_slides", quote: true }, body: { type: "paragraph", applies_to: "all_slides" } } },
+    "html",
+  );
+  const input = "Read Matthew 16. You can read the sky but you cannot read the times.";
+  const marks = (verse: string, body: string) => checkAgainstInput({ slide_count: 1, slides: [{ slide_index: 1, verse, body }] }, schema, input);
+  check("leaves the speaker's own words alone", marks("You can read the sky but you cannot read the times.", "Matthew 16 warns the crowd.").length === 0);
+  check("marks a verse that the speaker did not read", marks("Ye can discern the face of the sky.", "x").some((m) => m.slot === "verse"));
+  check("marks a verse number that the speaker did not give", marks("x", "See Matthew 16:3.").some((m) => m.slot === "body" && /not verse 3/.test(m.note)));
+}
+
+/** The writing style mock: each rule has posts from two or more creators, and too few creators give no style. */
+async function verifyWritingStyle(): Promise<void> {
+  console.log("\nWriting style");
+  const post = (n: number, author: string): StudiedPost => ({
+    post: {
+      platform: "tiktok", kind: "carousel", externalId: String(n), url: `https://example.com/${n}`, authorHandle: author, authorFollowers: 1000,
+      title: "", caption: "", publishedAt: null, slideUrls: ["a", "b", "c"], metrics: { views: 1000, likes: 100, comments: 5, shares: null, saves: null },
+      engagementValue: 100, outlierMultiplier: 3, outlierScore: 1, outlierReason: "3x",
+    },
+    analysis: {
+      visual_inspected: true, hook_text: "Hook", hook_mechanism: "m", narrative_arc: "a", visual_style: "v", cta_mechanism: "c", why_it_performed: "w",
+      slides: [{ slide_index: 1, role: "hook", extracted_text: "Hook here", word_count: 2 }, { slide_index: 2, role: "point", extracted_text: "One point", word_count: 2 }, { slide_index: 3, role: "cta", extracted_text: "Save it", word_count: 2 }],
+    },
+  });
+  const posts = [post(1, "anna"), post(2, "ben"), post(3, "ben")];
+  const found = await findWritingStyle({ posts, mock: true });
+  check("the mock gives rules", found.ok && found.style.rules.length > 0);
+  check("each rule has posts from two or more creators", found.ok && found.style.rules.every((r) => r.creators >= 2));
+  check("the counts come from the slides that were read", found.ok && found.style.stats?.posts === 3);
+  const lone = await findWritingStyle({ posts: [post(1, "ben"), post(2, "ben"), post(3, "ben")], mock: true });
+  check("one creator gives no writing style", !lone.ok && lone.error.code === "too_few_posts");
+  check("the prompt hides the creators", !buildWritingStylePrompt(posts).includes("anna"));
 }
 
 /**

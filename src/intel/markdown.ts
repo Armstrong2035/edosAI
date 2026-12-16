@@ -1,5 +1,25 @@
-import type { CarouselStudyReport, IntelPostRecord, IntelStudyConfig } from "../types.js";
+import type { CarouselStudyReport, IntelPostRecord, IntelStudyConfig, WritingStyle } from "../types.js";
 import { formatMetricsSummary } from "./ranking.js";
+import { writingStyleText } from "./writingStyle.js";
+
+/** The writing style section: each rule with its evidence, or why there is none. */
+function writingStyleSection(style: WritingStyle | null, problem: string | null): string[] {
+  const lines = ["## Writing Style", ""];
+  if (!style) return [...lines, problem ?? "No writing style.", ""];
+  lines.push(
+    `From ${style.post_count} top posts by ${style.creator_count} creators. Each rule shows how many posts and creators share it.`,
+    "",
+    ...style.rules.map((r) => `- **${r.kind}:** ${r.text} _(${r.posts} posts, ${r.creators} creators)_`),
+    "",
+    "**As a brand keeps it:**",
+    "",
+    "```",
+    writingStyleText(style),
+    "```",
+    "",
+  );
+  return lines;
+}
 
 /** Renders a finished Carousel Intelligence Study as shareable Markdown. */
 export function renderStudyMarkdown(input: {
@@ -8,6 +28,8 @@ export function renderStudyMarkdown(input: {
   config: IntelStudyConfig;
   report: CarouselStudyReport;
   posts: IntelPostRecord[];
+  writingStyle: WritingStyle | null;
+  writingStyleError: string | null;
 }): string {
   const { title, createdAt, config, report, posts } = input;
   const analyzed = posts.filter((p) => p.analysis !== null);
@@ -44,6 +66,7 @@ export function renderStudyMarkdown(input: {
     "**Closing / CTA patterns:**",
     ...report.pacing_and_structure.cta_patterns.map((c) => `- ${c}`),
     "",
+    ...writingStyleSection(input.writingStyle, input.writingStyleError),
     "## Visual Principles",
     "",
     ...report.visual_principles.map((v) => `- ${v}`),

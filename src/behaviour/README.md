@@ -7,12 +7,15 @@ This folder holds everything that shapes how the AI behaves. There is one file f
 - `switches.ts`: every setting that turns a model step on or off.
 - `prompts/`: every instruction text that a model reads. There is one file for each reader:
   - `slides.ts`: the slide writer (DeepSeek). It writes the slides and rewrites a slot that overflows.
+    It lists each addition that the transcript does not say, and it follows the writing style of
+    the brand when the brand has one.
   - `ideas.ts`: the idea finder and the refiner (DeepSeek). The refiner changes one arc or one
     idea. Only `npm run eval` uses the idea finder, as the baseline for the arc finder.
   - `arcs.ts`: the arc finder (DeepSeek). It maps a transcript and finds its narrative arcs.
     The app uses it for each new transcript. Its rules follow the rubric in `evals/README.md`.
   - `vision.ts`: the layout checker (OpenAI). It reads one rendered slide.
   - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
+    It also finds the writing style of the top posts, as rules that the slide writer can follow.
   - `visuals.ts`: the 3D slide-art and character-sheet generator (OpenAI GPT Image).
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
@@ -34,6 +37,9 @@ No file in this folder imports from the app. `tests/behaviour.test.ts` checks th
 - The archetypes: the `archetypes` table, seeded from `archetypes/starters.json`. They are data
   that the slide prompt and the idea prompt use.
 - The slot schema of each style: `templates/<slug>/schema.json`. It is data that the slide
-  prompt uses, and the guidance of each slot comes from it.
+  prompt uses, and the guidance of each slot comes from it. A slot with `fixed` text gets its
+  text from the brand, and the writer never sees it.
+- The writing style of each brand: the `writing_style` column of the `brands` table. A person
+  saves it from a Research report or types it on the Brands screen. The slide prompt uses it.
 - The settings that do not change the AI: the render, the pipeline, the match test and the
   YouTube connector, in `src/app.config.ts`.

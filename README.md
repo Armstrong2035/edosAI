@@ -509,8 +509,9 @@ The dashboard has four sections in the top bar:
 - **Research.** Track TikTok, Instagram and YouTube creators, or search keywords and
   hashtags. Edos ranks the carousels that do better than the usual posts of their creator. It
   studies the top posts and writes a report. One click saves a suggested format, and another
-  loads the slides of a top post into the New style screen. The code calls this section
-  Intelligence (`src/intel/`).
+  loads the slides of a top post into the New style screen. The report also gives the writing
+  style of the top posts. "Save to brand" gives that style to a brand. The code calls this
+  section Intelligence (`src/intel/`).
 - **Design.** The brands and their styles, and the formats. "New style" adds a style to a
   brand from a theme, from your existing slides, or from a background image.
 
@@ -539,6 +540,29 @@ colours, the logo, the mascot sheet and the choices of the last theme.
   takes the `group` out of each style. The styles stay.
 - A style group with no brand record gets one when the server starts, for example the group of
   a template folder from another install.
+- **Fixed text** comes from the brand. A style can show the link, the footer or the series name
+  of its brand, for example `{brand.handle|Link in bio}` (the `fixed` field in
+  `schema.json`, see `TEMPLATE-CONTRACT.md`). Edos does not write that text. A run keeps the
+  text with each slide, so a later change of the brand does not change a finished carousel. A
+  brand with no handle shows the text after `|`.
+- **Writing style.** The card of a brand has a writing style: a short list of rules and word
+  counts. Edos writes the slides of the brand in this style. "Save to brand" on a Research
+  report fills it, and the card shows the report that it started from. You can change the text
+  and click "Save the writing style". An empty text gives the brand no writing style.
+
+### The writing style of a report
+
+Each Research report looks for the writing style of its top posts: how the first slide stops
+the scroll, how the story moves, how the slides are worded, and how the last slide ends.
+
+- Edos keeps a rule only when the posts of two or more creators show it. Each rule shows its
+  number of posts and creators.
+- Edos removes a rule that copies six or more words in a row from a post. A rule describes a
+  pattern. It does not repeat the words of a creator.
+- The word counts come only from the posts whose slide images Edos read. A report that read
+  no slides has rules but no counts.
+- A report with fewer than 3 top posts, or with posts from only one creator, gets no writing
+  style. The report says why.
 
 ## From a transcript to carousels
 
@@ -633,6 +657,16 @@ and its checks, and a List and Compare switch. "Try again" makes new wording for
 for example after a failed validation. A click on a slide opens the slide editor ("Edit
 slide").
 
+Edos can add something that the speaker did not say, for example a verse that the speaker
+named but did not read. Edos marks each addition:
+
+- Edos lists the text boxes where it added something, with a short note.
+- A check in code also marks a Bible reference or a quotation that is not in the transcript.
+- The text box gets the mark "Added by Edos" and the note, in the slide editor and in "Show
+  the text". The slide strip shows "Added by Edos" under the slide.
+- The version shows the number of additions to check.
+- When you edit a text box by hand, its mark goes away.
+
 ### 5. Edit one slide
 
 The slide editor shows the slide, its fit and a field for each text box. The fit says how far
@@ -669,6 +703,7 @@ segments. Its rewrite follows the words "shorter" and "longer".
 | Slot rewrite + re-render | Recovers a variant that would otherwise be lost | one small LLM call |
 | Sampled vision check | Orphans, crowding, visual imbalance | % of slides only |
 | Touch-up re-render | The same auto-fit and overflow check for a hand edit of one slide | free, one slide |
+| Marks of additions | A reference or a quotation that is not in the transcript | free |
 
 Model output is **HTML-escaped** on injection — it is text, never markup.
 
@@ -678,7 +713,10 @@ genuinely hopeless text is still reported at the floor, that the schema validato
 its `applies_to`. For typed templates, it asserts that validation rejects an unknown type, a
 slot outside its type and a missing slot of the type. It also renders a typed template in
 Cinzel with the network switched off, and asserts that the renderer refuses a slide whose
-declared font did not load.
+declared font did not load. It checks that the writer never sees a fixed slot, that the close
+slide of the God Protocol style fits with the brand text, that the check of additions marks a
+verse that the speaker did not read, and that each rule of the writing style mock has posts
+from two or more creators.
 
 ---
 
@@ -799,7 +837,7 @@ evals/                     the reference arcs and the score; evals/README.md has
 | `POST /api/ideas/:id/status` | `{ status: "rejected" \| "draft" }`: reject or restore an arc or idea |
 | `POST /api/ideas/:id/approve` | Approve a draft arc or idea and start its run with the styles of the arc |
 | `POST /api/runs` | `{ input_text, template_ids[], variants_per_template, archetype?, title?, source_id? }` → `{ id }` |
-| `GET /api/runs/:id` | Run status with variants grouped by template. Each slide has `fit` (the fit of each text slot at its last render, or `null` from before the fit was kept) and `edited` (the slots changed by hand) |
+| `GET /api/runs/:id` | Run status with variants grouped by template. Each slide has `fit` (the fit of each text slot at its last render, or `null` from before the fit was kept), `edited` (the slots changed by hand) and `additions` (`{ slot, note, by }` for each slot where Edos added something, except the slots changed by hand. `by` is `writer` or `check`) |
 | `GET /api/variants/:id/zip` | Download a variant's slides |
 | `POST /api/variants/:id/rerun` | Run one finished variant again with new wording |
 | `POST /api/variants/:id/slides/:n/text` | `{ slots: { name: text } }`: new text for slots of slide `n` of a finished variant. The slide renders again. A slot that overflows → 422 with `code: "overflow"`, and nothing changes |
@@ -823,6 +861,8 @@ Brands:
 | `PUT /api/brands/:id` | Change the details. A new name goes into the `schema.json` of each style of the brand |
 | `DELETE /api/brands/:id` | Delete a brand. Its styles stay, with no brand |
 | `PUT /api/brands/styles/:slug` | `{ brand_id }`: put a style in a brand, or `null` to take it out of its brand |
+| `PUT /api/brands/:id/writing-style` | `{ writing_style }`: change the writing style of a brand. An empty text removes it. The source stays |
+| `POST /api/intel/studies/:id/writing-style/save` | `{ brand_id }`: give the writing style of a report to a brand. It replaces the style that the brand has |
 | `POST /api/directions/compile` | Make styles from a direction. `brand_id?` adds them to that brand. With no `brand_id`, a brand with the same name gets them, or the compile makes a new brand |
 
 Template editing:

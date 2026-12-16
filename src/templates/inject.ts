@@ -1,4 +1,4 @@
-import type { AppliesTo, PaletteSwatch, SlideContent, SlotSchema } from "../types.js";
+import type { AppliesTo, PaletteSwatch, SlideContent, SlotDef, SlotSchema } from "../types.js";
 
 export type SlideRole = "first" | "middle" | "last";
 
@@ -33,13 +33,18 @@ export function isTyped(schema: SlotSchema): boolean {
   return !!schema.slide_types && Object.keys(schema.slide_types).length > 0;
 }
 
+/** True for a slot that the model writes: not an auto slot, and not a slot with fixed text. */
+export function isWritten(def: SlotDef | undefined): boolean {
+  return !!def && def.type !== "auto" && def.fixed === undefined;
+}
+
 /**
- * The model-written slots that render on one slide.
+ * The slots that render on one slide, except the auto slots.
  *
  * A typed template takes them from the slide's type. An older template takes
  * them from each slot's `applies_to` and the slide's position.
  */
-export function slotsForSlide(
+export function renderedSlotsForSlide(
   schema: SlotSchema,
   slideIndex: number,
   slideCount: number,
@@ -52,6 +57,75 @@ export function slotsForSlide(
   return Object.entries(schema.slots)
     .filter(([, def]) => def.type !== "auto" && slotApplies(def.applies_to, slideIndex, slideCount))
     .map(([name]) => name);
+}
+
+/** The model-written slots that render on one slide. A slot with fixed text is not one of them. */
+export function slotsForSlide(
+  schema: SlotSchema,
+  slideIndex: number,
+  slideCount: number,
+  slideType?: string,
+): string[] {
+  return renderedSlotsForSlide(schema, slideIndex, slideCount, slideType).filter((name) =>
+    isWritten(schema.slots[name]),
+  );
+}
+
+/** The brand values that fixed text can name. */
+export interface BrandText {
+  name: string;
+  handle: string;
+  website: string;
+}
+
+/** The brand fields that fixed text can name, as in {brand.handle}. */
+export const BRAND_TEXT_FIELDS: ReadonlyArray<keyof BrandText> = ["name", "handle", "website"];
+
+/** One brand field in fixed text, with an optional fallback after "|". */
+export const BRAND_FIELD_PATTERN = /\{brand\.([a-z_]+)(?:\|([^{}]*))?\}/g;
+
+/**
+ * The text of a fixed slot, with each brand field filled in. A field that the
+ * brand does not have takes its fallback, or nothing.
+ */
+export function resolveFixedText(fixed: string, brand?: BrandText | null): string {
+  return fixed
+    .replace(BRAND_FIELD_PATTERN, (_match, field: string, fallback?: string) => {
+      const value = brand && (BRAND_TEXT_FIELDS as readonly string[]).includes(field)
+        ? brand[field as keyof BrandText].trim()
+        : "";
+      return value || (fallback ?? "").trim();
+    })
+    .trim();
+}
+
+/**
+ * The slides with the text of each fixed slot that renders on them. A run
+ * keeps these values, so that a later change of the brand does not change a
+ * finished carousel.
+ */
+export function withFixedText(slides: SlideContent[], schema: SlotSchema, brand: BrandText | null): SlideContent[] {
+  const fixed = Object.entries(schema.slots).filter(([, def]) => def.fixed !== undefined);
+  if (fixed.length === 0) return slides;
+  return slides.map((slide) => {
+    const type = typeof slide.type === "string" ? slide.type : undefined;
+    const rendered = new Set(renderedSlotsForSlide(schema, slide.slide_index, slides.length, type));
+    const out: SlideContent = { ...slide };
+    for (const [name, def] of fixed) if (rendered.has(name)) out[name] = resolveFixedText(def.fixed!, brand);
+    return out;
+  });
+}
+
+/**
+ * The start of the guidance that the HTML import writes for the template
+ * author to replace. The model never reads such a placeholder.
+ */
+export const GUIDANCE_PLACEHOLDER = "TODO(Bezalel):";
+
+/** The guidance of a slot or a slide type that the model can use, or "" for none or a placeholder. */
+export function usableGuidance(guidance: string | undefined): string {
+  const text = (guidance ?? "").trim();
+  return text.startsWith(GUIDANCE_PLACEHOLDER) ? "" : text;
 }
 
 /** The soft character limit of a slot, with a per-type override where one exists. */
@@ -169,9 +243,17 @@ export function injectSlide(
     slide_count: padNumber(slideCount, schema.slide_number_pad),
   };
 
-  const applies = new Set(slotsForSlide(schema, slideIndex, slideCount, slideType || undefined));
+  const applies = new Set(renderedSlotsForSlide(schema, slideIndex, slideCount, slideType || undefined));
   for (const [name, def] of Object.entries(schema.slots)) {
     if (def.type === "auto") continue; // system-filled (slide_number), handled above
+    // A run stores the fixed text with the brand filled in. A preview has no
+    // brand, so it shows the fixed text with each fallback.
+    if (def.fixed !== undefined) {
+      const stored = content[name];
+      const text = typeof stored === "string" ? stored : resolveFixedText(def.fixed);
+      values[name] = applies.has(name) ? escapeHtml(text) : "";
+      continue;
+    }
     if (def.type === "image") {
       if (!applies.has(name)) {
         values[name] = EMPTY_IMAGE_DATA_URI;

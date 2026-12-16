@@ -4,6 +4,7 @@ import { config } from "../config.js";
 import { deactivateMissingTemplates, listTemplates, upsertTemplate } from "../db/repo.js";
 import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.js";
 import { embedFonts, fontListProblem } from "./fonts.js";
+import { BRAND_FIELD_PATTERN, BRAND_TEXT_FIELDS } from "./inject.js";
 import type { SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
@@ -143,6 +144,21 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
     if (def.type === "auto" && def.guidance) {
       fail(`slot "${name}" is auto, so the system fills it and guidance has no effect`);
     }
+    if (def.fixed !== undefined) {
+      const problem = fixedTextProblem(def.fixed);
+      if (problem) fail(`slot "${name}" ${problem}`);
+      if (def.type !== "short_text" && def.type !== "paragraph") {
+        fail(`slot "${name}" has fixed text, so its type must be short_text or paragraph`);
+      }
+      if (def.guidance) fail(`slot "${name}" has fixed text, so Edos does not write it and guidance has no effect`);
+    }
+    if (def.quote !== undefined) {
+      if (typeof def.quote !== "boolean") fail(`slot "${name}" has a quote value that is not true or false`);
+      if (def.quote && def.type !== "short_text" && def.type !== "paragraph") {
+        fail(`slot "${name}" is a quote, so its type must be short_text or paragraph`);
+      }
+      if (def.quote && def.fixed !== undefined) fail(`slot "${name}" cannot be a quote and have fixed text`);
+    }
 
     if (kind !== "image") continue;
 
@@ -175,6 +191,21 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
   }
 
   return s as SlotSchema;
+}
+
+/** What is wrong with the fixed text of a slot, or null. */
+function fixedTextProblem(fixed: unknown): string | null {
+  if (typeof fixed !== "string" || !fixed.trim()) return "has a fixed value that is not a text";
+  if (fixed.length > 200) return "has fixed text longer than 200 characters";
+  for (const match of fixed.matchAll(BRAND_FIELD_PATTERN)) {
+    if (!(BRAND_TEXT_FIELDS as readonly string[]).includes(match[1]!)) {
+      return `names {brand.${match[1]}}. The brand fields are ${BRAND_TEXT_FIELDS.map((f) => `{brand.${f}}`).join(", ")}`;
+    }
+  }
+  if (/[{}]/.test(fixed.replace(BRAND_FIELD_PATTERN, ""))) {
+    return `has a "{" or "}" that is not part of a brand field such as {brand.handle}`;
+  }
+  return null;
 }
 
 /**

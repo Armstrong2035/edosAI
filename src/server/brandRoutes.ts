@@ -1,6 +1,6 @@
 import express from "express";
-import { parseBrandInput } from "../brands/input.js";
-import { createBrand, editBrand, listBrands, moveStyle, removeBrand } from "../brands/service.js";
+import { cleanWritingStyle, parseBrandInput } from "../brands/input.js";
+import { brandView, createBrand, editBrand, listBrands, moveStyle, removeBrand, setWritingStyle } from "../brands/service.js";
 import { BrandError, type BrandErrorCode } from "../brands/types.js";
 
 export const brandApi = express.Router();
@@ -42,6 +42,20 @@ brandApi.post("/", (req, res) => {
 brandApi.put("/:id", (req, res) => {
   try {
     res.json(editBrand(brandIdFrom(req.params.id), parseBrandInput(req.body)));
+  } catch (err) {
+    sendBrandError(res, err);
+  }
+});
+
+/**
+ * Changes the writing style of a brand by hand. The text keeps its source, so
+ * that the Brands screen still shows which report it started from.
+ */
+brandApi.put("/:id/writing-style", (req, res) => {
+  try {
+    const id = brandIdFrom(req.params.id);
+    const text = cleanWritingStyle((req.body ?? {}).writing_style);
+    res.json(setWritingStyle(id, text, brandView(id).writing_style_source));
   } catch (err) {
     sendBrandError(res, err);
   }

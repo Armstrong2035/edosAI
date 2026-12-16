@@ -11,7 +11,8 @@ import { createStudy, getStudy, listPostsForStudy, saveRankedPosts, setPostAnaly
  *   1. scan_social_carousels (Apify across TikTok, Instagram, YouTube)
  *   2. rankSocialPosts (outlier multiplier vs creator/cohort baseline)
  *   3. cachePostSlides + analyze_carousel on top N outlier carousels
- *   4. write_carousel_study + Markdown export
+ *   4. find_writing_style on the analyzed posts
+ *   5. write_carousel_study + Markdown export
  */
 
 function toRanked(record: IntelPostRecord): RankedSocialPost {
@@ -100,6 +101,13 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
       }
     }
 
+    // A report without a writing style is still a report, so a failure here only leaves the reason.
+    updateStudy(studyId, { step: "Finding the writing style…" });
+    const style = await TOOLS.find_writing_style({ posts: deconstructed, mock: options.mock });
+    const writingStyle = style.ok ? style.style : null;
+    const writingStyleError = style.ok ? null : style.error.message;
+    updateStudy(studyId, { writing_style: writingStyle, writing_style_error: writingStyleError });
+
     updateStudy(studyId, { step: "Writing the report…" });
     const synthesized = await TOOLS.write_carousel_study({
       studyTitle: study.title,
@@ -125,6 +133,8 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
       config: study.config,
       report: synthesized.report,
       posts: refreshedPosts,
+      writingStyle,
+      writingStyleError,
     });
 
     updateStudy(studyId, {

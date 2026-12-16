@@ -1,3 +1,4 @@
+import { MAX_WRITING_STYLE_CHARS } from "../behaviour/limits.js";
 import { normalizeHex } from "../directions/contrast.js";
 import { BrandError, type BrandInput } from "./types.js";
 
@@ -40,6 +41,18 @@ export function cleanWebsite(raw: unknown): string {
 
 export function cleanBrief(raw: unknown): string {
   return text(raw).slice(0, MAX_BRAND_BRIEF);
+}
+
+/** The writing style of a brand, trimmed. Too long a text is refused, because the slide writer reads all of it. */
+export function cleanWritingStyle(raw: unknown): string {
+  if (raw !== undefined && raw !== null && typeof raw !== "string") {
+    throw new BrandError("invalid", "Send the writing style as text.");
+  }
+  const style = text(raw).replace(/\r\n/g, "\n");
+  if (style.length > MAX_WRITING_STYLE_CHARS) {
+    throw new BrandError("invalid", `Keep the writing style under ${MAX_WRITING_STYLE_CHARS} characters.`);
+  }
+  return style;
 }
 
 /** The colours as #RRGGBB. `bad` is the first value that is not a hex colour. */

@@ -5,10 +5,12 @@ import {
   listSlidesForVariant,
   recordVisionCheck,
   saveSlideRender,
+  setSlideAdditions,
   updateVariant,
   upsertSlide,
 } from "../db/repo.js";
-import { slotsForSlide } from "../templates/inject.js";
+import { findBrandByName } from "../brands/store.js";
+import { isWritten, slotsForSlide, withFixedText, type BrandText } from "../templates/inject.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { renderSlide, renderSlides, type RenderedSlide } from "../render/renderer.js";
 import { overflowDetail, slotFits } from "../render/fitReport.js";
@@ -17,6 +19,22 @@ import { zipSlides } from "../storage/zip.js";
 import { getArchetype } from "../archetypes/store.js";
 import { TOOLS } from "../tools/registry.js";
 import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
+
+/**
+ * The brand of a style: the values that its fixed text can name, and the
+ * writing style that the slide writer follows. A style group with no brand
+ * record still has a name.
+ */
+function brandOf(template: TemplateRecord): { text: BrandText | null; writingStyle: string } {
+  const group = template.slot_schema.group?.trim();
+  if (!group) return { text: null, writingStyle: "" };
+  const brand = findBrandByName(group);
+  if (!brand) return { text: { name: group, handle: "", website: "" }, writingStyle: "" };
+  return {
+    text: { name: brand.name, handle: brand.handle, website: brand.website },
+    writingStyle: brand.writing_style,
+  };
+}
 
 /** Picks the slides that the layout checker reads, at the configured sample rate. */
 function sampleSlideIndices(count: number): Set<number> {
@@ -51,6 +69,7 @@ export async function runVariantJob(
   const outDir = variantDir(variant.run_id, template.slug, variant.variant_index);
   // A deleted archetype leaves the key on the variant. The model then chooses.
   const archetype = variant.archetype ? getArchetype(variant.archetype) : null;
+  const brand = brandOf(template);
 
   // --- 1. content -----------------------------------------------------------
   const written = await TOOLS.write_slides({
@@ -58,21 +77,29 @@ export async function runVariantJob(
     schema: template.slot_schema,
     variantIndex: variant.variant_index,
     archetype,
+    writingStyle: brand.writingStyle,
   });
   // The runner records the message on the variant and marks it failed_validation.
   if (!written.ok) throw new Error(written.error.message);
-  const { content: validated, raw } = written;
+  const { raw, additions } = written;
+  const slideCount = written.content.slide_count;
+  // The writer does not write a slot with fixed text, such as a link. It takes the brand's value here.
+  const slides = withFixedText(written.content.slides, template.slot_schema, brand.text);
 
   updateVariant(variant.id, {
-    slide_count: validated.slide_count,
+    slide_count: slideCount,
     deepseek_raw_response: raw,
     status: "content_ready",
     error: null,
   });
 
   const contentByIndex = new Map<number, SlideContent>();
-  for (const slide of validated.slides) {
-    upsertSlide(variant.id, slide.slide_index, slide);
+  for (const slide of slides) {
+    const saved = upsertSlide(variant.id, slide.slide_index, slide);
+    setSlideAdditions(
+      saved.id,
+      additions.filter((a) => a.slide_index === slide.slide_index).map(({ slot, note, by }) => ({ slot, note, by })),
+    );
     contentByIndex.set(slide.slide_index, slide);
   }
 
@@ -84,12 +111,12 @@ export async function runVariantJob(
     const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
 
     await Promise.all(
-      validated.slides.map(async (slide) => {
+      slides.map(async (slide) => {
         const slideType = typeof slide.type === "string" ? slide.type : undefined;
         const activeSlots = slotsForSlide(
           template.slot_schema,
           slide.slide_index,
-          validated.slide_count,
+          slideCount,
           slideType,
         );
         let updated = false;
@@ -126,7 +153,7 @@ export async function runVariantJob(
   }
 
   // --- 2. render + DOM overflow check ---------------------------------------
-  let rendered = await renderSlides(template, templateHtml, validated.slides, outDir);
+  let rendered = await renderSlides(template, templateHtml, slides, outDir);
   let offending = rendered.filter((r) => r.overflow.offenders.length > 0);
 
   // --- 3. one retry with "too long" feedback --------------------------------
@@ -140,7 +167,8 @@ export async function runVariantJob(
       let changed = false;
       for (const offender of slide.overflow.offenders) {
         const current = content[offender.slot];
-        if (typeof current !== "string") continue;
+        // Fixed text comes from the brand. The model must not rewrite it, so it fails the check as it is.
+        if (typeof current !== "string" || !isWritten(template.slot_schema.slots[offender.slot])) continue;
 
         const rewritten = await TOOLS.rewrite_slot({
           inputText,
@@ -150,6 +178,7 @@ export async function runVariantJob(
           slotName: offender.slot,
           currentText: current,
           targetChars: offender.suggestedCharTarget,
+          writingStyle: brand.writingStyle,
         });
         if (!rewritten.ok) {
           console.warn(
@@ -172,7 +201,7 @@ export async function runVariantJob(
           template,
           templateHtml,
           content,
-          validated.slide_count,
+          slideCount,
           path.join(outDir, `slide-${String(slide.slide_index).padStart(2, "0")}.png`),
         ),
       );

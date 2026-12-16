@@ -26,6 +26,8 @@ export const REWRITE_SLOT_TEMPERATURE = 0.3;
 // analytical synthesis across outlier posts.
 export const ANALYZE_CAROUSEL_TEXT_TEMPERATURE = 0.2;
 export const WRITE_STUDY_TEMPERATURE = 0.4;
+// The writing style of a report: rules with evidence, so a steady reply.
+export const FIND_WRITING_STYLE_TEMPERATURE = 0.2;
 
 // The layout checker. DeepSeek has no vision model, so this pass runs on OpenAI.
 export const VISION_MODEL = "gpt-5.4-mini";

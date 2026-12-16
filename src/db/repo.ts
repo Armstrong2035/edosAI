@@ -5,6 +5,7 @@ import type {
   GenerationRun,
   ModelCallRecord,
   RunStatus,
+  SlideAddition,
   SlideContent,
   SlideRecord,
   SlotFit,
@@ -279,6 +280,7 @@ interface SlideRow {
   image_path: string | null;
   fit: string | null;
   edited: string | null;
+  additions: string | null;
 }
 
 function toSlide(row: SlideRow): SlideRecord {
@@ -287,6 +289,7 @@ function toSlide(row: SlideRow): SlideRecord {
     content_json: JSON.parse(row.content_json) as SlideContent,
     fit: row.fit ? (JSON.parse(row.fit) as SlotFit[]) : null,
     edited: row.edited ? (JSON.parse(row.edited) as string[]) : [],
+    additions: row.additions ? (JSON.parse(row.additions) as SlideAddition[]) : [],
   };
 }
 
@@ -312,6 +315,13 @@ export function upsertSlide(
 /** Keeps the result of one render of a slide: its image and the fit of its text slots. */
 export function saveSlideRender(slideId: number, imagePath: string, fit: SlotFit[]): void {
   db().prepare(`UPDATE slides SET image_path = ?, fit = ? WHERE id = ?`).run(imagePath, JSON.stringify(fit), slideId);
+}
+
+/** Sets the text of a slide that goes beyond the input text. */
+export function setSlideAdditions(slideId: number, additions: SlideAddition[]): void {
+  db()
+    .prepare(`UPDATE slides SET additions = ? WHERE id = ?`)
+    .run(additions.length ? JSON.stringify(additions) : null, slideId);
 }
 
 /** Sets the slots of a slide that a person changed by hand. */
