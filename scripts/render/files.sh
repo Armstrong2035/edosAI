@@ -8,7 +8,7 @@ cd "$(dirname "$0")/../.."
 source scripts/render/env.sh
 
 remote="supabase:${SUPABASE_BUCKET}"
-# --s3-no-check-bucket: the bucket exists, and the keys cannot make buckets.
+# --s3-no-check-bucket: the bucket exists, so rclone does not try to make it.
 common=(--s3-no-check-bucket --fast-list --transfers 4 --checkers 8 --log-level NOTICE)
 builtin=(--exclude-from bin/builtin-templates.txt)
 

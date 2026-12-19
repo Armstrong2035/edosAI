@@ -6,7 +6,7 @@ services:
     name: edos
     runtime: node
     plan: free
-    region: oregon
+    region: frankfurt
     buildCommand: bash scripts/render/build.sh
     startCommand: bash scripts/render/start.sh
     healthCheckPath: /

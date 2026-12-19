@@ -829,6 +829,10 @@ Storage bucket:
   files are the slide images, the brand files, the style previews and the styles that people make.
 - Before the server starts, `scripts/render/start.sh` restores the database and the files from
   the bucket. If Supabase does not answer, the service does not start.
+- On a deploy or a restart, Render starts the new instance before it stops the old one. Thus
+  the new instance asks the old instance to stop, and waits for its last changes before it
+  restores them. `scripts/render/handover.sh` describes the steps. During a handover, visitors
+  see a "restarting" page for about a minute.
 
 `render.yaml` describes the service. The scripts are in `scripts/render/`.
 
@@ -837,7 +841,7 @@ Storage bucket:
 **Caution:** a Supabase S3 access key can read and change every bucket of the project. Keep the
 key only in Render.
 
-1. Make a project on supabase.com. Choose a region near the Render region (`oregon` in
+1. Make a project on supabase.com. Choose a region near the Render region (`frankfurt` in
    `render.yaml`).
 2. In Storage, make a private bucket with the name `edos`.
 3. In the S3 settings of Storage, copy the endpoint and the region.
@@ -857,7 +861,8 @@ Render makes `BETTER_AUTH_SECRET`. `BETTER_AUTH_URL` is the address that Render 
 
 - After a sleep, the first visitor waits while the service starts and restores the data.
 - A normal stop sends every change. A crash can lose the changes of the last second and the files
-  of the last minute.
+  of the last minute. After a crash, the next instance waits up to 90 seconds before it starts,
+  because the lease of the crashed instance must expire.
 - Supabase pauses a free project after a week with little activity. Then the service does not
   start until you restore the project in the Supabase dashboard.
 - The free bucket holds 1 GB.
