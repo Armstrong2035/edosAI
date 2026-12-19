@@ -10,7 +10,7 @@ import type {
   PalettePreset,
   SurfaceTextureId,
 } from "./types.js";
-import type { ArtMode, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import type { ArtKind, ArtMode, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
 
 /**
  * The "Revibe" Design Direction (built from Koladele Olaitan's Unvibe + Flyer Carousel kit).
@@ -176,6 +176,33 @@ function buildVoicePrefix(input: BrandDirectionInput): string {
   return (
     base +
     "Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers."
+  );
+}
+
+/** What each kind of art shows, for the writer. The mascot is in the list only when the style has one. */
+const ART_KIND_NOTES: Record<Exclude<ArtKind, "mascot">, string> = {
+  symbol: "one bold object or visual metaphor",
+  diagram: "shapes, arrows and simple objects that show steps, a cycle, a balance or a growth, with no words",
+  portrait:
+    "the head and shoulders of a type of person (a farmer, a tired parent) or of a historical or biblical figure, never a living, real person",
+  scene: "a small moment with one or two figures and the props they use",
+};
+
+/**
+ * The writer's rules for the art brief of the 3D and the 2D Flyer. The brief starts with a kind
+ * (see ART_KINDS), and the carousel mixes the kinds. generate_slide_art reads the kind.
+ */
+function buildArtGuidance(artName: string, mascotBrief: string): string {
+  const kinds = [
+    ...(mascotBrief ? [`mascot (the recurring mascot, ${mascotBrief}, acting out the point with props)`] : []),
+    ...Object.entries(ART_KIND_NOTES).map(([kind, note]) => `${kind} (${note})`),
+  ];
+  const mascotRule = mascotBrief ? " Use mascot on slide 1 and on one or two more slides." : "";
+  return (
+    `Start with one kind, a colon, then a 1-sentence ${artName} prompt, for example "diagram: three blocks that climb like stairs, with an arrow up". ` +
+    `Kinds: ${kinds.join("; ")}. ` +
+    `Change the kind from slide to slide: never the same kind on two slides in a row, and at least three kinds in the carousel.${mascotRule} ` +
+    "Never ask for text, labels or background boxes in the image."
   );
 }
 
@@ -899,17 +926,11 @@ function buildRevibeSchema(params: {
   const visualMode = artModeFor(input, edition);
   const editionName = visualMode === "shape_object" ? "Shapes" : visualMode === "2d_object" ? "2D" : "3D";
   const medium = visualMode === "shape_object" ? "flat shape" : visualMode === "2d_object" ? "2D" : "3D";
-  const mascotContext =
-    visualMode === "3d_mascot" && input.characterBrief?.trim()
-      ? `Feature the recurring 3D mascot (${input.characterBrief.trim()}) acting out the point with physical props.`
-      : visualMode === "2d_object"
-        ? "Describe one bold, flat 2D object or visual metaphor with zero text inside the illustration."
-        : "Describe one bold, physical 3D studio object or visual metaphor with zero text inside the illustration.";
-  const artPrompt = visualMode === "2d_object" ? "1-sentence flat 2D illustration prompt." : "1-sentence 3D studio cutout scene prompt.";
+  const mascotBrief = visualMode === "3d_mascot" ? input.characterBrief?.trim() ?? "" : "";
   const artGuidance =
     visualMode === "shape_object"
       ? `Pick the one shape id from this list that fits this slide's point best (return only the id): ${SHAPE_IDS.join(", ")}.`
-      : `${artPrompt} ${mascotContext} Never ask for text, labels or background boxes in the image.`;
+      : buildArtGuidance(visualMode === "2d_object" ? "flat 2D illustration" : "3D studio cutout", mascotBrief);
 
   const slots: Record<string, SlotDef> = {
     headline: {
@@ -1027,7 +1048,8 @@ function buildRevibeSchema(params: {
     },
     art: {
       type: "image",
-      soft_char_limit: 135,
+      // The kind label ("portrait: ") takes about 10 characters of the brief.
+      soft_char_limit: 150,
       applies_to: "all_slides",
       guidance: artGuidance,
     },
@@ -1037,7 +1059,7 @@ function buildRevibeSchema(params: {
     purple_cow: {
       slots: ["headline", "twist", "art"],
       guidance:
-        `Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected ${medium} visual metaphor belonging to the topic. A plain title card is a failure.`,
+        `Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected ${medium} visual belonging to the topic. A plain title card is a failure.${mascotBrief ? " The art is the mascot." : ""}`,
       soft_char_limits: { headline: 44 },
     },
     cast_point: {
@@ -1112,6 +1134,8 @@ function buildOriginalCopy(
 
   const mode = artModeFor(input, edition);
   const medium = mode === "2d_object" ? "2D" : "3D";
+  // The sample shows the mix of art kinds that the writer makes (see buildArtGuidance).
+  const coverKind = mode === "3d_mascot" && input.characterBrief?.trim() ? "mascot" : "symbol";
   const artFor = (shapeId: string, desc: string) => (mode === "shape_object" ? shapeId : desc);
   const slides = [
     {
@@ -1119,21 +1143,21 @@ function buildOriginalCopy(
       type: "purple_cow",
       headline: "36 hours for one honest result.",
       twist: `Why ${brand} refuses the ten-minute shortcut. Swipe for the proof.`,
-      art: artFor("ball_card", `${medium} studio sculpture metaphor for ${brand}`),
+      art: artFor("ball_card", `${coverKind}: ${medium} studio sculpture metaphor for ${brand}`),
     },
     {
       slide_index: 2,
       type: "cast_point",
       headline: "Built by craft, not templates.",
       body: "Most defaults look identical in two seconds. Specific work earns trust before the second slide.",
-      art: artFor("compass", `${medium} studio scene showing hands-on craft for ${brand}`),
+      art: artFor("compass", `scene: ${medium} hands at work on one careful piece of craft for ${brand}`),
     },
     {
       slide_index: 3,
       type: "cast_flip",
       headline: "Every part has one clear job.",
       body: "When nothing is filler, people read to the end and remember who made it.",
-      art: artFor("lightbulb", `${medium} precision mechanism cutout for ${brand}`),
+      art: artFor("lightbulb", `diagram: ${medium} three gears in a row, each one turning the next`),
     },
     {
       slide_index: 4,
@@ -1141,7 +1165,7 @@ function buildOriginalCopy(
       headline: "Zero rush jobs.",
       quote: "“Why not ship the default version today?”",
       body: "Because fixing generic work later costs twice as much as doing it right once.",
-      art: artFor("chat_bubbles", `${medium} character reacting beside speech bubble for ${brand}`),
+      art: artFor("chat_bubbles", `portrait: ${medium} doubtful customer with one raised eyebrow`),
     },
     {
       slide_index: 5,
@@ -1152,7 +1176,7 @@ function buildOriginalCopy(
       item_2: "✓ Clear point of view",
       item_3: "✗ Hype adjectives",
       item_4: "✗ Washed-out filler",
-      art: artFor("clipboard", `${medium} studio checklist prop for ${brand}`),
+      art: artFor("clipboard", `symbol: ${medium} studio checklist prop for ${brand}`),
     },
     {
       slide_index: 6,

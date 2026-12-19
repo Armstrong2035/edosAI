@@ -161,6 +161,14 @@ export interface PaletteSwatch {
 /** How an image slot gets its art: OpenAI raster art (3D/2D) or built-in flat shapes. */
 export type ArtMode = "3d_mascot" | "3d_object" | "2d_object" | "shape_object";
 
+/**
+ * What the art of one slide shows. The writer starts each art brief with a kind and a colon,
+ * for example "diagram: three blocks that climb like stairs". A carousel mixes the kinds.
+ * Only a style with a mascot can use "mascot".
+ */
+export const ART_KINDS = ["mascot", "symbol", "diagram", "portrait", "scene"] as const;
+export type ArtKind = (typeof ART_KINDS)[number];
+
 /** Art-direction metadata for templates that include `"image"` slots. */
 export interface TemplateVisualConfig {
   mode: ArtMode;

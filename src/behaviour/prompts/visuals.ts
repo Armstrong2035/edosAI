@@ -7,6 +7,9 @@
  * slide grounds.
  *
  * 2026-12-17: added the flat 2D style for the Revibe 2D Flyer. It cuts out the same way, on the same chroma screens.
+ * 2026-12-19: added the diagram, portrait and scene kinds, so that a carousel mixes its art.
+ * The object prompts below are the "symbol" kind. Each new kind has one prompt for 3D and 2D:
+ * `{medium}` takes ART_MEDIUM_3D or ART_MEDIUM_2D, and the style block does the rest.
  */
 
 export const REVIBE_3D_STYLE_BLOCK = `Stylized 3D studio vinyl and matte clay illustration, tactile handcrafted materials with subtle micro-texture, soft three-point studio lighting with a warm key light and crisp neutral rim light, clean bold outer silhouette, no floor plane, no background gradient, no vignette, no ambient coloured bounce from the backdrop. Zero text, zero letters, zero numbers, zero watermarks, zero UI frames.`;
@@ -82,4 +85,58 @@ Backdrop:
 Composition:
 - One unmistakable hero object or metaphor at bold editorial scale, centred with generous margin around all four borders so the outer backdrop connects continuously around the silhouette.
 - Clear flat shapes that read immediately at thumbnail size.
+- Zero words, letters or numbers anywhere in the artwork.`;
+
+export const ART_MEDIUM_3D = "3D studio";
+
+export const ART_MEDIUM_2D = "flat 2D";
+
+export const SLIDE_ART_DIAGRAM_PROMPT = `Create one isolated {medium} diagram for a bold social carousel slide. The diagram shows an idea with shapes, arrows and simple objects, and it has no words.
+
+Idea and structure for this slide:
+{visual_brief}
+
+Visual style (follow strictly):
+{style_block}
+
+Backdrop:
+{backdrop_rule}
+
+Composition:
+- Three to five simple parts, such as blocks, steps, rings, arrows, scales or bars, arranged so that the order or the relation reads in under one second.
+- The whole diagram centred with generous margin around all four borders so the outer backdrop connects continuously around the silhouette.
+- Zero words, letters, numbers, labels, axis marks or legends anywhere in the artwork.`;
+
+export const SLIDE_ART_PORTRAIT_PROMPT = `Create one isolated {medium} head-and-shoulders portrait for a bold social carousel slide.
+
+Person and expression for this slide:
+{visual_brief}
+
+Visual style (follow strictly):
+{style_block}
+
+Backdrop:
+{backdrop_rule}
+
+Composition:
+- One person from the chest up in a three-quarter view, with a clear expression and one or two details of clothing or props that say who they are.
+- An invented, stylised face: never the likeness of a real, living person. A historical or biblical figure is an artistic depiction, not a copy of a known painting or photo.
+- Head and shoulders inside the canvas with generous margin around all four borders so the outer backdrop connects continuously around the silhouette.
+- Zero words, letters or numbers anywhere in the artwork.`;
+
+export const SLIDE_ART_SCENE_PROMPT = `Create one isolated {medium} scene cutout for a bold social carousel slide: a small moment with one or two figures and the objects they use.
+
+Moment for this slide:
+{visual_brief}
+
+Visual style (follow strictly):
+{style_block}
+
+Backdrop:
+{backdrop_rule}
+
+Composition:
+- One or two figures caught in one clear action, with only the props that the action needs, grouped tightly so that the scene reads as one silhouette.
+- Invented, stylised people: never the likeness of a real, living person.
+- The whole group inside the canvas with generous margin around all four borders so the outer backdrop connects continuously around the silhouette.
 - Zero words, letters or numbers anywhere in the artwork.`;

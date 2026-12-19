@@ -1,7 +1,7 @@
 import { clampToLimit } from "../../llm/text.js";
 import { effectiveRange, planTypes } from "../../templates/archetype.js";
 import { isTyped, SHAPE_IDS, slotsForSlide, softLimitFor } from "../../templates/inject.js";
-import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../../types.js";
+import { ART_KINDS, type Archetype, type LLMSlideResponse, type SlideContent, type SlotSchema } from "../../types.js";
 
 /**
  * Offline stand-in for the DeepSeek call.
@@ -11,6 +11,13 @@ import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../.
  * auto-fit, overflow, retry and zip stages stay exercisable with no API key.
  * The wording is not editorially good; that is the real model's job.
  */
+
+/** The art kind of a slide: the kinds in turn, as the real writer mixes them. The mascot only when the style has one. */
+function mockArtKind(schema: SlotSchema, slideIndex: number): string {
+  const hasMascot = schema.visuals?.mode === "3d_mascot" && !!schema.visuals.character_brief?.trim();
+  const kinds = ART_KINDS.filter((kind) => kind !== "mascot" || hasMascot);
+  return kinds[(slideIndex - 1) % kinds.length]!;
+}
 
 function sentences(text: string): string[] {
   const parts = text
@@ -92,7 +99,7 @@ export function generateMockContent(
         slide[name] =
           schema.visuals?.mode === "shape_object"
             ? SHAPE_IDS[(slideIndex - 1 + variantIndex * 3) % SHAPE_IDS.length]!
-            : clampToLimit(`3D studio visual: ${pool[cursor]!}`, limit);
+            : clampToLimit(`${mockArtKind(schema, slideIndex)}: 3D studio visual: ${pool[cursor]!}`, limit);
       } else if (name === "cta") {
         const ctas = ["Save this for later", "Share it forward", "Start here", "Try it today"];
         slide[name] = clampToLimit(ctas[variantIndex % ctas.length]!, limit);

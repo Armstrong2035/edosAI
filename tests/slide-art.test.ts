@@ -64,6 +64,23 @@ test("generate_slide_art tries again without the mascot sheet when OpenAI refuse
   assert.deepEqual(calls, ["with sheet", "without sheet"]);
 });
 
+test("generate_slide_art sends no mascot sheet for a diagram slide in a mascot style", async () => {
+  calls.length = 0;
+  const sheetFile = path.join(tmpDir, "sheet.png");
+  fs.writeFileSync(sheetFile, pictureBytes);
+
+  const out = await TOOLS.generate_slide_art({
+    kind: "slide_art",
+    mode: "3d_mascot",
+    brandName: "Sole Revival",
+    characterBrief: "A yellow sponge mascot",
+    visualBrief: "diagram: three shoes in a row, from dirty to clean, with arrows between them",
+    characterSheetPath: sheetFile,
+  });
+  assert.equal(out.ok, true, JSON.stringify(out.ok ? "" : out.error));
+  assert.deepEqual(calls, ["without sheet"]);
+});
+
 test("generate_slide_art draws flat 2D art with the 2D prompt and one call with no reference", async () => {
   calls.length = 0;
   const out = await TOOLS.generate_slide_art({

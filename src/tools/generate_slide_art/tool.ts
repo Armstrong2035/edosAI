@@ -1,25 +1,33 @@
 import fs from "node:fs";
 import { imagesEnabled } from "../../config.js";
 import {
+  ART_MEDIUM_2D,
+  ART_MEDIUM_3D,
   CHARACTER_SHEET_PROMPT,
   CHROMA_GREEN_BACKDROP_RULE,
   CHROMA_MAGENTA_BACKDROP_RULE,
   REVIBE_2D_STYLE_BLOCK,
   REVIBE_3D_STYLE_BLOCK,
   SLIDE_ART_2D_OBJECT_PROMPT,
+  SLIDE_ART_DIAGRAM_PROMPT,
   SLIDE_ART_MASCOT_PROMPT,
   SLIDE_ART_OBJECT_PROMPT,
+  SLIDE_ART_PORTRAIT_PROMPT,
+  SLIDE_ART_SCENE_PROMPT,
 } from "../../behaviour/prompts/visuals.js";
 import { fillPrompt } from "../../llm/fill.js";
 import type { ArtMode } from "../../types.js";
 import { generateTransparentImage } from "../../llm/openai.js";
 import { failure, messageOf, type Failure } from "../contract.js";
+import { readArtBrief, type ArtBrief } from "./brief.js";
 import { generateMockArtPng } from "./mock.js";
 
 /**
  * generate_slide_art: renders one transparent cutout PNG for a slide's
- * `"image"` slot (a 3D object, the 3D mascot or a flat 2D illustration),
- * or a 3D brand character sheet during brand setup.
+ * `"image"` slot, or a 3D brand character sheet during brand setup.
+ * The kind label at the start of the slide's brief (see `readArtBrief`) picks
+ * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
+ * in the 3D or the flat 2D style of the template.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -55,7 +63,42 @@ function chooseBackdropRule(input: Input): string {
     : CHROMA_GREEN_BACKDROP_RULE;
 }
 
-export function buildArtPrompt(input: Input): string {
+/** The prompt for each kind that has one prompt for 3D and 2D. */
+const PROMPT_FOR_KIND = {
+  diagram: SLIDE_ART_DIAGRAM_PROMPT,
+  portrait: SLIDE_ART_PORTRAIT_PROMPT,
+  scene: SLIDE_ART_SCENE_PROMPT,
+} as const;
+
+function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string): string {
+  const flat = input.mode === "2d_object";
+  const styleBlock = flat ? REVIBE_2D_STYLE_BLOCK : REVIBE_3D_STYLE_BLOCK;
+
+  switch (brief.kind) {
+    case "mascot":
+      return fillPrompt(SLIDE_ART_MASCOT_PROMPT, {
+        character_brief: (input.characterBrief ?? "").trim(),
+        visual_brief: brief.subject,
+        style_block: REVIBE_3D_STYLE_BLOCK,
+        backdrop_rule: backdropRule,
+      });
+    case "symbol":
+      return fillPrompt(flat ? SLIDE_ART_2D_OBJECT_PROMPT : SLIDE_ART_OBJECT_PROMPT, {
+        visual_brief: brief.subject,
+        style_block: styleBlock,
+        backdrop_rule: backdropRule,
+      });
+    default:
+      return fillPrompt(PROMPT_FOR_KIND[brief.kind], {
+        medium: flat ? ART_MEDIUM_2D : ART_MEDIUM_3D,
+        visual_brief: brief.subject,
+        style_block: styleBlock,
+        backdrop_rule: backdropRule,
+      });
+  }
+}
+
+export function buildArtPrompt(input: Input, brief: ArtBrief): string {
   const backdropRule = chooseBackdropRule(input);
   if (input.kind === "character_sheet") {
     return fillPrompt(CHARACTER_SHEET_PROMPT, {
@@ -65,34 +108,13 @@ export function buildArtPrompt(input: Input): string {
       backdrop_rule: backdropRule,
     });
   }
-
-  if (input.mode === "3d_mascot" && input.characterBrief?.trim()) {
-    return fillPrompt(SLIDE_ART_MASCOT_PROMPT, {
-      character_brief: input.characterBrief.trim(),
-      visual_brief: input.visualBrief.trim(),
-      style_block: REVIBE_3D_STYLE_BLOCK,
-      backdrop_rule: backdropRule,
-    });
-  }
-
-  if (input.mode === "2d_object") {
-    return fillPrompt(SLIDE_ART_2D_OBJECT_PROMPT, {
-      visual_brief: input.visualBrief.trim(),
-      style_block: REVIBE_2D_STYLE_BLOCK,
-      backdrop_rule: backdropRule,
-    });
-  }
-
-  return fillPrompt(SLIDE_ART_OBJECT_PROMPT, {
-    visual_brief: input.visualBrief.trim(),
-    style_block: REVIBE_3D_STYLE_BLOCK,
-    backdrop_rule: backdropRule,
-  });
+  return buildSlideArtPrompt(input, brief, backdropRule);
 }
 
 export async function run(input: Input): Promise<Output> {
-  const prompt = buildArtPrompt(input);
-  const isMascot = input.kind === "character_sheet" || input.mode === "3d_mascot";
+  const brief = readArtBrief(input.visualBrief, input.mode, input.characterBrief);
+  const prompt = buildArtPrompt(input, brief);
+  const isMascot = input.kind === "character_sheet" || brief.kind === "mascot";
 
   if (input.mock || !imagesEnabled) {
     return {
@@ -105,9 +127,10 @@ export async function run(input: Input): Promise<Output> {
 
   try {
     let referencePng: Buffer | null = null;
+    // Only a mascot slide sends the sheet. A diagram or a portrait must not copy the mascot.
     if (
       input.kind === "slide_art" &&
-      input.mode === "3d_mascot" &&
+      brief.kind === "mascot" &&
       input.characterSheetPath &&
       fs.existsSync(input.characterSheetPath)
     ) {
