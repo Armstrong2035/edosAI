@@ -33,7 +33,7 @@ export function createWorkspace(name: string, ownerUserId: string | null): numbe
     seedArchetypes(handle, id);
     ensureWorkspaceCredits(handle, id);
     return id;
-  })();
+  }).immediate();
 }
 
 /** Summary of one workspace, or null when the id does not exist. */
@@ -137,5 +137,5 @@ export function claimUnownedData(workspaceId: number): ClaimReport {
       .prepare(`INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`)
       .run(OWNER_KEY, String(workspaceId));
     return report;
-  })();
+  }).immediate();
 }

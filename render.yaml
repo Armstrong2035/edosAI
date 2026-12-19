@@ -1,0 +1,40 @@
+# The Render Blueprint for Edos: one free web service. The data lives in Supabase Storage,
+# because Render clears the disk of a free service each time the service sleeps.
+# README.md, "Deploy on Render with Supabase", gives the steps.
+services:
+  - type: web
+    name: edos
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: bash scripts/render/build.sh
+    startCommand: bash scripts/render/start.sh
+    healthCheckPath: /
+    envVars:
+      - key: NODE_VERSION
+        value: 22.12.0
+      - key: NODE_ENV
+        value: production
+      # The free service has 512 MB of memory. One job and one Chromium page at a time stay under it.
+      - key: JOB_CONCURRENCY
+        value: "1"
+      - key: RENDER_CONCURRENCY
+        value: "1"
+      # Render makes a random secret. BETTER_AUTH_URL comes from RENDER_EXTERNAL_URL in scripts/render/env.sh.
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      # Render asks for each value below when you make the Blueprint.
+      - key: SUPABASE_S3_ENDPOINT
+        sync: false
+      - key: SUPABASE_S3_REGION
+        sync: false
+      - key: SUPABASE_S3_ACCESS_KEY_ID
+        sync: false
+      - key: SUPABASE_S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: SUPABASE_BUCKET
+        value: edos
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false

@@ -45,7 +45,7 @@ function rebuild(handle: Database.Database, schemaSql: string, tables: string[])
         handle.exec(`INSERT INTO ${table} (${kept}) SELECT ${kept} FROM ${old}`);
         handle.exec(`DROP TABLE ${old}`);
       }
-    })();
+    }).immediate();
   } finally {
     handle.pragma("foreign_keys = ON");
   }

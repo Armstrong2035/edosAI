@@ -1,0 +1,4 @@
+# Render runs these on Linux, so they must keep LF line ends.
+*.sh text eol=lf
+render.yaml text eol=lf
+scripts/render/*.yml text eol=lf

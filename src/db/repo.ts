@@ -309,7 +309,7 @@ export function resetVariant(id: number): void {
          WHERE id = ?`,
       )
       .run(id);
-  })();
+  }).immediate();
 }
 
 /* --------------------------------------------------------------------- slides */

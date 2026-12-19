@@ -818,6 +818,53 @@ the app runs without either one.
 
 ---
 
+## Deploy on Render with Supabase
+
+Edos runs on a free Render web service. Render clears the disk of a free service each time the
+service sleeps, after 15 minutes with no visitors. Thus the data lives in a private Supabase
+Storage bucket:
+
+- Litestream copies each change of the SQLite database to the bucket, about once a second.
+- rclone copies the files to the bucket each minute, and a last time when the service stops. The
+  files are the slide images, the brand files, the style previews and the styles that people make.
+- Before the server starts, `scripts/render/start.sh` restores the database and the files from
+  the bucket. If Supabase does not answer, the service does not start.
+
+`render.yaml` describes the service. The scripts are in `scripts/render/`.
+
+### Make the Supabase bucket
+
+**Caution:** a Supabase S3 access key can read and change every bucket of the project. Keep the
+key only in Render.
+
+1. Make a project on supabase.com. Choose a region near the Render region (`oregon` in
+   `render.yaml`).
+2. In Storage, make a private bucket with the name `edos`.
+3. In the S3 settings of Storage, copy the endpoint and the region.
+4. Make an access key. Copy the access key ID and the secret access key. Supabase shows the
+   secret only once.
+
+### Make the Render service
+
+1. In Render, select **New > Blueprint**, and connect the GitHub repo.
+2. Render reads `render.yaml` and asks for each value with `sync: false`. Paste the Supabase
+   endpoint, the region and the two keys, and your DeepSeek and OpenAI keys.
+3. Deploy. The first build takes several minutes, because it downloads Chromium.
+
+Render makes `BETTER_AUTH_SECRET`. `BETTER_AUTH_URL` is the address that Render gives the service.
+
+### Limits of the free setup
+
+- After a sleep, the first visitor waits while the service starts and restores the data.
+- A normal stop sends every change. A crash can lose the changes of the last second and the files
+  of the last minute.
+- Supabase pauses a free project after a week with little activity. Then the service does not
+  start until you restore the project in the Supabase dashboard.
+- The free bucket holds 1 GB.
+- The free service has 512 MB of memory, so it runs one job and one Chromium page at a time.
+
+---
+
 ## Layout
 
 ```

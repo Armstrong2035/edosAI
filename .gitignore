@@ -12,3 +12,7 @@ dist/
 # The test set keeps transcripts that belong to their speakers.
 /evals/cases/
 /evals/results/
+
+# The Render build puts Litestream and rclone in bin/. On Render, the database is in data/.
+/bin/
+/data/

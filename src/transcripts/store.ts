@@ -186,7 +186,7 @@ export function deleteTranscript(id: number): void {
     db().prepare(`DELETE FROM ideas WHERE source_id = ?`).run(id);
     db().prepare(`UPDATE generation_runs SET source_id = NULL WHERE source_id = ?`).run(id);
     db().prepare(`DELETE FROM sources WHERE id = ?`).run(id);
-  })();
+  }).immediate();
 }
 
 /** The last position in a transcript, so that new rows go after it. */
@@ -208,7 +208,7 @@ export function addArcs(sourceId: number, arcs: Arc[], segments: Segment[]): voi
     arcs.forEach((a, k) => {
       insert.run(sourceId, start + k + 1, a.title, a.central_idea, textOf(segments, a.primary), JSON.stringify(a.primary), JSON.stringify(a.context));
     });
-  })();
+  }).immediate();
 }
 
 export function listIdeas(sourceId: number): IdeaRecord[] {

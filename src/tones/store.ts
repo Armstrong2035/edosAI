@@ -228,7 +228,7 @@ export function deleteCustomTone(workspaceId: number, id: number): void {
   handle.transaction(() => {
     handle.prepare(`UPDATE brands SET tone_key = '' WHERE workspace_id = ? AND tone_key = ?`).run(workspaceId, key);
     handle.prepare(`DELETE FROM custom_tones WHERE workspace_id = ? AND id = ?`).run(workspaceId, id);
-  })();
+  }).immediate();
 }
 
 /**

@@ -245,7 +245,7 @@ export function chargeCreditsBatch(workspaceId: number, items: readonly ChargeRe
     }
 
     return out;
-  })();
+  }).immediate();
 }
 
 /** Atomically records/charges a single action for a workspace. */
@@ -302,7 +302,7 @@ export function refundCharge(workspaceId: number, chargeLedgerId: number, note: 
       .run(workspaceId, amount, nextBalance, orig.action, note, chargeLedgerId);
 
     return true;
-  })();
+  }).immediate();
 }
 
 /** Grants AI art credits to a workspace (for top-ups, plan grants, or support adjustments). */
@@ -332,5 +332,5 @@ export function grantCredits(
       )
       .run(workspaceId, amount, nextBalance, kind, note);
     return nextBalance;
-  })();
+  }).immediate();
 }

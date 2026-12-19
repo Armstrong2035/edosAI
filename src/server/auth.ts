@@ -6,6 +6,7 @@ import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
 import { getWorkspace, workspaceForUser } from "../accounts/workspaces.js";
 import { getWorkspaceCredits } from "../credits/store.js";
 import { config, googleAuthEnabled } from "../config.js";
+import { immediateSqliteDialect } from "../db/immediateDialect.js";
 import { db } from "../db/index.js";
 
 /**
@@ -52,7 +53,7 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
   const explicitBaseUrl = config.auth.baseUrl;
   return {
     appName: "Edos",
-    database: handle,
+    database: { dialect: immediateSqliteDialect(handle), type: "sqlite", transaction: true },
     secret: resolveAuthSecret(config.auth, process.env.NODE_ENV),
     baseURL: explicitBaseUrl || {
       allowedHosts: ["localhost:*", "localhost", "127.0.0.1:*", "127.0.0.1"],

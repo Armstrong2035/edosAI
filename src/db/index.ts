@@ -11,6 +11,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 
 let instance: Database.Database | null = null;
 
+/**
+ * The one connection of the app to the database.
+ *
+ * On Render, Litestream also writes to the database from its own connection (see scripts/render/).
+ * A transaction that reads first and writes later fails with SQLITE_BUSY_SNAPSHOT when Litestream
+ * writes in between. Thus each write transaction starts with BEGIN IMMEDIATE: call it with
+ * `.immediate()`, not `()`. It takes the write lock first, and it waits up to 5 s for the lock.
+ */
 export function db(): Database.Database {
   if (instance) return instance;
 

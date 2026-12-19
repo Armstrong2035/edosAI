@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "tsx watch src/server/index.ts",
     "start": "tsx src/server/index.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/db/schema.sql', 'dist/db/schema.sql')\"",
     "generate": "tsx src/cli.ts",
     "study": "tsx scripts/run-study.ts",
     "verify": "tsx scripts/verify-validation.ts",
@@ -31,6 +31,7 @@
     "better-auth": "^1.7.30",
     "better-sqlite3": "^11.7.0",
     "express": "^4.21.2",
+    "kysely": "^0.29.10",
     "openai": "^7.4.0",
     "pixelmatch": "^8.0.0",
     "playwright": "^1.49.1",

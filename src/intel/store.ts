@@ -304,7 +304,7 @@ export function saveRankedPosts(studyId: number, posts: RankedSocialPost[]): Int
         p.outlierReason,
       );
     }
-  })();
+  }).immediate();
   return listPostsForStudy(studyId);
 }
 

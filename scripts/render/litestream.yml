@@ -1,0 +1,13 @@
+# Litestream copies each change of the Edos database to Supabase Storage, about once a second.
+# scripts/render/env.sh sets each variable. Litestream 0.5.9 and later detects Supabase from the
+# endpoint and sets the path style and the payload signing itself.
+dbs:
+  - path: ${DB_PATH}
+    replica:
+      type: s3
+      bucket: ${SUPABASE_BUCKET}
+      path: database
+      endpoint: ${SUPABASE_S3_ENDPOINT}
+      region: ${SUPABASE_S3_REGION}
+      access-key-id: ${SUPABASE_S3_ACCESS_KEY_ID}
+      secret-access-key: ${SUPABASE_S3_SECRET_ACCESS_KEY}
