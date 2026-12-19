@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   clearVisionChecks,
+  getRun,
   getTemplate,
   getVariant,
   listSlidesForVariant,
@@ -11,12 +12,14 @@ import {
   updateVariant,
   upsertSlide,
 } from "../db/repo.js";
+import { CREDIT_RATES } from "../credits/rates.js";
+import { chargeCredits, InsufficientCreditsError, refundCharge } from "../credits/store.js";
 import { stripChromaBackground } from "../llm/cutout.js";
 import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { renderSlide, type RenderedSlide } from "../render/renderer.js";
 import { toAbsolute, toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
-import { slotsForSlide } from "../templates/inject.js";
+import { nextShapeId, resolveShapeId, slotsForSlide } from "../templates/inject.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
 import type { CarouselVariant, SlideContent, SlideRecord, SlotFit, TemplateRecord } from "../types.js";
@@ -39,7 +42,14 @@ export const MAX_SLOT_TEXT_CHARS = 1000;
  * invalid: the request is wrong. overflow: the new text does not fit.
  * art_failed: the 3D visual was not made. render_failed: the slide did not render.
  */
-export type TouchupErrorCode = "not_found" | "busy" | "invalid" | "overflow" | "art_failed" | "render_failed";
+export type TouchupErrorCode =
+  | "not_found"
+  | "busy"
+  | "invalid"
+  | "overflow"
+  | "art_failed"
+  | "render_failed"
+  | "no_credits";
 
 export type TouchupResult = { ok: true } | { ok: false; code: TouchupErrorCode; message: string };
 
@@ -105,34 +115,82 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
       return fail("invalid", `slot "${change.slot}" is not an image slot`);
     }
     const content: SlideContent = { ...row.content_json };
+    const mediaKey = `_media_${change.slot}`;
+    const oldArt = content[mediaKey];
+    const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
+
+    // Flat shape styles draw vector art in code: re-rolling picks a matching or next shape without OpenAI.
+    if (!change.upload && visualMode === "shape_object") {
+      const currentBrief = typeof row.content_json[change.slot] === "string" ? (row.content_json[change.slot] as string) : "";
+      const currentShape = resolveShapeId(currentBrief);
+      const nextBrief = change.brief?.trim() ?? "";
+      if (nextBrief && nextBrief !== currentBrief.trim()) {
+        const matched = resolveShapeId(nextBrief);
+        content[change.slot] = matched === currentShape ? nextShapeId(currentShape) : matched;
+      } else {
+        content[change.slot] = nextShapeId(currentShape);
+      }
+      delete content[mediaKey];
+      const result = await applySlide(ctx, content, row.edited);
+      if (result.ok && typeof oldArt === "string" && oldArt) fs.rmSync(toAbsolute(oldArt), { force: true });
+      return result;
+    }
+
     if (change.brief) content[change.slot] = change.brief;
+
+    const run = getRun(ctx.variant.run_id);
+    const workspaceId = run?.workspace_id ?? null;
+    let chargeId: number | null = null;
 
     let png = change.upload ? stripChromaBackground(change.upload) : null;
     if (!png) {
+      if (workspaceId !== null) {
+        try {
+          chargeId = chargeCredits(workspaceId, {
+            amount: CREDIT_RATES.slide_image,
+            action: "slide_image",
+            note: `New slide image (${template.name})`,
+            refType: "variant",
+            refId: variantId,
+          }).ledgerId;
+        } catch (err) {
+          if (err instanceof InsufficientCreditsError) return fail("no_credits", err.message);
+          throw err;
+        }
+      }
       const brief = typeof content[change.slot] === "string" ? (content[change.slot] as string) : "";
       const art = await TOOLS.generate_slide_art({
         kind: "slide_art",
-        mode: template.slot_schema.visuals?.mode ?? "3d_object",
+        mode: visualMode,
         visualBrief: brief,
         brandName: template.slot_schema.group,
         characterBrief: template.slot_schema.visuals?.character_brief,
         characterSheetPath: characterSheetPath(template),
       });
-      if (!art.ok) return fail("art_failed", `the 3D visual was not made. ${art.error.message}`);
+      if (!art.ok) {
+        if (workspaceId !== null && chargeId !== null) {
+          refundCharge(workspaceId, chargeId, "Auto-refund: slide image failed");
+        }
+        return fail("art_failed", `the 3D visual was not made. ${art.error.message}`);
+      }
       png = art.pngBuffer;
     }
 
     // Each change gets a new file, so that a refused change leaves the old art in place.
-    const mediaKey = `_media_${change.slot}`;
-    const oldArt = content[mediaKey];
     const artFile = path.join(path.dirname(ctx.imageFile), `art-${pad2(slideIndex)}-${change.slot}-${Date.now()}.png`);
     fs.mkdirSync(path.dirname(artFile), { recursive: true });
     fs.writeFileSync(artFile, png);
     content[mediaKey] = toStorageRelative(artFile);
 
     const result = await applySlide(ctx, content, row.edited);
-    if (!result.ok) fs.rmSync(artFile, { force: true });
-    else if (typeof oldArt === "string" && oldArt) fs.rmSync(toAbsolute(oldArt), { force: true });
+    if (!result.ok) {
+      fs.rmSync(artFile, { force: true });
+      if (workspaceId !== null && chargeId !== null) {
+        refundCharge(workspaceId, chargeId, "Auto-refund: slide render failed");
+      }
+    } else if (typeof oldArt === "string" && oldArt) {
+      fs.rmSync(toAbsolute(oldArt), { force: true });
+    }
     return result;
   });
 }

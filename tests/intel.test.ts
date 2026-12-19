@@ -30,6 +30,7 @@ process.env.OPENAI_API_KEY = "";
 process.env.APIFY_TOKEN = "";
 
 const { closeDb } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const { toImageDataUrl } = await import("../src/llm/openai.js");
 const { createArchetype, getArchetype, parseArchetypeInput } = await import("../src/archetypes/store.js");
 const { executeStudy } = await import("../src/intel/runner.js");
@@ -37,6 +38,8 @@ const { addWatchlistItem, createStudy, deleteStudy, listPostsForStudy, listWatch
   "../src/intel/store.js"
 );
 const { parseExtraTargets } = await import("../src/server/intelRoutes.js");
+
+const ws = createWorkspace("Intel test", null);
 
 after(() => {
   closeDb();
@@ -193,9 +196,9 @@ test("toImageDataUrl detects JPEG, WEBP and PNG magic bytes for OpenAI vision", 
 });
 
 test("full study flow ranks posts, caches slides, writes Markdown, and saves valid Edos archetypes", async () => {
-  const wl = addWatchlistItem({ platform: "instagram", handle: "https://instagram.com/thegodprotocol/", label: "Main" });
+  const wl = addWatchlistItem(ws, { platform: "instagram", handle: "https://instagram.com/thegodprotocol/", label: "Main" });
   assert.equal(wl.handle, "thegodprotocol");
-  assert.equal(listWatchlist().length, 1);
+  assert.equal(listWatchlist(ws).length, 1);
 
   const parsed = parseExtraTargets("tiktok:@gracechurch, https://youtube.com/@bibleproject", ["tiktok", "youtube"]);
   assert.deepEqual(parsed, [
@@ -203,7 +206,7 @@ test("full study flow ranks posts, caches slides, writes Markdown, and saves val
     { platform: "youtube", handle: "bibleproject" },
   ]);
 
-  const study = createStudy("December Faith Carousel Study", {
+  const study = createStudy(ws, "December Faith Carousel Study", {
     platforms: ["tiktok", "instagram", "youtube"],
     useWatchlist: true,
     targets: [{ platform: "instagram", handle: "thegodprotocol" }, ...parsed],
@@ -235,8 +238,8 @@ test("full study flow ranks posts, caches slides, writes Markdown, and saves val
       max_slides: proposed.max_slides,
       steps: null,
     });
-    const saved = createArchetype(validated);
-    assert.ok(getArchetype(saved.key));
+    const saved = createArchetype(ws, validated);
+    assert.ok(getArchetype(ws, saved.key));
   }
 
   assert.equal(deleteStudy(study.id), true);

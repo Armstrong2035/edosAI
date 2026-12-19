@@ -16,7 +16,8 @@ This folder holds everything that shapes how the AI behaves. There is one file f
   - `vision.ts`: the layout checker (OpenAI). It reads one rendered slide.
   - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
     It also finds the writing style of the top posts, as rules that the slide writer can follow.
-  - `visuals.ts`: the 3D slide-art and character-sheet generator (OpenAI GPT Image).
+  - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot or flat 2D illustrations) and the
+    character-sheet generator (OpenAI GPT Image).
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
 `import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.

@@ -1,8 +1,8 @@
-import { config, usingMockLLM } from "../../config.js";
+import { config, slideWriter } from "../../config.js";
 import { SLIDES_SYSTEM_PROMPT } from "../../behaviour/prompts/slides.js";
-import { chatJson } from "../../llm/deepseek.js";
 import { SchemaViolation } from "../../llm/json.js";
 import { buildSlidesPrompt } from "../../llm/slidePrompt.js";
+import { writeChatJson } from "../../llm/writer.js";
 import { failure, messageOf, type Failure } from "../contract.js";
 import { markAdditions, type MarkedAddition } from "./additions.js";
 import { generateMockContent } from "./mock.js";
@@ -47,7 +47,7 @@ export type Output =
   | Failure<"bad_reply" | "failed">;
 
 export async function run(input: Input): Promise<Output> {
-  if (usingMockLLM) {
+  if (slideWriter.provider === "mock") {
     const mock = generateMockContent(input.inputText, input.schema, input.variantIndex, input.archetype);
     const additions = markAdditions(mock.raw, mock.validated, input.schema, input.inputText);
     return { ok: true, content: mock.validated, raw: mock.raw, additions };
@@ -63,7 +63,7 @@ export async function run(input: Input): Promise<Output> {
     },
   ];
   try {
-    const reply = await chatJson(
+    const reply = await writeChatJson(
       messages,
       (raw) => {
         const content = validateResponse(raw, input.schema, input.archetype);

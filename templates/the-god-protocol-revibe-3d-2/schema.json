@@ -1,8 +1,9 @@
 {
-  "template_id": "revibe-type",
-  "name": "Revibe — Revibe Type",
+  "template_id": "the-god-protocol-revibe-3d-2",
+  "name": "The God Protocol — Revibe 3D",
+  "group": "The God Protocol",
   "direction": "revibe",
-  "description": "Revibe Type · Archivo Black · 6 colours · text only.",
+  "description": "Revibe 3D · Archivo Black · 5 colours · 3D objects.",
   "width": 1080,
   "height": 1350,
   "min_slides": 4,
@@ -31,78 +32,92 @@
   ],
   "palette": [
     {
-      "ground": "#F5B700",
+      "ground": "#111317",
+      "ink": "#FFFFFF",
+      "card_bg": "#FFFFFF",
+      "card_ink": "#111317",
+      "accent": "#A7E82A"
+    },
+    {
+      "ground": "#A7E82A",
       "ink": "#111317",
       "card_bg": "#111317",
       "card_ink": "#FFFFFF",
-      "accent": "#D7261E"
+      "accent": "#1E40AF"
     },
     {
-      "ground": "#D7261E",
+      "ground": "#1E40AF",
       "ink": "#FFFFFF",
       "card_bg": "#FFFFFF",
       "card_ink": "#111317",
-      "accent": "#0B7A5C"
+      "accent": "#FF4D2E"
     },
     {
-      "ground": "#0B7A5C",
-      "ink": "#FFFFFF",
-      "card_bg": "#FFFFFF",
-      "card_ink": "#111317",
-      "accent": "#163B88"
-    },
-    {
-      "ground": "#163B88",
-      "ink": "#FFFFFF",
-      "card_bg": "#FFFFFF",
-      "card_ink": "#111317",
-      "accent": "#5B2A9D"
-    },
-    {
-      "ground": "#5B2A9D",
-      "ink": "#FFFFFF",
-      "card_bg": "#FFFFFF",
-      "card_ink": "#111317",
-      "accent": "#E85D04"
-    },
-    {
-      "ground": "#E85D04",
+      "ground": "#FF4D2E",
       "ink": "#111317",
       "card_bg": "#111317",
       "card_ink": "#FFFFFF",
-      "accent": "#F5B700"
+      "accent": "#0F766E"
+    },
+    {
+      "ground": "#0F766E",
+      "ink": "#FFFFFF",
+      "card_bg": "#FFFFFF",
+      "card_ink": "#111317",
+      "accent": "#111317"
     }
   ],
+  "visuals": {
+    "mode": "3d_object"
+  },
   "slide_types": {
-    "hook_poster": {
+    "purple_cow": {
       "slots": [
-        "stat_tag",
         "headline",
-        "twist"
+        "twist",
+        "art"
       ],
-      "guidance": "Slide 1 poster hook. Open with a surprising concrete claim that stops the scroll.",
+      "guidance": "Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected 3D visual metaphor belonging to the topic. A plain title card is a failure.",
       "soft_char_limits": {
-        "headline": 48
+        "headline": 44
       }
     },
-    "big_statement": {
+    "cast_point": {
       "slots": [
         "headline",
         "body",
-        "highlight_line"
+        "art"
       ],
-      "guidance": "Single bold claim backed by a concrete fact and a swiped ink-slab takeaway."
+      "guidance": "Single point with copy on the left and 3D visual on the right."
     },
-    "checklist_card": {
+    "cast_flip": {
+      "slots": [
+        "headline",
+        "body",
+        "art"
+      ],
+      "guidance": "Single point with 3D visual on the left and copy on the right. Alternate with cast_point so layouts vary."
+    },
+    "speech_bubble": {
+      "slots": [
+        "headline",
+        "quote",
+        "body",
+        "art"
+      ],
+      "guidance": "A quote or common myth in a speech bubble answered directly beside the 3D character/object."
+    },
+    "checklist": {
       "slots": [
         "headline",
         "lead",
         "item_1",
         "item_2",
         "item_3",
-        "item_4"
+        "item_4",
+        "art"
       ],
-      "guidance": "Four crisp ✓ / ✗ rows contrasting what works and what gets cut."
+      "guidance": "Four crisp ✓ / ✗ items showing what goes in and what stays out."
     },
     "worked_sum": {
       "slots": [
@@ -111,7 +126,7 @@
         "verdict",
         "takeaway"
       ],
-      "guidance": "Worked equation or breakdown on a solid card."
+      "guidance": "Worked equation or breakdown on a solid card. Vary the carousel by mixing this with visual slides."
     },
     "comparison": {
       "slots": [
@@ -121,7 +136,7 @@
         "right_title",
         "right_body"
       ],
-      "guidance": "Side-by-side comparison cards."
+      "guidance": "Side-by-side comparison cards contrasting the usual shortcut with the real thing."
     },
     "cta_close": {
       "slots": [
@@ -129,7 +144,7 @@
         "offer",
         "action_tag"
       ],
-      "guidance": "Final slide. Direct call to action, clear offer, and highlighted action slab.",
+      "guidance": "Final slide. Direct call to action, clear offer, and short highlighted action slab.",
       "soft_char_limits": {
         "headline": 36
       }
@@ -140,7 +155,7 @@
       "type": "short_text",
       "soft_char_limit": 42,
       "applies_to": "all_slides",
-      "guidance": "Brand: Revibe (Studio-quality flyer carousels with bold contrast and zero AI cliches). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. Big bold flyer headline (3 to 7 words). Sentence case, punchy, concrete. Never repeat an eyebrow label."
+      "guidance": "Brand: The God Protocol (Bible Study Ministry). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. Big bold flyer headline (3 to 7 words). Sentence case, punchy, concrete. Never repeat an eyebrow label."
     },
     "formula_lines": {
       "type": "paragraph",
@@ -176,7 +191,7 @@
       "type": "short_text",
       "soft_char_limit": 26,
       "applies_to": "middle_slides",
-      "guidance": "Short label for Revibe's way or the sound principle (2 to 4 words)."
+      "guidance": "Short label for The God Protocol's way or the sound principle (2 to 4 words)."
     },
     "right_body": {
       "type": "paragraph",
@@ -194,65 +209,65 @@
       "type": "short_text",
       "soft_char_limit": 34,
       "applies_to": "last_slide_only",
-      "guidance": "2 to 5 words inside the highlighted ink slab — the exact action or destination (such as \"yourbrand.com\")."
+      "guidance": "2 to 5 words inside the highlighted ink slab — the exact action or destination."
     },
     "slide_number": {
       "type": "auto",
       "applies_to": "all_slides"
     },
-    "stat_tag": {
-      "type": "short_text",
-      "soft_char_limit": 32,
-      "applies_to": "slide_1_only",
-      "guidance": "Short 2 to 5 word concrete tension or figure inside the top ink slab (not a generic eyebrow like 'INTRODUCTION')."
-    },
     "twist": {
       "type": "short_text",
-      "soft_char_limit": 90,
+      "soft_char_limit": 78,
       "applies_to": "slide_1_only",
-      "guidance": "One punchy twist sentence underneath the Slide 1 poster headline."
+      "guidance": "One short curiosity twist or contrast sentence under the Slide 1 hook (max 14 words)."
     },
     "body": {
       "type": "paragraph",
-      "soft_char_limit": 145,
+      "soft_char_limit": 120,
       "applies_to": "middle_slides",
-      "guidance": "Brand: Revibe (Studio-quality flyer carousels with bold contrast and zero AI cliches). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. Two concrete sentences (under 25 words)."
+      "guidance": "Brand: The God Protocol (Bible Study Ministry). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. One or two crisp sentences (under 22 words total). One idea per slide."
     },
-    "highlight_line": {
-      "type": "short_text",
-      "soft_char_limit": 56,
-      "applies_to": "middle_slides",
-      "guidance": "One memorable takeaway phrase inside the bottom swiped ink slab."
-    },
-    "lead": {
+    "quote": {
       "type": "short_text",
       "soft_char_limit": 68,
       "applies_to": "middle_slides",
-      "guidance": "One short sentence framing the checklist."
+      "guidance": "A punchy quote, objection or character line wrapped in smart quotation marks (“…”)."
+    },
+    "lead": {
+      "type": "short_text",
+      "soft_char_limit": 52,
+      "applies_to": "middle_slides",
+      "guidance": "One short sentence framing what the checklist proves."
     },
     "item_1": {
       "type": "short_text",
-      "soft_char_limit": 44,
+      "soft_char_limit": 34,
       "applies_to": "middle_slides",
-      "guidance": "Checklist row 1, prefixed with ✓ or ✗."
+      "guidance": "Checklist row 1, prefixed with ✓ or ✗ (2 to 5 words)."
     },
     "item_2": {
       "type": "short_text",
-      "soft_char_limit": 44,
+      "soft_char_limit": 34,
       "applies_to": "middle_slides",
-      "guidance": "Checklist row 2, prefixed with ✓ or ✗."
+      "guidance": "Checklist row 2, prefixed with ✓ or ✗ (2 to 5 words)."
     },
     "item_3": {
       "type": "short_text",
-      "soft_char_limit": 44,
+      "soft_char_limit": 34,
       "applies_to": "middle_slides",
-      "guidance": "Checklist row 3, prefixed with ✓ or ✗."
+      "guidance": "Checklist row 3, prefixed with ✓ or ✗ (2 to 5 words)."
     },
     "item_4": {
       "type": "short_text",
-      "soft_char_limit": 44,
+      "soft_char_limit": 34,
       "applies_to": "middle_slides",
-      "guidance": "Checklist row 4, prefixed with ✓ or ✗."
+      "guidance": "Checklist row 4, prefixed with ✓ or ✗ (2 to 5 words)."
+    },
+    "art": {
+      "type": "image",
+      "soft_char_limit": 135,
+      "applies_to": "all_slides",
+      "guidance": "1-sentence 3D studio cutout scene prompt. Describe one bold, physical 3D studio object or visual metaphor with zero text inside the illustration. Never ask for text, labels or background boxes in the image."
     }
   }
 }

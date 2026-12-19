@@ -6,8 +6,10 @@
 import { detectText, nameBlocks, removeText, slotFromBlock } from "./recreate.js";
 import { createIntelModule } from "./intel.js";
 import { createDirectionsModule } from "./directions.js";
+import { createTonesModule } from "./tones.js";
 import { createBrandsModule } from "./brands.js";
 import { STYLE_SLUG, createNewStyleModule, slugFrom } from "./newStyle.js";
+import { createBoardModule } from "./board.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -20,7 +22,7 @@ const plural = (n, a, b) => `${n} ${n === 1 ? a : b || a + "s"}`;
 const sentence = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
 async function api(path, options = {}) {
-  const opts = { ...options };
+  const opts = { credentials: "same-origin", ...options };
   if (opts.json !== undefined) {
     opts.body = JSON.stringify(opts.json);
     opts.headers = { "content-type": "application/json", ...(opts.headers || {}) };
@@ -28,7 +30,26 @@ async function api(path, options = {}) {
   }
   const res = await fetch(path, opts);
   const body = await res.json().catch(() => ({}));
+  if (res.status === 401) {
+    if (state.auth.signedIn) enterSignedOut("Your session ended. Sign in again to keep working.");
+    throw new Error(body.error ? sentence(body.error) : "Sign in to continue.");
+  }
   if (!res.ok) throw new Error(body.error ? sentence(body.error) : `${res.status} ${res.statusText}`);
+  return body;
+}
+
+async function authCall(path, payload) {
+  const res = await fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const msg = body.message || body.error || `${res.status} ${res.statusText}`;
+    throw new Error(sentence(msg));
+  }
   return body;
 }
 
@@ -63,19 +84,33 @@ function fmtTime(s) {
 /* ---------- State ---------- */
 const SPLIT_AT = 1500; // a text of this length or more goes to the arc finder
 const state = {
+  auth: {
+    signedIn: false,
+    user: null,
+    workspace: null,
+    providers: { emailPassword: true, google: false },
+    // The landing page links to #/signup, so that a new visitor sees "Create account" first.
+    mode: location.hash === "#/signup" ? "signup" : "signin",
+    name: "",
+    email: "",
+    busy: false,
+    error: "",
+    notice: "",
+  },
   health: null,
+  credits: null,
   templates: [],
   archetypes: [],
   transcripts: [],
   // brandId is a brand id, "none" for the styles with no brand, or null until the form picks one.
-  create: { text: "", brandId: null, styleIds: null, variants: 2, archetype: "", route: null, ytUrl: "", ytTitle: "" },
+  create: { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", route: null, ytTitle: "", moreOpen: false },
   focus: {}, // transcript id → index of the arc or idea in view
   done: {}, // transcript id → true after the last decision
   editing: false,
   runView: {},
   cmp: {},
   openText: {},
-  lib: { q: "", f: "all", brand: "all" },
+  lib: { q: "", f: "all", brand: "all", view: localStorage.getItem("edos2:libView") === "board" ? "board" : "list" },
   t: null, // the open transcript
   run: null, // the open run
   results: null, // the runs on the results page
@@ -124,7 +159,15 @@ function fitAll(a, styles) {
   return { ok: true, problem: "", count: { min: Math.min(...fits.map((f) => f.count.min)), max: Math.max(...fits.map((f) => f.count.max)) } };
 }
 const ratioOf = (w, h) => (w && h ? `${w} / ${h}` : "4 / 5");
-const canvasOf = (t) => (t ? `${t.width} × ${t.height}` : "");
+const gcd = (a, b) => (b ? gcd(b, a % b) : a);
+/** The shape of a slide in plain words, such as "Portrait 4:5", in place of its size in pixels. */
+function shapeOf(width, height) {
+  if (!width || !height) return "";
+  if (Math.abs(width - height) <= width * 0.02) return "Square";
+  const g = gcd(width, height) || 1;
+  const name = width > height ? "Landscape" : height / width > 1.6 ? "Story" : "Portrait";
+  return `${name} ${width / g}:${height / g}`;
+}
 const countText = (c) => (!c ? "" : c.min === c.max ? String(c.min) : `${c.min}–${c.max}`);
 
 function orderChips(steps) {
@@ -282,48 +325,68 @@ const EXAMPLE_SINGLE =
 
 const routeOf = (c) => c.route || (c.text.trim().length >= SPLIT_AT ? "split" : "single");
 const minFor = (route) => (route === "split" ? 200 : 40);
+/** A field that holds one YouTube link and nothing else. */
+const YOUTUBE_LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?\S*v=|shorts\/|live\/|embed\/)|youtu\.be\/)[\w-]{6,}\S*$/i;
+const isYouTubeLink = (text) => YOUTUBE_LINK.test(text.trim());
 
 function viewCreate() {
+  if (!state.templates.length) return viewStart();
   const c = state.create;
   return `<div class="wrap create">
-    <div class="pagehead"><div><p class="eyebrow">Create</p><h1 tabindex="-1" class="pfocus">Turn one talk into a week of carousels</h1></div>
-      <p class="lede">Paste a talk or a YouTube link. Edos pulls out the ideas worth posting, and you choose which ones become carousels.</p></div>
+    <div class="pagehead"><div><p class="eyebrow">My Carousels</p><h1 tabindex="-1" class="pfocus">Turn one talk into a week of carousels</h1></div>
+      <div class="lede"><p>Paste a talk or a YouTube link. Edos pulls out the ideas worth posting, and you choose which ones become carousels.</p>${jumpToListHTML()}</div></div>
     <form id="cf" class="create-grid" novalidate>
-      <section class="card compose" aria-label="Input">
-        <div class="ytrow">
-          <label class="ytfield">${ic("play")}<span class="sr-only">YouTube link</span><input id="cf-yt" type="text" placeholder="Paste a YouTube link" value="${esc(c.ytUrl)}"></label>
-          <button type="button" class="btn" id="cf-yt-go">Get transcript</button>
-        </div>
-        <label class="sr-only" for="cf-text">Your text</label>
-        <textarea class="textarea" id="cf-text" placeholder="Or paste a transcript, notes or a short post" aria-describedby="cf-count cf-route cf-err">${esc(c.text)}</textarea>
+      <section class="card compose" aria-label="Your text">
+        <label class="sr-only" for="cf-text">A transcript, notes, a short post or a YouTube link</label>
+        <textarea class="textarea" id="cf-text" placeholder="Paste a transcript, notes, a short post or a YouTube link…" aria-describedby="cf-route cf-err">${esc(c.text)}</textarea>
         <p class="err" id="cf-err" hidden></p>
+        <p id="cf-route" class="route-line" aria-live="polite"></p>
         <div class="compose-meta">
-          <div class="od-cluster"><span id="cf-count" class="count-text" aria-live="polite"></span><span id="cf-route" class="route-chip" aria-live="polite"></span></div>
+          <span id="cf-count" class="count-text"></span>
           <div class="od-cluster"><button type="button" class="btn btn-sm" id="cf-ex-t">Try an example talk</button><button type="button" class="btn btn-sm" id="cf-ex-s">Try a short example</button></div>
         </div>
       </section>
       <aside class="card output" aria-labelledby="out-h">
-        <div class="output-head"><h2 class="eyebrow" id="out-h">Your carousels</h2><a href="#/design/brands">Manage brands</a></div>
+        <div class="output-head"><h2 class="eyebrow" id="out-h">Brand and styles</h2><a href="#/design/brands">Manage brands</a></div>
         <div id="cf-setline" class="od-stack" style="--od-gap:18px"></div>
         <div class="output-foot"><p id="cf-sum"></p><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Find ideas</button></div>
       </aside>
     </form>
-    <section class="recent" aria-labelledby="rc-h"><h2 id="rc-h" class="eyebrow">Recent</h2>${recentCards(libItems().slice(0, 4))}</section>
+    ${libSectionHTML()}
   </div>`;
 }
 
-const gcd = (a, b) => (b ? gcd(b, a % b) : a);
-/** The aspect ratio of a style, such as 4:5. */
-const aspectOf = (t) => {
-  const g = gcd(t.width, t.height) || 1;
-  return `${t.width / g}:${t.height / g}`;
-};
-const styleFacts = (t) => `${aspectOf(t)} · ${t.min_slides}–${t.max_slides} slides`;
-const ROUTES = [
-  ["auto", "Auto"],
-  ["split", "Find ideas"],
-  ["single", "Use as is"],
-];
+/**
+ * The first screen of a workspace with no styles. A carousel needs a style,
+ * so the screen asks for the brand first, and the text second.
+ */
+function viewStart() {
+  const brand = brands.ui.brands[0] || null;
+  const base = brand ? `#/design/new-style/${brand.id}` : "#/design/new-style";
+  return `<div class="wrap narrow start">
+    <div class="pagehead"><div><p class="eyebrow">Welcome to Edos</p><h1 tabindex="-1" class="pfocus">Two steps to your first carousel</h1></div></div>
+    <ol class="start-steps">
+      <li class="card start-step" aria-current="step">
+        <span class="start-num" aria-hidden="true">1</span>
+        <div class="start-body">
+          <h2>${brand ? `Add a style to ${esc(brand.name)}` : "Set up your brand"}</h2>
+          <p class="muted">Pick a theme, then add your name, colours and logo. Edos makes the slide styles from them. It takes about two minutes, and you need no design files.</p>
+          <div class="od-cluster"><a class="btn btn-primary" href="${base}/direction">${brand ? "Pick a theme" : "Set up my brand"}</a><a class="btn" href="${base}/screenshots">I already have a design</a></div>
+        </div>
+      </li>
+      <li class="card start-step is-next">
+        <span class="start-num" aria-hidden="true">2</span>
+        <div class="start-body">
+          <h2>Paste your first talk</h2>
+          <p class="muted">Paste a transcript or a YouTube link. Edos finds the ideas worth posting, and you pick the ones that become carousels.</p>
+        </div>
+      </li>
+    </ol>
+    ${libItems().length ? libSectionHTML() : ""}
+  </div>`;
+}
+
+const styleFacts = (t) => `${shapeOf(t.width, t.height)} · ${t.min_slides}–${t.max_slides} slides`;
 
 /** The brand of the Create form: the brand it picked, or the brand of its first style. */
 function createBrandKey(c) {
@@ -362,29 +425,63 @@ function brandPickHTML(key) {
   return `<div class="brandpick">${brands.avatar(brand, 40)}<div class="brandpick-text"><label class="sr-only" for="cf-brand">Brand</label><select class="brandpick-select" id="cf-brand">${options}</select><span class="hint">${esc(brands.meta(brand, key))}</span></div></div>`;
 }
 
-/** The settings of the output card. The panel is always open, so each control keeps an id for focus. */
+/**
+ * The settings of the output card. The brand and its styles stay in view. The
+ * versions and the format wait under "More options", because most people keep
+ * the defaults. The panel redraws often, so each control keeps an id for focus.
+ */
 function setlineHTML(c, list) {
-  if (!brands.choices().length) return `<p class="err">No styles yet. Add one on the Brands page.</p>`;
+  if (!brands.choices().length) {
+    return `<p class="hint">No brands or styles yet. <a href="#/design/new-style/direction">Create your first brand from a theme</a> or <a href="#/design/brands">open Brands</a>.</p>`;
+  }
   const pick = brandPickHTML(c.brandId);
   if (!list.length) {
     const brand = brands.byId(c.brandId);
     return `${pick}<p class="hint">${esc(brand ? brand.name : "This brand")} has no styles yet. <a href="#/design/new-style${brand ? `/${brand.id}` : ""}">Add a style to it</a>.</p>`;
   }
-  const r = routeOf(c);
+  const split = routeOf(c) === "split";
   const chosen = stylesIn(c.styleIds);
   const styleList = `<fieldset class="stylelist"><legend class="label">Styles · ${chosen.length} of ${list.length}</legend><div class="od-scroll" style="max-height:260px">${list
-    .map((t) => `<label><input type="checkbox" id="cf-style-${t.id}" data-style="${t.id}" ${c.styleIds.includes(t.id) ? "checked" : ""}>${esc(t.name)}<span class="meta">${styleFacts(t)}</span></label>`)
-    .join("")}</div>${r === "split" ? `<span class="hint">You can change these for each idea later.</span>` : ""}</fieldset>`;
-  const archField =
-    r === "split" ? "" : `<div class="field"><label class="label" for="cf-arch">Format</label><select class="select" id="cf-arch" ${chosen.length ? "" : "disabled"}>${archOptions(chosen, c.archetype)}</select></div>`;
+    .map((t) => {
+      const cost = creditCostOfStyle(t);
+      const costLabel = cost > 0 ? `${plural(cost, "AI credit")}` : "Included";
+      return `<label><input type="checkbox" id="cf-style-${t.id}" data-style="${t.id}" ${c.styleIds.includes(t.id) ? "checked" : ""}>${esc(t.name)}<span class="meta">${styleFacts(t)} · ${esc(costLabel)}</span></label>`;
+    })
+    .join("")}</div>${split ? `<span class="hint">You can change these for each idea later.</span>` : ""}</fieldset>`;
+  const arch = archByKey(c.archetype);
+  const brand = brands.byId(c.brandId);
+  const defaultToneLabel = brand?.tone_name || tones.labelFor(tones.ui.defaultToneId);
+  const choices = [`${plural(c.variants, "version")}${split ? " per idea" : ""}`];
+  if (!split) choices.push(arch ? arch.name : "Edos picks the format");
+  if (c.toneKey) choices.push(tones.labelFor(c.toneKey));
+  const archField = split
+    ? ""
+    : `<div class="field"><label class="label" for="cf-arch">Format</label><select class="select" id="cf-arch" ${chosen.length ? "" : "disabled"}>${archOptions(chosen, c.archetype)}</select></div>`;
+  const toneField = `<div class="field"><label class="label" for="cf-tone">Writing tone</label><select class="select" id="cf-tone">${tones.selectOptionsHTML(c.toneKey, `Brand default (${defaultToneLabel})`)}</select></div>`;
   return `${pick}${styleList}
-    <div class="two-up">
-      <div class="field"><label class="label" for="cf-var">${r === "split" ? "Versions per idea" : "Versions"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer versions">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More versions">${ic("plus")}</button></div></div>
-      ${archField}
-    </div>
-    <div class="field"><span class="label" id="cf-route-l">Mode</span><div class="seg" role="group" aria-labelledby="cf-route-l">${ROUTES.map(
-      ([v, n]) => `<button type="button" id="cf-route-${v}" data-route="${v}" aria-pressed="${(c.route || "auto") === v}">${n}</button>`,
-    ).join("")}</div></div>`;
+    <details class="disc more-opts" id="cf-more" ${c.moreOpen ? "open" : ""}><summary id="cf-more-sum">More options <span class="more-sum">· ${esc(choices.join(" · "))}</span></summary>
+      <div class="two-up">
+        <div class="field"><label class="label" for="cf-var">${split ? "Versions per idea" : "Versions"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer versions">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More versions">${ic("plus")}</button></div></div>
+        ${archField || toneField}
+      </div>
+      ${archField ? `<div style="margin-top:10px">${toneField}</div>` : ""}
+    </details>`;
+}
+
+/**
+ * The line under the text: what Edos will do with it, and a button for the
+ * other way when the text allows one. It takes the place of a mode switch.
+ */
+function routeLineHTML(c, n, link, fetching) {
+  if (fetching) return `${ic("spin", "ic-spin")}<span>Getting the transcript…</span>`;
+  if (link) return `${ic("play")}<span>This is a YouTube link.</span><button type="button" class="link" data-act="yt">Get the transcript</button>`;
+  if (n < 40) return "";
+  const from = c.ytTitle ? `<span class="route-from">From YouTube: ${esc(c.ytTitle)}</span>` : "";
+  if (routeOf(c) === "split") {
+    return `${from}<span>Edos will find the ideas in this talk.</span><button type="button" class="link" data-route="single">Make one carousel from all of it instead</button>`;
+  }
+  const other = n >= minFor("split") ? `<button type="button" class="link" data-route="split">Find the ideas in it instead</button>` : "";
+  return `${from}<span>Edos will make one carousel from this text.</span>${other}`;
 }
 
 /** What one approval or one run makes: styles × variants = carousels. */
@@ -395,13 +492,17 @@ function outputSummary(c) {
 }
 
 function bindCreate() {
+  // The first screen of a new workspace has no form.
+  if (!$("#cf")) return;
   const c = state.create;
   const ta = $("#cf-text");
+  let fetching = false;
   // A redraw removes the focused field. Its blur can send a second change
   // event while the first redraw runs, so a redraw does not start inside one.
   let painting = false;
   const paint = (keepFocus) => {
-    if (painting) return;
+    // A YouTube fetch can end after the person left the screen.
+    if (painting || !document.contains(ta)) return;
     painting = true;
     try {
       paintNow(keepFocus);
@@ -410,12 +511,25 @@ function bindCreate() {
     }
   };
   const paintNow = (keepFocus) => {
-    const n = ta.value.trim().length;
+    const text = ta.value.trim();
+    const n = text.length;
+    const link = isYouTubeLink(text);
     const r = routeOf(c);
     const min = minFor(r);
-    $("#cf-count").textContent = n < min ? `${n} characters · at least ${min}` : `${n.toLocaleString()} characters`;
-    $("#cf-route").textContent = n < 40 ? "" : r === "split" ? "Edos will find the ideas in this" : "Edos will use this as is";
-    $("#cf-go").textContent = r === "split" ? "Find ideas" : "Make carousels";
+    $("#cf-count").textContent = !n || link ? "" : n < min ? `${n} characters · at least ${min}` : `${n.toLocaleString()} characters`;
+    $("#cf-route").innerHTML = routeLineHTML(c, n, link, fetching);
+    const runCost = creditCostOfRun(c.styleIds, c.variants);
+    const extractCost = state.credits?.rates?.extract_ideas ?? 0;
+    const hasStyles = stylesIn(c.styleIds).length > 0;
+    $("#cf-go").textContent = link
+      ? "Get the transcript"
+      : r === "split"
+        ? `Find ideas · ${creditTag(extractCost)}`
+        : !hasStyles
+          ? "Make carousels"
+          : runCost > 0
+            ? `Make carousels · ${creditTag(runCost)}`
+            : "Make carousels · Free (Included)";
     // The redraw replaces the settings controls. Give focus back to the control that had it.
     const focused = document.activeElement;
     const fid = focused && $("#cf-setline").contains(focused) ? focused.id : "";
@@ -426,60 +540,79 @@ function bindCreate() {
   };
   const err = (m) => {
     const e = $("#cf-err");
+    if (!e) return;
     e.hidden = !m;
     e.textContent = m || "";
     ta.setAttribute("aria-invalid", m ? "true" : "false");
   };
-  paint(false);
-  ta.addEventListener("input", () => {
-    c.text = ta.value;
-    paint(true);
-    if (ta.value.trim().length >= minFor(routeOf(c))) err("");
-  });
-  ta.addEventListener("blur", () => {
-    const n = ta.value.trim().length;
-    const min = minFor(routeOf(c));
-    if (n > 0 && n < min) err(`Add ${min - n} more characters. Edos needs at least ${min}.`);
-  });
-  $("#cf-ex-t").addEventListener("click", () => {
-    ta.value = c.text = EXAMPLE_TRANSCRIPT;
-    paint(false);
+  /** Puts the transcript of the YouTube link in the field in place of the link. */
+  const fetchYouTube = async () => {
+    const url = ta.value.trim();
+    if (fetching || !isYouTubeLink(url)) return;
+    fetching = true;
+    ta.readOnly = true;
+    $("#cf-go").disabled = true;
     err("");
-    ta.focus();
-  });
-  $("#cf-ex-s").addEventListener("click", () => {
-    ta.value = c.text = EXAMPLE_SINGLE;
     paint(false);
-    err("");
-    ta.focus();
-  });
-  const yt = $("#cf-yt");
-  const ytGo = $("#cf-yt-go");
-  const ytLabel = ytGo.innerHTML;
-  yt.addEventListener("input", () => {
-    c.ytUrl = yt.value;
-  });
-  ytGo.addEventListener("click", async () => {
-    const url = yt.value.trim();
-    if (!url) {
-      yt.focus();
-      return;
-    }
-    ytGo.disabled = true;
-    ytGo.innerHTML = `${ic("spin", "ic-spin")} Fetching`;
     try {
       const out = await api("/api/youtube/transcript", { method: "POST", json: { url } });
       c.ytTitle = out.title || "";
-      ta.value = c.text = out.text;
-      paint(false);
-      err("");
+      c.text = out.text;
+      c.route = null;
+      ta.value = out.text;
       toast("Got the transcript.");
     } catch (e) {
       err(`Couldn't get the transcript. ${e.message}`);
     } finally {
-      ytGo.disabled = false;
-      ytGo.innerHTML = ytLabel;
+      fetching = false;
+      ta.readOnly = false;
+      const go = $("#cf-go");
+      if (go) go.disabled = false;
+      paint(false);
     }
+  };
+  const useExample = (text) => {
+    ta.value = c.text = text;
+    c.ytTitle = "";
+    c.route = null;
+    paint(false);
+    err("");
+    ta.focus();
+  };
+  paint(false);
+  ta.addEventListener("input", (e) => {
+    c.text = ta.value;
+    if (!ta.value.trim()) {
+      c.route = null;
+      c.ytTitle = "";
+    }
+    paint(true);
+    const link = isYouTubeLink(ta.value);
+    if (link || ta.value.trim().length >= minFor(routeOf(c))) err("");
+    // A pasted link needs no second click.
+    if (link && e.inputType === "insertFromPaste") fetchYouTube();
+  });
+  ta.addEventListener("blur", () => {
+    const text = ta.value.trim();
+    if (fetching || isYouTubeLink(text)) return;
+    const min = minFor(routeOf(c));
+    if (text.length > 0 && text.length < min) err(`Add ${min - text.length} more characters. Edos needs at least ${min}.`);
+  });
+  $("#cf-ex-t").addEventListener("click", () => useExample(EXAMPLE_TRANSCRIPT));
+  $("#cf-ex-s").addEventListener("click", () => useExample(EXAMPLE_SINGLE));
+  $("#cf-route").addEventListener("click", (e) => {
+    if (e.target.closest('[data-act="yt"]')) {
+      fetchYouTube();
+      return;
+    }
+    const rb = e.target.closest("[data-route]");
+    if (!rb) return;
+    const auto = ta.value.trim().length >= SPLIT_AT ? "split" : "single";
+    c.route = rb.dataset.route === auto ? null : rb.dataset.route;
+    paint(false);
+    // The redraw removed the button. Focus goes to the button of the new line, so a keyboard user keeps the place.
+    const next = $("#cf-route button");
+    if (next) next.focus();
   });
   $("#cf-setline").addEventListener("change", (e) => {
     const id = e.target.id;
@@ -493,15 +626,14 @@ function bindCreate() {
       c.styleIds = e.target.checked ? [...rest, sid] : rest;
     } else if (id === "cf-var") c.variants = clamp(Math.round(+e.target.value || 1), 1, 10);
     else if (id === "cf-arch") c.archetype = e.target.value;
+    else if (id === "cf-tone") c.toneKey = e.target.value;
     paint(true);
   });
+  // The toggle event does not bubble, so the listener catches it on the way down.
+  $("#cf-setline").addEventListener("toggle", (e) => {
+    if (e.target.id === "cf-more") c.moreOpen = e.target.open;
+  }, true);
   $("#cf-setline").addEventListener("click", (e) => {
-    const rb = e.target.closest("[data-route]");
-    if (rb) {
-      c.route = rb.dataset.route === "auto" ? null : rb.dataset.route;
-      paint(true);
-      return;
-    }
     const b = e.target.closest("[data-step]");
     if (!b) return;
     c.variants = clamp(c.variants + Number(b.dataset.step), 1, 10);
@@ -511,11 +643,16 @@ function bindCreate() {
   });
   $("#cf").addEventListener("submit", (e) => {
     e.preventDefault();
+    if (fetching) return;
+    if (isYouTubeLink(ta.value)) {
+      fetchYouTube();
+      return;
+    }
     const n = ta.value.trim().length;
     const r = routeOf(c);
     const min = minFor(r);
     if (n < min) {
-      err(n ? `Add ${min - n} more characters. Edos needs at least ${min}${r === "split" ? " to find ideas" : ""}.` : "Paste some text first.");
+      err(n ? `Add ${min - n} more characters. Edos needs at least ${min}${r === "split" ? " to find ideas" : ""}.` : "Paste some text or a YouTube link first.");
       ta.focus();
       return;
     }
@@ -548,17 +685,27 @@ async function startSplit() {
     }
   }, 2500);
   try {
-    const { id } = await api("/api/transcripts", { method: "POST", json: { input_text: c.text, template_ids: c.styleIds, variants: c.variants, title: c.ytTitle || undefined } });
+    const { id } = await api("/api/transcripts", {
+      method: "POST",
+      json: {
+        input_text: c.text,
+        template_ids: c.styleIds,
+        variants: c.variants,
+        title: c.ytTitle || undefined,
+        tone_key: c.toneKey || undefined,
+      },
+    });
     clearInterval(timer);
     c.text = "";
     c.ytTitle = "";
-    c.ytUrl = "";
+    void loadCredits();
     const t = await api(`/api/transcripts/${id}`);
     await loadTranscripts();
     toast(`Edos found ${plural(t.ideas.length, "idea")}.`);
     location.hash = `#/t/${id}`;
   } catch (e) {
     clearInterval(timer);
+    void loadCredits();
     await render();
     const el = $("#cf-err");
     if (el) {
@@ -576,11 +723,24 @@ async function startSingle(err) {
   const templateIds = styles.map((s) => s.id);
   const arch = c.archetype && fitAll(archByKey(c.archetype), styles).ok ? c.archetype : null;
   try {
-    const { id } = await api("/api/runs", { method: "POST", json: { input_text: c.text, template_ids: templateIds, variants_per_template: c.variants, archetype: arch } });
+    const { id } = await api("/api/runs", {
+      method: "POST",
+      json: {
+        input_text: c.text,
+        template_ids: templateIds,
+        variants_per_template: c.variants,
+        archetype: arch,
+        title: c.ytTitle || undefined,
+        tone_key: c.toneKey || undefined,
+      },
+    });
     c.text = "";
+    c.ytTitle = "";
+    void loadCredits();
     toast("Making your carousels.");
     location.hash = `#/runs/${id}`;
   } catch (e) {
+    void loadCredits();
     btn.disabled = false;
     err(`Couldn't start. ${e.message}`);
   }
@@ -617,7 +777,7 @@ function viewReview(t) {
   const ap = approvedCount(t);
   const left = drafts(t);
   return `<div class="wrap">
-    <a class="crumb" href="#/library">${ic("left")}Library</a>
+    <a class="crumb" href="${libHash()}">${ic("left")}My Carousels</a>
     <div class="thead">
       <div class="thead-top"><h1 tabindex="-1" class="pfocus" id="t-title">${esc(t.title)}</h1>
         <div class="morepop"><button class="link" id="t-more" aria-expanded="false" aria-controls="t-more-pop">${ic("more")}More</button>
@@ -760,13 +920,14 @@ function focusHTML(t) {
   if (i.status === "rejected") {
     return `<div class="idea">${head}<p class="muted">You skipped this idea.</p><div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
   }
+  const approveCost = creditCostOfRun(styles.map((s) => s.id), t.variants);
   return `<div class="idea">${head}
     <div><span class="sect-label">From the transcript</span><div class="excerpt">${excerptHTML(t, i)}</div></div>
     ${contextHTML(i)}
     ${planHTML(i, styles)}
     ${arcStylesHTML(t, i)}
     <p class="err idea-err" id="i-err"></p>
-    <div class="acts"><button class="btn btn-primary btn-lg" id="i-approve">Approve</button><button class="btn btn-lg" id="i-skip">Skip</button><button class="link" id="i-edit" aria-expanded="${state.editing}" aria-controls="i-editp">${state.editing ? "Close" : "Edit"}</button></div>
+    <div class="acts"><button class="btn btn-primary btn-lg" id="i-approve">${approveCost > 0 ? `Approve · ${creditTag(approveCost)}` : "Approve · Free (Included)"}</button><button class="btn btn-lg" id="i-skip">Skip</button><button class="link" id="i-edit" aria-expanded="${state.editing}" aria-controls="i-editp">${state.editing ? "Close" : "Edit"}</button></div>
     <p class="keys"><span><kbd>A</kbd> approve</span><span><kbd>S</kbd> skip</span><span><kbd>E</kbd> edit</span><span><kbd>↑</kbd> <kbd>↓</kbd> other ideas</span></p>
     ${state.editing ? editHTML(t, i, styles) : ""}
   </div>`;
@@ -790,7 +951,7 @@ function editHTML(t, i, styles) {
     <details class="disc" ${i.text_edited ? "open" : ""}><summary>Text Edos uses</summary>
       <div class="field" style="margin-top:8px"><label class="sr-only" for="e-text">Text Edos uses</label><textarea class="textarea" id="e-text" rows="6">${esc(i.text)}</textarea>
       <div><button class="link" id="e-reset" ${i.text_edited ? "" : "disabled"}>Reset to the transcript</button></div></div></details>
-    <div class="field"><label class="label" for="e-note">Ask Edos to rewrite</label><div class="od-row"><input class="input od-fill" id="e-note" maxlength="1000" placeholder="e.g. make the title shorter"><button class="btn" id="e-refine">Rewrite</button></div></div>
+    <div class="field"><label class="label" for="e-note">Ask Edos to rewrite</label><div class="od-row"><input class="input od-fill" id="e-note" maxlength="1000" placeholder="e.g. make the title shorter"><button class="btn" id="e-refine">Rewrite · ${creditTag(state.credits?.rates?.refine_idea ?? 0)}</button></div></div>
     <div id="e-sug"></div>
   </div>`;
 }
@@ -875,6 +1036,7 @@ function bindReview(t) {
         await (state.pending[i.id] || Promise.resolve());
         const idea = await api(`/api/ideas/${i.id}/approve`, { method: "POST", json: {} });
         putIdea(t, idea);
+        void loadCredits();
         toast(`Approved idea ${i.position}. Making its carousels.`);
         afterDecision();
       } catch (e) {
@@ -992,12 +1154,12 @@ function bindReview(t) {
     } else if (id === "t-rename") renameT(t);
     else if (id === "t-del") {
       $("#t-more-pop").hidden = true;
-      confirmDlg(`Delete “${t.title}”?`, "This deletes the transcript and its ideas. Carousels you already made stay in the library.", "Delete transcript", async () => {
+      confirmDlg(`Delete “${t.title}”?`, "This deletes the transcript and its ideas. The carousels that you already made stay in My Carousels.", "Delete transcript", async () => {
         try {
           await api(`/api/transcripts/${t.id}`, { method: "DELETE" });
           await loadTranscripts();
           toast("Deleted the transcript.");
-          location.hash = "#/library";
+          location.hash = libHash();
         } catch (err) {
           toast(err.message);
         }
@@ -1244,7 +1406,7 @@ function variantItem(run, g, v) {
             .join("")}</div>`
         : ""
     }
-    <div class="vacts">${v.status === "passed" && v.zip_url ? `<a class="btn btn-primary btn-sm" href="${esc(v.zip_url)}" download>${ic("download")}Download .zip</a>` : ""}<button class="link" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${open ? "Hide the text" : "Show the text"}</button><button class="link" data-rerun="${v.id}" ${done ? "" : "disabled"}>Try again</button></div>
+    <div class="vacts">${v.status === "passed" && v.zip_url ? `<a class="btn btn-primary btn-sm" href="${esc(v.zip_url)}" download>${ic("download")}Download .zip</a>` : ""}<button class="link" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${open ? "Hide the text" : "Show the text"}</button><button class="link" data-rerun="${v.id}" ${done ? "" : "disabled"}>Try again · ${(() => { const tpl = state.templates.find((x) => x.id === g.template_id); const cost = tpl ? creditCostOfStyle(tpl) : 0; return cost > 0 ? creditTag(cost) : "Free"; })()}</button></div>
   </li>`;
 }
 
@@ -1286,9 +1448,9 @@ function viewRun(run) {
   const fromT = run.source && run.source.transcript;
   const a = g && g.archetype;
   return `<div class="wrap">
-    ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}Back to the carousels</a>` : `<a class="crumb" href="#/library">${ic("left")}Library</a>`}
+    ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}Back to the carousels</a>` : `<a class="crumb" href="${libHash()}">${ic("left")}My Carousels</a>`}
     <div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">${esc(run.title || `Carousels #${run.id}`)}</h1><div id="run-head">${runHeadHTML(run)}</div></div>
-    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>ID</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Pasted text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${g.width} × ${g.height}` : ""}</dd><dt>Format</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Picked by Edos"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
+    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>ID</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Pasted text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${shapeOf(g.width, g.height)}` : ""}</dd><dt>Format</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Picked by Edos"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
     <div class="bar"><h2>${plural(total, "version")}</h2>${total > 1 ? `<div class="seg" role="group" aria-label="View"><button type="button" data-view="list" aria-pressed="${view === "list"}">List</button><button type="button" data-view="compare" aria-pressed="${view === "compare"}">Compare</button></div>` : ""}</div>
     <div id="run-body">${runBody(run)}</div>
   </div>`;
@@ -1443,6 +1605,10 @@ function paintLb() {
   const fit = fitNote(s);
   const textSlots = s.slots.filter((sl) => sl.kind !== "image");
   const imageSlots = s.slots.filter((sl) => sl.kind === "image");
+  const tpl = state.templates.find((x) => x.id === g.template_id);
+  const artIsShape = tpl?.visuals?.mode === "shape_object";
+  const imgCost = state.credits?.rates?.slide_image ?? 2;
+  const artBtnLabel = artIsShape ? "Make a new image · Free" : `Make a new image · ${creditTag(imgCost)}`;
   const busy = lb.busy || null;
   $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Edit slide</span><h2 id="lb-title">Version ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
     <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
@@ -1451,17 +1617,17 @@ function paintLb() {
       ${flag ? `<p class="note" data-tone="warn">${ic("alert")}Design check: ${esc((flag.issues || []).join(", ") || flag.note || flag.verdict)}</p>` : checks.length ? `<p class="small muted">Design check: looks good</p>` : ""}
       ${
         imageSlots.length
-          ? `<div style="display:grid;gap:12px"><span class="sect-label">3D image</span>${imageSlots
+          ? `<div style="display:grid;gap:12px"><span class="sect-label">Image</span>${imageSlots
               .map(
                 (sl) => `<div class="lb-art" data-art-slot="${esc(sl.name)}">
                   <div class="od-row" style="--od-gap:10px">
-                    ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="3D image"></div>` : ""}
+                    ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="The image of the slide"></div>` : ""}
                     <div class="xs muted">Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.</div>
                   </div>
-                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="Describe the 3D image">${esc(sl.text)}</textarea>
+                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="Describe the image">${esc(sl.text)}</textarea>
                   <div class="od-cluster" style="--od-gap:8px">
                     <button type="button" class="btn btn-sm btn-primary" data-art-reroll="${esc(sl.name)}" ${busy ? "disabled" : ""}>
-                      ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Making…` : "Make a new image"}
+                      ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Making…` : artBtnLabel}
                     </button>
                     <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
                       <input type="file" accept="image/png" data-art-upload="${esc(sl.name)}" hidden ${busy ? "disabled" : ""}>
@@ -1486,6 +1652,7 @@ async function afterTouchup(fresh, message) {
   const { g, v: old } = lbData();
   const idx = g.variants.findIndex((x) => x.id === fresh.id);
   if (idx >= 0) g.variants[idx] = fresh;
+  void loadCredits();
   paintLb();
   if (state.run && state.run.id === lb.run.id && /^#\/runs\/\d+$/.test(location.hash)) {
     await refreshRun(true);
@@ -1629,8 +1796,17 @@ async function updateSlideVisual(slotName, imageBase64) {
 })();
 
 /* ======================================================================
-   Library
+   The list of My Carousels
    ====================================================================== */
+/** Scrolls to the list and puts focus on its heading, so that a keyboard user starts there. */
+function showList(smooth) {
+  const h = $("#lib-h");
+  if (!h) return;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  h.scrollIntoView({ behavior: smooth && !still ? "smooth" : "auto", block: "start" });
+  h.focus({ preventScroll: true });
+}
+
 let libRuns = [];
 async function loadLibraryRuns() {
   try {
@@ -1657,18 +1833,27 @@ function libStatus(it) {
   return { key: rs === "complete" ? "done" : rs === "failed" ? "failed" : "running", html: badge(RSTATE, rs) };
 }
 
-/** The brand keys of a library item: of the styles of its transcript, or of the styles of its run. */
-function libBrandKeys(it) {
-  const ids = it.kind === "t" ? it.o.template_ids : it.o.styles.map((s) => s.id);
-  return [...new Set(ids.filter((id) => id != null).map((id) => brands.keyOfStyle(id)))];
+/** The brand keys of a list of styles. A style with no brand gives the key "none". */
+const brandKeysOfStyles = (ids) => [...new Set(ids.filter((id) => id != null).map((id) => brands.keyOfStyle(id)))];
+/** The names of the brands of a list of styles. */
+const brandNamesOfStyles = (ids) => brandKeysOfStyles(ids).map((k) => brands.byId(k)?.name).filter(Boolean);
+/** The styles of a library item: of its transcript, or of its run. */
+const libStyleIds = (it) => (it.kind === "t" ? it.o.template_ids : it.o.styles.map((s) => s.id));
+
+/** True when the text and the styles match the search and the brand filter. The list and the board share it. */
+function libMatch(text, styleIds) {
+  const l = state.lib;
+  const q = l.q.trim().toLowerCase();
+  const inBrand = l.brand === "all" || brandKeysOfStyles(styleIds).some((k) => brands.sameKey(k, l.brand));
+  return (!q || text.toLowerCase().includes(q)) && inBrand;
 }
 
-/** The link, the meta line and the status of one library item. The Library rows and the recent cards share it. */
+/** The link, the meta line and the status of one item of the list. */
 function libEntry(it) {
   const o = it.o;
-  const styles = stylesIn(it.kind === "t" ? o.template_ids : o.styles.map((s) => s.id));
+  const styles = stylesIn(libStyleIds(it));
   const styleText = styles.length ? ` · ${esc(styleNames(styles))}` : "";
-  const brandNames = libBrandKeys(it).map((k) => brands.byId(k)?.name).filter(Boolean);
+  const brandNames = brandNamesOfStyles(libStyleIds(it));
   const brandText = brandNames.length ? ` · ${esc(brandNames.join(", "))}` : "";
   return {
     href: it.kind === "t" ? (o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`) : `#/runs/${o.id}`,
@@ -1692,26 +1877,38 @@ function libRows(items) {
     .join("")}</ul>`;
 }
 
-function recentCards(items) {
-  if (!items.length) return `<p class="small muted">Nothing yet. Paste some text above to start.</p>`;
-  return `<ul class="recent-grid">${items
-    .map((it) => {
-      const e = libEntry(it);
-      return `<li><a class="card" href="${e.href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${e.meta}</span><span class="od-cluster" style="--od-gap:8px">${e.status}<span class="xs muted">${esc(when(it.at))}</span></span></a></li>`;
-    })
-    .join("")}</ul><p style="margin-top:12px"><a class="crumb" href="#/library">Open the library</a></p>`;
+/** The button at the top of My Carousels that scrolls to the list. On a phone, the list starts far below. */
+function jumpToListHTML() {
+  if (!libItems().length) return "";
+  const n = state.transcripts.reduce((sum, t) => sum + t.counts.draft, 0);
+  return `<button type="button" class="link jump" id="go-list">${ic("down")}Go to your carousels${n ? ` · ${plural(n, "idea")} to review` : ""}</button>`;
 }
 
-function viewLibrary() {
+const LIB_NOTE = {
+  list: "Everything you made, newest first.",
+  board: "The board shows each carousel in its stage. After you post a carousel, mark it as posted.",
+};
+
+/** The link to My Carousels in the view that the person chose last. */
+const libHash = () => `#/carousels/${state.lib.view}`;
+
+/** The list or the board of My Carousels: every transcript and every carousel. */
+function libSectionHTML() {
   const l = state.lib;
-  return `<div class="wrap"><div class="head"><h1 tabindex="-1" class="pfocus">Library</h1><p>Everything you've made, newest first.</p></div>
-    <div class="libbar" role="search"><label class="sr-only" for="lib-q">Search titles and text</label><input class="input" id="lib-q" type="search" placeholder="Search" value="${esc(l.q)}">
-      <div class="seg" role="group" aria-label="Filter">${[["all", "All"], ["review", "To review"], ["running", "In progress"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div>
+  if (!libItems().length) {
+    return `<section class="lib" aria-labelledby="lib-h"><h2 id="lib-h" tabindex="-1">Your carousels</h2><p class="muted small">Nothing yet. Your carousels show here after you paste your first talk.</p></section>`;
+  }
+  return `<section class="lib" aria-labelledby="lib-h">
+    <div class="lib-head"><h2 id="lib-h" tabindex="-1">Your carousels</h2><p class="muted small" id="lib-note">${LIB_NOTE[l.view]}</p></div>
+    <div class="libbar" role="search">
+      <div class="seg" role="group" aria-label="View">${[["list", "List"], ["board", "Board"]].map(([k, n]) => `<button type="button" data-view="${k}" aria-pressed="${l.view === k}">${n}</button>`).join("")}</div>
+      <label class="sr-only" for="lib-q">Search titles and text</label><input class="input" id="lib-q" type="search" placeholder="Search" value="${esc(l.q)}">
+      <div class="seg" role="group" aria-label="Filter" id="lib-f" ${l.view === "board" ? "hidden" : ""}>${[["all", "All"], ["review", "To review"], ["running", "In progress"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div>
       ${libBrandSelect(l.brand)}</div>
-    <div id="lib-body"></div></div>`;
+    <div id="lib-body"></div></section>`;
 }
 
-/** The brand filter of the Library. It shows only when a brand exists. */
+/** The brand filter of the list. It shows only when a brand exists. */
 function libBrandSelect(sel) {
   const options = brands.choices();
   if (!options.length) return "";
@@ -1722,34 +1919,73 @@ function libBrandSelect(sel) {
 
 function libFiltered() {
   const l = state.lib;
-  const q = l.q.trim().toLowerCase();
   return libItems().filter((it) => {
     const text = it.kind === "t" ? it.o.title : `${it.o.title || ""} ${it.o.excerpt}`;
-    const inBrand = l.brand === "all" || libBrandKeys(it).some((k) => brands.sameKey(k, l.brand));
-    return (!q || text.toLowerCase().includes(q)) && (l.f === "all" || libStatus(it).key === l.f) && inBrand;
+    return libMatch(text, libStyleIds(it)) && (l.f === "all" || libStatus(it).key === l.f);
   });
 }
 
-function bindLibrary() {
+const boardMatch = (card) => libMatch(`${card.title} ${card.talk ? card.talk.title : ""}`, card.style_ids);
+
+/** Paints the cards of the list or of the board, with the filters of state.lib. */
+function paintLibBody() {
+  const host = $("#lib-body");
+  if (!host) return;
   const l = state.lib;
-  const paint = () => {
-    $("#lib-body").innerHTML = libRows(libFiltered());
-  };
-  paint();
+  const filtered = Boolean(l.q.trim()) || l.brand !== "all";
+  // A filter that hides every card of the board gets the same message as the list.
+  if (l.view === "board" && !(filtered && !board.count(boardMatch))) board.paint(host, boardMatch);
+  else host.innerHTML = libRows(l.view === "board" ? [] : libFiltered());
+}
+
+/** Shows the list or the board. The URL keeps the choice, and so does the next visit. */
+async function setLibView(view) {
+  const l = state.lib;
+  if (view === l.view) return;
+  l.view = view;
+  localStorage.setItem("edos2:libView", view);
+  history.replaceState(null, "", libHash());
+  lastHash = location.hash;
+  $$("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === view));
+  $("#lib-f").hidden = view === "board";
+  $("#lib-note").textContent = LIB_NOTE[view];
+  if (view === "board") {
+    try {
+      await board.load();
+    } catch (err) {
+      toast(`Couldn't load the board. ${err.message}`);
+    }
+    schedulePoll();
+  }
+  paintLibBody();
+}
+
+function bindLibrary() {
+  const go = $("#go-list");
+  if (go) go.addEventListener("click", () => showList(true));
+  // A page with no carousels has no list to bind.
+  if (!$("#lib-body")) return;
+  const l = state.lib;
+  paintLibBody();
   $("#lib-q").addEventListener("input", (e) => {
     l.q = e.target.value;
-    paint();
+    paintLibBody();
   });
   $("#lib-brand")?.addEventListener("change", (e) => {
     l.brand = e.target.value;
-    paint();
+    paintLibBody();
   });
   $("#main").onclick = (e) => {
+    const v = e.target.closest("[data-view]");
+    if (v) {
+      setLibView(v.dataset.view);
+      return;
+    }
     const f = e.target.closest("[data-f]");
     if (f) {
       l.f = f.dataset.f;
       $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === l.f));
-      paint();
+      paintLibBody();
       return;
     }
     if (e.target.closest("#lib-clear")) {
@@ -1759,7 +1995,7 @@ function bindLibrary() {
       $("#lib-q").value = "";
       if ($("#lib-brand")) $("#lib-brand").value = "all";
       $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === "all"));
-      paint();
+      paintLibBody();
     }
   };
 }
@@ -2074,13 +2310,25 @@ function rcRoleProblem(images) {
   return null;
 }
 
+/** The same rule as the server: each image needs at least one text box. */
+function rcSlotProblem(images) {
+  const k = images.findIndex((im) => im.blocks.every((b) => b.keep));
+  return k === -1 ? null : `Image ${k + 1} has no text box. Each image needs at least one.`;
+}
+
+/** One image with no text is a blank design. The person then places the text boxes by hand. */
+function rcBlankDesign() {
+  const images = rcState().images;
+  return images.length === 1 && images[0].blocks.length === 0 ? images[0] : null;
+}
+
 function viewRecreate() {
   const rc = rcState();
   if (rc.result) return viewRecreateResult(rc);
-  const problem = rc.images.length ? rcRoleProblem(rc.images) : null;
+  const problem = rc.images.length ? rcRoleProblem(rc.images) || rcSlotProblem(rc.images) : null;
   return `<div class="rc">
-    <p class="muted" style="margin-bottom:var(--s5)">Add the cover, a middle slide and the last slide. Edos finds the text and turns it into text boxes you can fill.</p>
-    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of the slides</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Nothing is uploaded until you create the style.</span><p class="err" id="rc-file-err" hidden></p></div>
+    <p class="muted" style="margin-bottom:var(--s5)">Add the cover, a middle slide and the last slide. Edos finds the text and turns it into text boxes you can fill. If your design has no text on it, add one image. You then place the text boxes yourself.</p>
+    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of your design</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Nothing is uploaded until you create the style.</span><p class="err" id="rc-file-err" hidden></p></div>
     ${rc.images.map((im, k) => rcImageCard(im, k)).join("")}
     ${
       rc.images.length
@@ -2123,7 +2371,7 @@ function rcImageCard(im, k) {
               <label class="sr-only" for="rc-f-${k}-${j}">Font for block ${j + 1}</label><select class="select rc-font" id="rc-f-${k}-${j}" data-rc-font="${k}:${j}" ${b.keep ? "disabled" : ""}><option value="heading" ${b.font === "heading" ? "selected" : ""}>Heading font</option><option value="body" ${b.font === "body" ? "selected" : ""}>Body font</option></select></li>`,
                 )
                 .join("")}</ol><p class="hint">Untick “Changes per slide” for text that is the same on every slide, like a brand name. It stays in the image.</p>`
-            : `<p class="note" data-tone="warn">${ic("alert")}<span>Edos couldn't find text in this image. Text over a busy photo is hard to spot. You can add text boxes in the box editor afterwards.</span></p>`
+            : `<p class="note" data-tone="warn">${ic("alert")}<span>Edos found no text on this image. Text over a busy photo is hard to spot. If your design has no text, keep only one image. You then place the text boxes yourself.</span></p>`
         }
       </div>
     </div>
@@ -2221,6 +2469,7 @@ async function rcLoad(files) {
     const biggest = Math.max(1, ...found.map((b) => b.size));
     rc.images.push({
       file: file.name,
+      upload: file,
       w,
       h,
       data,
@@ -2308,9 +2557,20 @@ function viewRecreateResult(rc) {
   </div>`;
 }
 
-function bindRecreate() {
+/** onBlankDesign(file, name) takes over when the images are one blank design. */
+function bindRecreate({ onBlankDesign }) {
   const root = $("#rc-root");
   rcState().images.forEach((_, k) => rcPaint(k));
+  const afterImagesChange = () => {
+    const blank = rcBlankDesign();
+    if (!blank) {
+      rcRedraw();
+      return;
+    }
+    const name = rcState().name;
+    state.rc = null;
+    onBlankDesign(blank.upload, name);
+  };
   root.addEventListener("change", async (e) => {
     const rc = rcState();
     const t = e.target;
@@ -2318,7 +2578,7 @@ function bindRecreate() {
       $("#rc-file-err").hidden = true;
       t.disabled = true;
       await rcLoad(t.files);
-      rcRedraw();
+      afterImagesChange();
       return;
     }
     if (t.dataset.rcRole) {
@@ -2370,7 +2630,7 @@ function bindRecreate() {
         im.role = roles[k] || "every";
         rcApplyPrefix(im);
       });
-      rcRedraw();
+      afterImagesChange();
     } else if (b.id === "rc-create") rcCreate();
     else if (b.id === "rc-reset" || b.id === "rc-new") {
       state.rc = null;
@@ -2429,9 +2689,11 @@ function useStyleInRun(id) {
   if (!s) return;
   Object.assign(state.create, { brandId: brands.keyOfStyle(id), styleIds: [id] });
   if (state.create.archetype && !fitAll(archByKey(state.create.archetype), [s]).ok) state.create.archetype = "";
-  location.hash = "#/create";
+  location.hash = "#/carousels";
   toast(`${s.name} is selected.`);
 }
+
+const tones = createTonesModule({ api, esc, ic, toast, confirmDlg });
 
 const brands = createBrandsModule({
   api,
@@ -2441,8 +2703,10 @@ const brands = createBrandsModule({
   toast,
   confirmDlg,
   templates: () => state.templates,
+  tones,
   isTyped,
   ratioOf,
+  shapeOf,
   onUseStyle: useStyleInRun,
   onStylesChanged: async () => {
     state.templates = await api("/api/templates");
@@ -2455,6 +2719,9 @@ const directions = createDirectionsModule({
   ic,
   plural,
   toast,
+  templates: () => state.templates,
+  tones,
+  onCreditsChanged: () => void loadCredits(),
   onTemplatesCreated: async (createdIds, jumpToCreate, brandId) => {
     state.templates = await api("/api/templates").catch(() => state.templates);
     await Promise.all([loadArchetypes(), brands.load()]);
@@ -2465,7 +2732,7 @@ const directions = createDirectionsModule({
       state.create.archetype = "";
     }
     if (jumpToCreate) {
-      location.hash = "#/create";
+      location.hash = "#/carousels";
       toast("Your new styles are selected.");
     }
   },
@@ -2481,6 +2748,8 @@ const newStyle = createNewStyleModule({
   bindScreenshots: bindRecreate,
 });
 
+const board = createBoardModule({ api, esc, ic, plural, toast, when, badge, RSTATE, brandNames: brandNamesOfStyles });
+
 /* ======================================================================
    Polling, router, settings, theme
    ====================================================================== */
@@ -2488,6 +2757,9 @@ function stopPoll() {
   clearTimeout(state.poll);
   state.poll = null;
 }
+
+/** True for each hash of the My Carousels page. No hash opens the same page. */
+const onCarousels = (hash) => hash === "" || /^#\/carousels(\/(list|board))?\/?$/.test(hash);
 
 /** Updates the screen in view while a run on it is at work. */
 function schedulePoll() {
@@ -2524,7 +2796,14 @@ function schedulePoll() {
           if (isLive(item.run.status)) live = true;
         }
         if (live) schedulePoll();
-      } else if (/^#\/intel\/studies\/\d+$/.test(hash) && intel.ui.study) {
+      } else if (onCarousels(hash) && state.lib.view === "board") {
+        // The board moves each card from Making to Ready while the person watches.
+        if (!board.anyLive()) return;
+        const changed = await board.load();
+        if (location.hash !== hash) return;
+        if (changed) paintLibBody();
+        schedulePoll();
+      } else if (!researchLocked() && /^#\/intel\/studies\/\d+$/.test(hash) && intel.ui.study) {
         const fresh = await intel.loadStudy(intel.ui.study.id);
         if (location.hash !== hash) return;
         const main = $("#main");
@@ -2544,8 +2823,8 @@ function schedulePoll() {
 function legacy(hash) {
   const m = hash.match(/^#\/transcripts\/(\d+)/);
   if (m) return `#/t/${m[1]}`;
-  if (/^#\/(transcripts|history)\/?$/.test(hash)) return "#/library";
-  if (/^#\/runs\/?$/.test(hash)) return "#/create";
+  if (/^#\/(transcripts|history|library)\/?$/.test(hash)) return libHash();
+  if (/^#\/(runs|create|signup)\/?$/.test(hash)) return "#/carousels";
   if (/^#\/styles/.test(hash) || /^#\/design\/styles/.test(hash)) return "#/design/brands";
   if (/^#\/archetypes/.test(hash)) return "#/design/archetypes";
   const direction = hash.match(/^#\/design\/directions(\/\d+)?/);
@@ -2555,10 +2834,510 @@ function legacy(hash) {
   return null;
 }
 
+const GOOGLE_SVG = `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.5 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.54 5.54 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.55-5.17 3.55-8.87Z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.09A12 12 0 0 0 12 24Z"/><path fill="#FBBC05" d="M5.28 14.29a7.18 7.18 0 0 1 0-4.58V6.62H1.29a12 12 0 0 0 0 10.76l3.99-3.09Z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.29 6.62l3.99 3.09c.95-2.85 3.6-4.96 6.72-4.96Z"/></svg>`;
+
+function userInitials(user) {
+  const source = ((user && (user.name || user.email)) || "?").trim();
+  const words = source.split(/\s+/).filter(Boolean);
+  return (words.length > 1 ? words[0][0] + words[1][0] : source.slice(0, 2)).toUpperCase();
+}
+
+/** The server switch ENABLE_RESEARCH opens Research. Research stays locked until the health check says it is open. */
+function researchLocked() {
+  return !(state.health && state.health.research);
+}
+
+function viewResearchLocked() {
+  return `<div class="locked-wrap">
+    <section class="card card-pad locked-card" aria-labelledby="lk-h">
+      <span class="locked-badge" aria-hidden="true">${ic("lock")}</span>
+      <p class="eyebrow">Research</p>
+      <h1 id="lk-h" tabindex="-1" class="pfocus">Research is not open yet</h1>
+      <p class="muted">Research finds the carousels that do best for the creators and the keywords that you follow. It opens soon.</p>
+      <div class="od-cluster" style="margin-top:var(--s2)">
+        <a class="btn btn-primary" href="#/carousels">Go to My Carousels</a>
+        <a class="btn" href="#/design/brands">Open Brands</a>
+      </div>
+    </section>
+  </div>`;
+}
+
+/** The CSS shows the lock and the "Soon" label only on a link with the is-locked class. */
+function syncNavResearchLock() {
+  $("#nav-intel")?.classList.toggle("is-locked", researchLocked());
+}
+const creditTag = (n) => (n === 0 ? "Free" : `${n} AI ${n === 1 ? "credit" : "credits"}`);
+function creditCostOfStyle(t) {
+  return Number(t && typeof t.credit_cost === "number" ? t.credit_cost : 0);
+}
+function creditCostOfRun(styleIds, variants) {
+  const v = Math.max(1, Number(variants) || 1);
+  return stylesIn(styleIds).reduce((sum, t) => sum + creditCostOfStyle(t) * v, 0);
+}
+
+function planLabelOf(plan) {
+  if (plan === "pro") return "Pro";
+  if (plan === "creator") return "Creator";
+  if (plan === "solo") return "Solo";
+  return "Free";
+}
+
+function ledgerKindMeta(entry) {
+  if (entry.kind === "included") return { label: "Included", tone: "info", delta: "Free", cls: "is-free" };
+  if (entry.kind === "refund") {
+    return {
+      label: "Refund",
+      tone: "ok",
+      delta: entry.delta > 0 ? `+${entry.delta}` : "Restored",
+      cls: "is-pos",
+    };
+  }
+  if (entry.kind === "starter_grant" || entry.kind === "plan_grant") {
+    return { label: "Grant", tone: "ok", delta: `+${entry.delta}`, cls: "is-pos" };
+  }
+  if (entry.kind === "topup") return { label: "Top-up", tone: "ok", delta: `+${entry.delta}`, cls: "is-pos" };
+  return { label: "AI art", tone: "warn", delta: `${entry.delta}`, cls: "is-neg" };
+}
+
+function standardUsageLine(c) {
+  const used = Number(c.standardUsed || 0);
+  const limit = Number(c.standardLimit || 15);
+  if (c.standardUnlimited) return `${used.toLocaleString()} used this month · Unlimited*`;
+  return `${used} / ${limit} used this month`;
+}
+
+function paintCredits() {
+  const wrap = $("#cred");
+  const btn = $("#cred-btn");
+  const lbl = $("#cred-label");
+  const pop = $("#cred-pop");
+  if (!wrap || !btn || !lbl || !pop) return;
+  const on = state.auth.signedIn && state.credits;
+  wrap.hidden = !on;
+  if (!on) return;
+  const c = state.credits;
+  const bal = Number(c.balance || 0);
+  lbl.textContent = `${bal} AI ${bal === 1 ? "credit" : "credits"}`;
+  btn.classList.toggle("is-low", bal <= 5);
+  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
+  const recent = (c.recent || []).slice(0, 6);
+  const plans = (c.plans || []).filter((p) => p.id !== "free");
+  pop.innerHTML = `<div class="cred-head">
+      <div>
+        <span class="label">AI art credits</span>
+        <strong class="cred-big">${bal} <span class="small muted">${bal === 1 ? "credit" : "credits"}</span></strong>
+        <span class="xs muted">Standard carousels: ${esc(standardUsageLine(c))}</span>
+      </div>
+      <span class="badge" data-tone="info">${esc(c.planName || planLabelOf(c.plan))}</span>
+    </div>
+    <div class="pop-row">
+      <span class="label">Action costs</span>
+      <dl class="cred-rates">
+        <div><dt>Find ideas &amp; rewrites</dt><dd>${creditTag(rates.extract_ideas)}</dd></div>
+        <div><dt>Standard carousel</dt><dd>${rates.standard_carousel > 0 ? creditTag(rates.standard_carousel) : "Included"}</dd></div>
+        <div><dt>Revibe 3D / 2D</dt><dd>${creditTag(rates.premium_carousel)}</dd></div>
+        <div><dt>AI slide image / mascot</dt><dd>${creditTag(rates.slide_image)}</dd></div>
+        <div><dt>Manual edits, Shapes &amp; ZIP</dt><dd>Free</dd></div>
+      </dl>
+      <span class="xs muted">Failed runs refund automatically.</span>
+    </div>
+    ${
+      recent.length
+        ? `<div class="pop-row">
+            <div class="od-cluster" style="justify-content:space-between;align-items:center">
+              <span class="label">Recent ledger</span>
+              <a class="link xs" href="#/credits" id="cred-ledger-link">View full ledger</a>
+            </div>
+            <ul class="cred-ledger">${recent
+              .map((r) => {
+                const m = ledgerKindMeta(r);
+                return `<li>
+                  <span class="od-truncate">${esc(r.note || r.action)}</span>
+                  <span class="cred-delta ${m.cls}">${esc(m.delta)}</span>
+                </li>`;
+              })
+              .join("")}</ul>
+          </div>`
+        : `<div class="pop-row"><a class="link xs" href="#/credits" id="cred-ledger-link">View full ledger</a></div>`
+    }
+    ${
+      plans.length
+        ? `<div class="pop-row">
+            <div class="od-cluster" style="justify-content:space-between"><span class="label">Plans</span><span class="soon-pill">Billing soon</span></div>
+            <ul class="cred-plans">${plans
+              .map(
+                (p) =>
+                  `<li><div><strong>${esc(p.name)}</strong><span class="xs muted" style="display:block">${esc(p.standardLabel)} std · ${p.credits} AI credits</span></div><strong>$${p.priceMonthlyUsd}/mo</strong></li>`,
+              )
+              .join("")}</ul>
+          </div>`
+        : ""
+    }`;
+  const link = $("#cred-ledger-link");
+  if (link) link.onclick = () => closeCred(false);
+}
+
+function fmtLedgerTime(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+}
+
+function viewCreditsLedger(c) {
+  if (!c) return `<div class="wrap"><div class="empty"><h2>Couldn't load credits</h2></div></div>`;
+  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
+  const rows = c.recent || [];
+  const plans = c.plans || [];
+  const pct = c.standardLimit ? Math.min(100, Math.round(((c.standardUsed || 0) / c.standardLimit) * 100)) : 0;
+  return `<div class="wrap ledger-wrap">
+    <a class="crumb" href="#/carousels">${ic("left")}Back to My Carousels</a>
+    <div class="head">
+      <h1 tabindex="-1" class="pfocus">Credits &amp; ledger</h1>
+      <p>Every action in your workspace is logged below. Standard carousels and text tools are included with your plan; AI art credits are only spent on OpenAI 3D/2D artwork.</p>
+    </div>
+
+    <div class="ledger-cards">
+      <section class="card card-pad">
+        <div class="od-cluster" style="justify-content:space-between;align-items:center">
+          <span class="label">AI art credits</span>
+          <span class="badge" data-tone="info">${esc(c.planName || planLabelOf(c.plan))} plan</span>
+        </div>
+        <strong class="ledger-big">${Number(c.balance || 0).toLocaleString()}</strong>
+        <p class="xs muted">Used only for Revibe 3D/2D carousels (${rates.premium_carousel} credits) and AI slide images or mascots (${rates.slide_image} credits).</p>
+      </section>
+
+      <section class="card card-pad">
+        <span class="label">Standard carousels this month</span>
+        <strong class="ledger-big">${c.standardUnlimited ? `${Number(c.standardUsed || 0).toLocaleString()} <span class="small muted">· Unlimited*</span>` : `${Number(c.standardUsed || 0)} / ${Number(c.standardLimit || 15)}`}</strong>
+        ${
+          c.standardUnlimited
+            ? `<p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes are included (fair use up to ${Number(c.standardLimit || 300).toLocaleString()}/month).</p>`
+            : `<div class="ledger-bar" aria-hidden="true"><i style="width:${pct}%"></i></div><p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes. Resets monthly.</p>`
+        }
+      </section>
+
+      <section class="card card-pad">
+        <span class="label">Action costs</span>
+        <dl class="cred-rates" style="margin-top:6px">
+          <div><dt>Split talk into ideas</dt><dd>${creditTag(rates.extract_ideas)}</dd></div>
+          <div><dt>Rewrite an idea</dt><dd>${creditTag(rates.refine_idea)}</dd></div>
+          <div><dt>Standard carousel</dt><dd>Included (0 AI credits)</dd></div>
+          <div><dt>Revibe 3D / 2D carousel</dt><dd>${creditTag(rates.premium_carousel)}</dd></div>
+          <div><dt>AI slide image / mascot</dt><dd>${creditTag(rates.slide_image)}</dd></div>
+          <div><dt>Manual edits, photos, Shapes &amp; ZIP</dt><dd>Free</dd></div>
+        </dl>
+      </section>
+    </div>
+
+    ${
+      plans.length
+        ? `<section class="od-stack" style="--od-gap:10px">
+            <div class="od-cluster" style="justify-content:space-between;align-items:center">
+              <h2 class="label">Plans</h2>
+              <span class="soon-pill">Self-serve billing soon</span>
+            </div>
+            <div class="ledger-plans">${plans
+              .map((p) => {
+                const active = p.id === c.plan;
+                return `<div class="card card-pad ledger-plan${active ? " is-active" : ""}">
+                  <div class="od-cluster" style="justify-content:space-between;align-items:center">
+                    <strong>${esc(p.name)}</strong>
+                    ${active ? `<span class="badge" data-tone="info">${ic("check")}Current</span>` : ""}
+                  </div>
+                  <div class="ledger-price"><strong>$${p.priceMonthlyUsd}</strong><span class="xs muted">${p.priceMonthlyUsd ? "/month" : " forever"}</span></div>
+                  <p class="xs">${esc(p.standardLabel)} standard carousels</p>
+                  <p class="xs muted">${p.credits} AI art credits${p.cadence === "monthly" ? "/mo" : " on sign-up"}</p>
+                </div>`;
+              })
+              .join("")}</div>
+          </section>`
+        : ""
+    }
+
+    <section class="card card-pad od-stack" style="--od-gap:12px">
+      <div class="od-cluster" style="justify-content:space-between;align-items:center">
+        <h2 class="label">Activity ledger · ${rows.length} ${rows.length === 1 ? "entry" : "entries"}</h2>
+        <span class="xs muted">Failed runs refund automatically</span>
+      </div>
+      ${
+        rows.length
+          ? `<div class="ledger-table-wrap"><table class="ledger-table">
+              <thead><tr><th>When</th><th>Action</th><th>Type</th><th class="num">Credits</th><th class="num">Balance</th></tr></thead>
+              <tbody>${rows
+                .map((r) => {
+                  const m = ledgerKindMeta(r);
+                  return `<tr>
+                    <td class="xs muted" style="white-space:nowrap">${esc(fmtLedgerTime(r.created_at))}</td>
+                    <td>${esc(r.note || r.action)}</td>
+                    <td><span class="badge" data-tone="${m.tone}">${esc(m.label)}</span></td>
+                    <td class="num cred-delta ${m.cls}">${esc(m.delta)}</td>
+                    <td class="num mono xs">${Number(r.balance_after)}</td>
+                  </tr>`;
+                })
+                .join("")}</tbody>
+            </table></div>`
+          : `<p class="muted small">No activity recorded yet.</p>`
+      }
+    </section>
+  </div>`;
+}
+
+async function loadCredits() {
+  if (!state.auth.signedIn) return;
+  try {
+    state.credits = await api("/api/credits");
+    paintCredits();
+  } catch {}
+}
+
+function syncAuthHeader() {
+  syncNavResearchLock();
+  const on = state.auth.signedIn;
+  const nav = $("#main-nav");
+  const acct = $("#acct");
+  if (nav) nav.hidden = !on;
+  if (acct) acct.hidden = !on;
+  paintCredits();
+  syncServices();
+  if (on && state.auth.user) {
+    const u = state.auth.user;
+    const ws = state.auth.workspace;
+    $("#acct-av").textContent = userInitials(u);
+    $("#acct-label").textContent = u.name || u.email;
+    $("#acct-name").textContent = u.name || u.email;
+    $("#acct-email").textContent = u.email || "";
+    $("#acct-ws").textContent = ws ? ws.name : u.name || u.email;
+  }
+}
+
+function clearWorkspaceState() {
+  stopPoll();
+  libRuns = [];
+  state.health = null;
+  state.credits = null;
+  state.templates = [];
+  state.archetypes = [];
+  state.transcripts = [];
+  state.t = null;
+  state.run = null;
+  state.results = null;
+  state.proposal = null;
+  state.rc = null;
+  state.arch = { key: null, draft: null, dirty: false };
+  state.create = { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", route: null, ytTitle: "", moreOpen: false };
+  tones.reset();
+  brands.ui.brands = [];
+  brands.ui.open = null;
+  brands.ui.form = null;
+  brands.ui.styleDraft = null;
+  directions.ui.loaded = false;
+  if (intel && intel.ui) {
+    intel.ui.study = null;
+    intel.ui.studies = [];
+    intel.ui.watchlist = [];
+  }
+  updateNavCount();
+}
+
+function enterSignedOut(notice = "") {
+  clearWorkspaceState();
+  state.auth.signedIn = false;
+  state.auth.user = null;
+  state.auth.workspace = null;
+  state.auth.busy = false;
+  state.auth.error = "";
+  state.auth.notice = notice;
+  closeAcct(false);
+  closeCred(false);
+  syncAuthHeader();
+  void render();
+}
+
+async function loadSession() {
+  try {
+    const res = await fetch("/api/me", { credentials: "same-origin" });
+    const me = await res.json();
+    state.auth.signedIn = Boolean(me.signedIn);
+    state.auth.user = me.user || null;
+    state.auth.workspace = me.workspace || null;
+    state.credits = me.credits ? { ...(state.credits || {}), ...me.credits } : null;
+    if (me.providers) state.auth.providers = me.providers;
+  } catch {
+    state.auth.signedIn = false;
+    state.auth.user = null;
+    state.auth.workspace = null;
+    state.credits = null;
+  }
+  syncAuthHeader();
+}
+
+async function loadWorkspaceData() {
+  const [templates, health, credits] = await Promise.all([
+    api("/api/templates").catch(() => []),
+    api("/api/health").catch(() => null),
+    api("/api/credits").catch(() => null),
+    loadArchetypes(),
+    tones.load(),
+    brands.load(),
+  ]);
+  state.templates = templates;
+  state.health = health;
+  if (credits) state.credits = credits;
+  paintCredits();
+  showHealth(health);
+  const first = templates.find(isTyped) || templates[0];
+  state.create.brandId = null;
+  state.create.styleIds = first ? [first.id] : null;
+}
+
+function viewAuth() {
+  const a = state.auth;
+  const signup = a.mode === "signup";
+  const heading = signup ? "Create your Edos account" : "Sign in to Edos";
+  const sub = signup
+    ? "Your brands, styles, transcripts and carousels stay in your own workspace."
+    : "Sign in to open your brands, styles and carousels.";
+  const googleBlock = a.providers.google
+    ? `<button type="button" class="btn btn-lg auth-google" id="au-google" ${a.busy ? "disabled" : ""}>${GOOGLE_SVG}Continue with Google</button>
+       <div class="auth-div"><span>or with email</span></div>`
+    : "";
+  return `<div class="auth-wrap">
+    <section class="card card-pad auth-card" aria-labelledby="au-h">
+      <div class="auth-head">
+        <p class="eyebrow">Account</p>
+        <h1 id="au-h" tabindex="-1" class="pfocus">${esc(heading)}</h1>
+        <p class="small muted">${esc(sub)}</p>
+      </div>
+      ${a.notice ? `<p class="auth-note" role="status">${esc(a.notice)}</p>` : ""}
+      <div class="seg auth-tabs" role="group" aria-label="Account action">
+        <button type="button" data-au-mode="signin" aria-pressed="${!signup}">Sign in</button>
+        <button type="button" data-au-mode="signup" aria-pressed="${signup}">Create account</button>
+      </div>
+      ${googleBlock}
+      <form class="auth-form" id="au-form" novalidate>
+        ${
+          signup
+            ? `<div class="field"><label class="label" for="au-name">Name</label><input class="input" id="au-name" type="text" autocomplete="name" maxlength="80" value="${esc(a.name)}" placeholder="Adaeze Okafor" required></div>`
+            : ""
+        }
+        <div class="field"><label class="label" for="au-email">Email</label><input class="input" id="au-email" type="email" autocomplete="email" value="${esc(a.email)}" placeholder="you@example.com" required></div>
+        <div class="field">
+          <label class="label" for="au-pass">Password</label>
+          <input class="input" id="au-pass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" placeholder="${signup ? "At least 8 characters" : "Your password"}" required>
+        </div>
+        <p class="err" id="au-err" role="alert" ${a.error ? "" : "hidden"}>${esc(a.error)}</p>
+        <button class="btn btn-primary btn-lg" type="submit" id="au-go" ${a.busy ? "disabled" : ""}>${
+          a.busy ? `${ic("spin", "ic-spin")}${signup ? "Creating account" : "Signing in"}` : signup ? "Create account" : "Sign in"
+        }</button>
+      </form>
+    </section>
+  </div>`;
+}
+
+function bindAuth() {
+  const main = $("#main");
+  const a = state.auth;
+  const paintAuth = (focusId) => {
+    main.innerHTML = viewAuth();
+    bindAuth();
+    if (focusId) $(`#${focusId}`)?.focus();
+  };
+
+  $$("[data-au-mode]", main).forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const next = btn.dataset.auMode;
+      if (next === a.mode || a.busy) return;
+      a.mode = next;
+      a.error = "";
+      a.notice = "";
+      paintAuth(next === "signup" ? "au-name" : "au-email");
+    }),
+  );
+
+  $("#au-google", main)?.addEventListener("click", async () => {
+    a.error = "";
+    a.busy = true;
+    paintAuth();
+    try {
+      const callbackURL = `${location.pathname}${location.hash || "#/carousels"}`;
+      const out = await authCall("/api/auth/sign-in/social", { provider: "google", callbackURL });
+      if (out && out.url) {
+        location.href = out.url;
+        return;
+      }
+      throw new Error("Google sign-in did not return a redirect link.");
+    } catch (err) {
+      a.busy = false;
+      a.error = err.message;
+      paintAuth("au-google");
+    }
+  });
+
+  $("#au-form", main)?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (a.busy) return;
+    const signup = a.mode === "signup";
+    const nameEl = $("#au-name");
+    const emailEl = $("#au-email");
+    const passEl = $("#au-pass");
+    a.name = nameEl ? nameEl.value.trim() : a.name;
+    a.email = emailEl ? emailEl.value.trim() : "";
+    const password = passEl ? passEl.value : "";
+    a.error = "";
+
+    if (signup && !a.name) {
+      a.error = "Enter your name.";
+      return paintAuth("au-name");
+    }
+    if (!a.email || !a.email.includes("@")) {
+      a.error = "Enter a valid email address.";
+      return paintAuth("au-email");
+    }
+    if (!password || (signup && password.length < 8)) {
+      a.error = signup ? "Use a password with at least 8 characters." : "Enter your password.";
+      return paintAuth("au-pass");
+    }
+
+    a.busy = true;
+    paintAuth();
+    try {
+      if (signup) {
+        await authCall("/api/auth/sign-up/email", { name: a.name, email: a.email, password });
+      } else {
+        await authCall("/api/auth/sign-in/email", { email: a.email, password });
+      }
+      a.busy = false;
+      a.notice = "";
+      a.error = "";
+      await loadSession();
+      if (!state.auth.signedIn) throw new Error("Sign-in succeeded, but no session cookie was saved.");
+      await loadWorkspaceData();
+      lastHash = "";
+      await render();
+    } catch (err) {
+      a.busy = false;
+      a.error = err.message;
+      paintAuth("au-pass");
+    }
+  });
+}
+
 let lastHash = "";
 let firstRender = true;
 async function render() {
-  const hash = location.hash || "#/create";
+  if (!state.auth.signedIn) {
+    stopPoll();
+    const main = $("#main");
+    main.onclick = null;
+    main.oninput = null;
+    main.onchange = null;
+    main.innerHTML = viewAuth();
+    bindAuth();
+    document.title = `${state.auth.mode === "signup" ? "Create account" : "Sign in"} · Edos`;
+    return;
+  }
+  const hash = location.hash || "#/carousels";
   const moved = legacy(hash);
   if (moved) {
     history.replaceState(null, "", moved);
@@ -2575,8 +3354,9 @@ async function render() {
     return;
   }
   stopPoll();
+  let jumpToList = false;
   const p = hash.replace(/^#\/?/, "").split("/");
-  const sec = p[0] || "create";
+  const sec = p[0] || "carousels";
   const main = $("#main");
   main.onclick = null;
   main.oninput = null;
@@ -2584,14 +3364,26 @@ async function render() {
   reviewKeys = null;
   state.proposal = null;
   let navSec = sec;
-  let title = "Create";
-  const stale = () => (location.hash || "#/create") !== hash;
+  let title = "My Carousels";
+  const stale = () => (location.hash || "#/carousels") !== hash;
 
-  if (sec === "create") {
-    await Promise.all([loadTranscripts(), loadLibraryRuns()]);
+  if (sec === "carousels") {
+    // #/carousels/list and #/carousels/board choose the view. #/carousels keeps the last one.
+    if (p[1] === "list" || p[1] === "board") {
+      state.lib.view = p[1];
+      localStorage.setItem("edos2:libView", p[1]);
+    }
+    const boardLoad = state.lib.view === "board" ? board.load().catch((err) => toast(`Couldn't load the board. ${err.message}`)) : null;
+    await Promise.all([loadTranscripts(), loadLibraryRuns(), boardLoad]);
     if (stale()) return;
+    // A deleted brand leaves the filter.
+    if (!brands.choices().some((o) => brands.sameKey(o.key, state.lib.brand))) state.lib.brand = "all";
     main.innerHTML = viewCreate();
     bindCreate();
+    bindLibrary();
+    // #/carousels/list and #/carousels/board open the same page at the carousels, for the links back from a transcript or a run.
+    jumpToList = p[1] === "list" || p[1] === "board";
+    if (state.lib.view === "board") schedulePoll();
   } else if (sec === "t") {
     const id = Number(p[1]);
     let t;
@@ -2599,13 +3391,13 @@ async function render() {
       t = await api(`/api/transcripts/${id}`);
     } catch {
       toast(`Transcript ${id} was not found.`);
-      location.hash = "#/library";
+      location.hash = libHash();
       return;
     }
     if (stale()) return;
     if (!state.t || state.t.id !== t.id) state.editing = false;
     state.t = t;
-    navSec = "library";
+    navSec = "carousels";
     if (p[2] === "results") {
       state.results = await loadResults(t);
       if (stale()) return;
@@ -2627,25 +3419,30 @@ async function render() {
       state.run = await api(`/api/runs/${id}`);
     } catch {
       toast("Couldn't find those carousels.");
-      location.hash = "#/library";
+      location.hash = libHash();
       return;
     }
     if (stale()) return;
     main.innerHTML = viewRun(state.run);
     bindRun();
-    navSec = "library";
+    navSec = "carousels";
     title = state.run.title || `Carousels #${id}`;
-  } else if (sec === "library") {
-    await Promise.all([loadTranscripts(), loadLibraryRuns()]);
+  } else if (sec === "credits") {
+    const full = await api("/api/credits?limit=200").catch(() => state.credits);
     if (stale()) return;
-    // A deleted brand leaves the filter.
-    if (!brands.choices().some((o) => brands.sameKey(o.key, state.lib.brand))) state.lib.brand = "all";
-    main.innerHTML = viewLibrary();
-    bindLibrary();
-    title = "Library";
+    if (full) {
+      state.credits = full;
+      paintCredits();
+    }
+    main.innerHTML = viewCreditsLedger(state.credits);
+    navSec = "carousels";
+    title = "Credits & Ledger";
   } else if (sec === "intel") {
     navSec = "intel";
-    if (p[1] === "studies" && p[2]) {
+    if (researchLocked()) {
+      main.innerHTML = viewResearchLocked();
+      title = "Research";
+    } else if (p[1] === "studies" && p[2]) {
       try {
         await intel.loadStudy(Number(p[2]));
       } catch {
@@ -2691,7 +3488,7 @@ async function render() {
     title = "Design";
     if (tab === "archetypes") bindArch();
   } else {
-    location.hash = "#/create";
+    location.hash = "#/carousels";
     return;
   }
 
@@ -2703,6 +3500,7 @@ async function render() {
     $(".pfocus")?.focus();
     window.scrollTo(0, 0);
   }
+  if (jumpToList) showList(false);
   firstRender = false;
 }
 window.addEventListener("hashchange", render);
@@ -2713,7 +3511,23 @@ window.addEventListener("beforeunload", (e) => {
   }
 });
 
-// Settings popover
+// Account, Credits & Settings popovers
+const credBtn = $("#cred-btn");
+const credPop = $("#cred-pop");
+const closeCred = (focus) => {
+  if (!credPop || !credBtn) return;
+  credPop.hidden = true;
+  credBtn.setAttribute("aria-expanded", "false");
+  if (focus) credBtn.focus();
+};
+const acctBtn = $("#acct-btn");
+const acctPop = $("#acct-pop");
+const closeAcct = (focus) => {
+  if (!acctPop || !acctBtn) return;
+  acctPop.hidden = true;
+  acctBtn.setAttribute("aria-expanded", "false");
+  if (focus) acctBtn.focus();
+};
 const setBtn = $("#set-btn");
 const setPop = $("#set-pop");
 const closeSet = (focus) => {
@@ -2721,14 +3535,41 @@ const closeSet = (focus) => {
   setBtn.setAttribute("aria-expanded", "false");
   if (focus) setBtn.focus();
 };
+credBtn?.addEventListener("click", () => {
+  const open = credPop.hidden;
+  closeAcct(false);
+  closeSet(false);
+  credPop.hidden = !open;
+  credBtn.setAttribute("aria-expanded", open);
+  if (open) void loadCredits();
+});
+acctBtn?.addEventListener("click", () => {
+  const open = acctPop.hidden;
+  closeCred(false);
+  closeSet(false);
+  acctPop.hidden = !open;
+  acctBtn.setAttribute("aria-expanded", open);
+  if (open) acctPop.querySelector("button")?.focus();
+});
+$("#acct-out")?.addEventListener("click", async () => {
+  try {
+    await authCall("/api/auth/sign-out", {});
+  } catch {}
+  enterSignedOut();
+  toast("Signed out.");
+});
 setBtn.addEventListener("click", () => {
   const open = setPop.hidden;
+  closeCred(false);
+  closeAcct(false);
   setPop.hidden = !open;
   setBtn.setAttribute("aria-expanded", open);
   if (open) setPop.querySelector("button").focus();
 });
 document.addEventListener("click", (e) => {
-  if (!setPop.hidden && !e.target.closest(".settings")) closeSet(false);
+  if (!setPop.hidden && !e.target.closest("#set-btn") && !e.target.closest("#set-pop")) closeSet(false);
+  if (acctPop && !acctPop.hidden && !e.target.closest("#acct")) closeAcct(false);
+  if (credPop && !credPop.hidden && !e.target.closest("#cred")) closeCred(false);
   const mp = $("#t-more-pop");
   if (mp && !mp.hidden && !e.target.closest(".morepop")) {
     mp.hidden = true;
@@ -2737,6 +3578,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !setPop.hidden) closeSet(true);
+  if (e.key === "Escape" && acctPop && !acctPop.hidden) closeAcct(true);
+  if (e.key === "Escape" && credPop && !credPop.hidden) closeCred(true);
 });
 function syncTheme() {
   let pref = "system";
@@ -2765,23 +3608,53 @@ syncTheme();
  */
 function serviceChips(h) {
   if (!h) return [{ label: "Status unknown", tone: "warn" }];
-  return [
-    h.contentSource === "mock" ? { label: "Writing · sample text", tone: "warn" } : { label: "Writing · live" },
-    h.visual3d === "mock" ? { label: "3D images · sample art", tone: "warn" } : { label: "3D images · live" },
+  const chips = [
+    h.contentSource === "mock"
+      ? { label: "Writing · sample text", tone: "warn" }
+      : { label: h.slideWriter && h.slideWriter !== "mock" ? `Writing · ${h.slideWriter}` : "Writing · live" },
+    h.visual3d === "mock" ? { label: "Images · sample art", tone: "warn" } : { label: "Images · live" },
     h.visionCheck === "off" ? { label: "Design check · off", tone: "off" } : { label: "Design check · on" },
-    h.intelScanner === "apify"
-      ? { label: "Research · live" }
-      : h.intelScanner === "mock"
-        ? { label: "Research · sample data", tone: "warn" }
-        : { label: "Research · not set up", tone: "off" },
   ];
+  if (h.research) {
+    chips.push(
+      h.intelScanner === "apify"
+        ? { label: "Research · live" }
+        : h.intelScanner === "mock"
+          ? { label: "Research · sample data", tone: "warn" }
+          : { label: "Research · not set up", tone: "off" },
+    );
+  }
+  return chips;
+}
+
+const isAdmin = () => Boolean(state.health && state.health.admin);
+
+/**
+ * Only the owner workspace sees the services and their settings. Every other
+ * user sees a note only when the writing service is off, because then the
+ * slides get sample text.
+ */
+function syncServices() {
+  const on = state.auth.signedIn;
+  const admin = on && isAdmin();
+  $("#chips").hidden = !admin;
+  $("#set-service-rows").hidden = !admin;
+  $("#svc-note").hidden = !(on && !admin && state.health && state.health.contentSource === "mock");
 }
 
 function showHealth(h) {
+  syncNavResearchLock();
+  syncServices();
   $("#chips").innerHTML = serviceChips(h)
     .map((c) => `<span class="chip"${c.tone ? ` data-tone="${c.tone}"` : ""}>${esc(c.label)}</span>`)
     .join("");
-  $("#set-src").textContent = !h ? "Unknown" : h.contentSource === "mock" ? "Sample text. Set DEEPSEEK_API_KEY on the server to go live." : "Live";
+  $("#set-src").textContent = !h
+    ? "Unknown"
+    : h.contentSource === "mock"
+      ? "Sample text. Set OPENAI_API_KEY or DEEPSEEK_API_KEY on the server to go live."
+      : h.slideWriter && h.slideWriter !== "mock"
+        ? `Live · ${h.slideWriter}`
+        : "Live";
   const el3d = $("#set-3d");
   if (el3d) el3d.textContent = !h ? "Unknown" : h.visual3d === "mock" ? "Sample art. Set OPENAI_API_KEY on the server to go live." : "Live";
   $("#set-vision").textContent = !h ? "Unknown" : h.visionCheck === "off" ? "Off. Set OPENAI_API_KEY on the server to turn it on." : "On";
@@ -2789,11 +3662,9 @@ function showHealth(h) {
 }
 
 (async function start() {
-  const [templates, health] = await Promise.all([api("/api/templates").catch(() => []), api("/api/health").catch(() => null), loadArchetypes(), brands.load()]);
-  state.templates = templates;
-  state.health = health;
-  showHealth(health);
-  const first = templates.find(isTyped) || templates[0];
-  state.create.styleIds = first ? [first.id] : null;
+  await loadSession();
+  if (state.auth.signedIn) {
+    await loadWorkspaceData();
+  }
   await render();
 })();

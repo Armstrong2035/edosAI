@@ -1,12 +1,21 @@
-import type { BrandDirectionInput } from "../directions/types.js";
+import type { BrandDirectionInput, SurfaceTextureId } from "../directions/types.js";
 
 /** The choices of the direction form, so that the next style of a brand starts from them. */
 export interface BrandDirectionSettings {
   palette_preset_id?: string;
   font_pairing_id?: string;
   rounded_corners?: boolean;
+  surface_texture?: SurfaceTextureId;
   visual_mode?: BrandDirectionInput["visualMode"];
   character_brief?: string;
+}
+
+export interface BrandAssetView {
+  id: number;
+  kind: "photo" | "cutout";
+  label: string;
+  url: string;
+  created_at: string;
 }
 
 /**
@@ -16,6 +25,8 @@ export interface BrandDirectionSettings {
  */
 export interface BrandRecord {
   id: number;
+  /** The workspace that owns the brand. Null for a brand from before workspaces, until a claim. */
+  workspace_id: number | null;
   name: string;
   handle: string;
   website: string;
@@ -30,6 +41,8 @@ export interface BrandRecord {
   writing_style: string;
   /** Where the writing style came from, such as a Research report, or "". */
   writing_style_source: string;
+  /** Preset tone id (e.g. "plain_simple") or custom tone key ("custom:<id>"), or "" for default/freehand. */
+  tone_key: string;
   created_at: string;
   updated_at: string;
 }
@@ -51,6 +64,9 @@ export interface BrandView extends BrandRecord {
   direction_name: string | null;
   font_label: string | null;
   mascot_url: string | null;
+  photos: BrandAssetView[];
+  /** Human-readable name of the active tone (preset, custom, or default). */
+  tone_name: string;
 }
 
 export type BrandErrorCode = "invalid" | "not_found" | "conflict";

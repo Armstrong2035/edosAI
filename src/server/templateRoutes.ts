@@ -3,13 +3,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { brandView, moveStyle } from "../brands/service.js";
 import { config } from "../config.js";
-import { getTemplateBySlug, listTemplates } from "../db/repo.js";
+import { getTemplateBySlug, listTemplates, setTemplateWorkspace } from "../db/repo.js";
 import { renderSlide } from "../render/renderer.js";
 import { compileImageTemplate, sampleContentFor } from "../templates/imageTemplate.js";
 import { readTemplateHtml, syncTemplates, validateSchema } from "../templates/registry.js";
 import {
   MAX_IMAGE_BYTES,
   MAX_IMAGE_MB,
+  SLUG_PATTERN,
   createImageTemplate,
   readSchema,
   templateDirFor,
@@ -19,6 +20,7 @@ import { refreshThumbnail } from "./bootstrap.js";
 import { readBrandId, sendBrandError } from "./brandRoutes.js";
 import { RecreateError, referenceFile, writeRecreatedTemplate, type RecreateInput } from "../templates/recreate.js";
 import type { SlideContent, SlotSchema } from "../types.js";
+import { workspaceOf } from "./workspace.js";
 
 export const templateApi = express.Router();
 
@@ -27,21 +29,55 @@ function fail(res: express.Response, status: number, message: string): void {
 }
 
 /**
+ * Each route with a slug opens only a style of the workspace. A style of
+ * another workspace gets the same 404 as a style that does not exist.
+ */
+templateApi.param("slug", (_req, res, next, slug: string) => {
+  const template = getTemplateBySlug(slug);
+  if (!template || template.workspace_id !== workspaceOf(res)) return fail(res, 404, `No template named "${slug}".`);
+  next();
+});
+
+/**
  * The brand that a new style joins, from the brand_id of a request: a brand
  * id, or null for no brand. It throws a BrandError for a brand that does not
  * exist, so the route refuses the request before it writes a template.
  */
-function brandForNewStyle(raw: unknown): number | null {
+function brandForNewStyle(workspaceId: number, raw: unknown): number | null {
   const id = raw === undefined ? null : readBrandId(raw);
-  if (id !== null) brandView(id);
+  if (id !== null) brandView(workspaceId, id);
   return id;
 }
 
-/** Puts a new style into its brand, then loads it and draws its thumbnail. */
-async function finishNewStyle(slug: string, brandId: number | null) {
+/**
+ * Picks the folder slug for a new style in `workspaceId`. If this workspace
+ * already has an active style with `wanted`, it refuses with a conflict error.
+ * If another workspace or a retired row holds `wanted`, it suffixes `-2`, `-3`,
+ * and so on, without revealing that the name exists elsewhere.
+ */
+function slugForNewStyle(workspaceId: number, wanted: string): string {
+  const clean = wanted.trim();
+  if (!SLUG_PATTERN.test(clean)) return clean;
+  if (listTemplates(workspaceId).some((t) => t.slug === clean)) {
+    throw new RecreateError(`A style named "${clean}" already exists. Pick another short name.`);
+  }
+  const isFree = (candidate: string) =>
+    !fs.existsSync(templateDirFor(candidate)) && getTemplateBySlug(candidate) === null;
+  if (isFree(clean)) return clean;
+  for (let n = 2; n <= 99; n++) {
+    const candidate = `${clean.slice(0, 45).replace(/-+$/g, "")}-${n}`;
+    if (SLUG_PATTERN.test(candidate) && isFree(candidate)) return candidate;
+  }
+  throw new RecreateError(`Could not reserve a free short name for "${clean}". Pick another short name.`);
+}
+
+/** Gives a new style to the workspace and puts it into its brand, then loads it and draws its thumbnail. */
+async function finishNewStyle(workspaceId: number, slug: string, brandId: number | null) {
   syncTemplates();
+  // A new folder syncs with no workspace, so no other workspace can see it before this line.
+  setTemplateWorkspace(slug, workspaceId);
   // The group in schema.json names the brand, so the brand service writes it.
-  if (brandId !== null) moveStyle(slug, brandId);
+  if (brandId !== null) moveStyle(workspaceId, slug, brandId);
   const template = getTemplateBySlug(slug);
   if (template) await refreshThumbnail(template);
   return template;
@@ -56,9 +92,10 @@ templateApi.post("/", async (req, res) => {
     image_base64?: string;
     brand_id?: unknown;
   };
+  const ws = workspaceOf(res);
   let brandId: number | null;
   try {
-    brandId = brandForNewStyle(body.brand_id);
+    brandId = brandForNewStyle(ws, body.brand_id);
   } catch (err) {
     return sendBrandError(res, err);
   }
@@ -77,14 +114,15 @@ templateApi.post("/", async (req, res) => {
   const extension = path.extname(body.filename ?? "").toLowerCase() || ".png";
 
   try {
+    const slug = slugForNewStyle(ws, body.slug ?? "");
     const { schema } = await createImageTemplate({
-      slug: (body.slug ?? "").trim(),
+      slug,
       name: body.name,
       buffer,
       extension,
     });
 
-    const template = await finishNewStyle(schema.template_id, brandId);
+    const template = await finishNewStyle(ws, schema.template_id, brandId);
     res.status(201).json({ slug: schema.template_id, id: template?.id ?? null, width: schema.width, height: schema.height });
   } catch (err) {
     fail(res, 400, (err as Error).message);
@@ -97,15 +135,18 @@ templateApi.post("/", async (req, res) => {
  * each slot.
  */
 templateApi.post("/recreate", async (req, res) => {
+  const ws = workspaceOf(res);
   let brandId: number | null;
   try {
-    brandId = brandForNewStyle((req.body as { brand_id?: unknown }).brand_id);
+    brandId = brandForNewStyle(ws, (req.body as { brand_id?: unknown }).brand_id);
   } catch (err) {
     return sendBrandError(res, err);
   }
   try {
-    const schema = writeRecreatedTemplate(req.body as RecreateInput);
-    const template = await finishNewStyle(schema.template_id, brandId);
+    const incoming = (req.body ?? {}) as RecreateInput;
+    const slug = slugForNewStyle(ws, typeof incoming.slug === "string" ? incoming.slug : "");
+    const schema = writeRecreatedTemplate({ ...incoming, slug });
+    const template = await finishNewStyle(ws, schema.template_id, brandId);
     if (!template) return fail(res, 500, "The template was written, but the registry did not load it.");
     res.status(201).json({ slug: schema.template_id, id: template.id });
   } catch (err) {
@@ -231,7 +272,7 @@ templateApi.delete("/:slug", (req, res) => {
     fs.rmSync(dir, { recursive: true, force: true });
     syncTemplates();
 
-    res.json({ ok: true, remaining: listTemplates().map((t) => t.slug) });
+    res.json({ ok: true, remaining: listTemplates(workspaceOf(res)).map((t) => t.slug) });
   } catch (err) {
     fail(res, 400, (err as Error).message);
   }

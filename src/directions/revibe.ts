@@ -1,4 +1,6 @@
 import { buildPaletteSwatches } from "./contrast.js";
+import { buildSurfaceTextureCss } from "./textures.js";
+import { SHAPE_IDS } from "../templates/shapes.js";
 import type {
   BrandDirectionInput,
   CompiledTemplateBundle,
@@ -6,8 +8,9 @@ import type {
   DirectionEditionKey,
   FontPairingOption,
   PalettePreset,
+  SurfaceTextureId,
 } from "./types.js";
-import type { PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import type { ArtMode, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
 
 /**
  * The "Revibe" Design Direction (built from Koladele Olaitan's Unvibe + Flyer Carousel kit).
@@ -18,8 +21,8 @@ import type { PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.
  * - Pre-calculated WCAG >= 4.55:1 contrast for every ground/ink and card pair
  * - Heavy characterful display faces + Radio Canada Big body face (no banned default fonts)
  * - No gradients, no eyebrow kickers, no middot pills, no decorative 01/02/03 numbers
- * - 60px safe margins, concentric or square corners, swiped ink-slab highlight motif
- * - Dedicated non-overlapping 3D cutout stages (`[data-image-slot="art"]`) in the 3D edition
+ * - 60px safe margins, concentric or square corners, drawn spot illustrations
+ * - Dedicated non-overlapping cutout stages (`[data-image-slot="art"]`) for the 3D or 2D art
  */
 
 const RADIO_CANADA_FACES = [
@@ -104,15 +107,13 @@ export const REVIBE_PALETTE_PRESETS: PalettePreset[] = [
 export const REVIBE_META: DesignDirectionMeta = {
   id: "revibe",
   name: "Revibe",
-  tagline: "Bold, flyer-style carousels with bright colours and 3D images.",
+  tagline: "Bold, flyer-style carousels with bright colours and 3D, 2D or flat shape art.",
   description:
-    "Bold, flyer-style carousels. Each slide gets its own bright colour, with 3D images, checklists, worked numbers and side-by-side comparisons.",
-  rulesSummary: [
-    "A different bright colour on every slide",
-    "Text that is always easy to read, checked for contrast",
-    "Heavy headline fonts that stand out",
-    "An eye-catching image on the first slide",
-  ],
+    "Bold, flyer-style carousels. Each slide gets its own bright colour, with 3D images, flat 2D illustrations or flat shape art, plus checklists, worked numbers and side-by-side comparisons.",
+  tier: "premium",
+  defaultTexture: "none",
+  usageNote:
+    "Uses more tokens per carousel because 3D and 2D slides generate custom images. Pick Revibe Shapes for standard token usage.",
   fontPairings: REVIBE_FONT_PAIRINGS,
   palettePresets: REVIBE_PALETTE_PRESETS,
   editions: [
@@ -121,17 +122,34 @@ export const REVIBE_META: DesignDirectionMeta = {
       label: "Revibe 3D Flyer",
       suffix: "revibe-3d",
       summary: "8 slide types with 3D images, checklists, quotes, worked numbers and side-by-side comparisons.",
-      uses3dVisuals: true,
+      tokenTier: "premium",
     },
     {
-      key: "bold_type",
-      label: "Revibe Bold Type",
-      suffix: "revibe-type",
-      summary: "6 text-only slide types with bright colours. Faster, because it makes no images.",
-      uses3dVisuals: false,
+      key: "2d_flyer",
+      label: "Revibe 2D Flyer",
+      suffix: "revibe-2d",
+      summary: "The same 8 slide types, with flat 2D illustrations in place of the 3D images.",
+      tokenTier: "premium",
+    },
+    {
+      key: "shapes_flyer",
+      label: "Revibe Shapes",
+      suffix: "revibe-shapes",
+      summary: "The same 8 slide types, with flat shape art drawn in your slide colours. Fast, free and needs no image key.",
+      tokenTier: "standard",
     },
   ],
 };
+
+/**
+ * How the art of an edition is drawn: Revibe Shapes draws flat vector shapes in code,
+ * the 2D Flyer draws flat 2D illustrations, and the 3D Flyer draws 3D objects or the brand mascot.
+ */
+function artModeFor(input: BrandDirectionInput, edition: DirectionEditionKey): ArtMode {
+  if (edition === "shapes_flyer") return "shape_object";
+  if (edition === "2d_flyer") return "2d_object";
+  return input.visualMode === "3d_mascot" ? "3d_mascot" : "3d_object";
+}
 
 function escapeStaticHtml(text: string): string {
   return text
@@ -161,6 +179,16 @@ function buildVoicePrefix(input: BrandDirectionInput): string {
   );
 }
 
+/**
+ * The two letters of the logo tile on the close, when the brand has no logo: the first
+ * letters of the first two words ("Crumb House" is "CH"), or the first two letters of one word.
+ */
+function brandInitials(brandName: string): string {
+  const words = brandName.trim().split(/\s+/).filter(Boolean);
+  const letters = words.length > 1 ? `${words[0]!.charAt(0)}${words[1]!.charAt(0)}` : (words[0] ?? "").slice(0, 2);
+  return letters.toUpperCase() || "RV";
+}
+
 function buildPaletteCss(palette: PaletteSwatch[]): string {
   return palette
     .map(
@@ -170,16 +198,47 @@ function buildPaletteCss(palette: PaletteSwatch[]): string {
     .join("\n");
 }
 
+/**
+ * Small drawn spot illustrations, after a tip of the Revibe creator. Each slide type has its
+ * own, in a space that its layout keeps free, so a doodle never covers text. A doodle takes
+ * the ink colour of its slide.
+ */
+const DOODLES = {
+  bubbles: `<svg viewBox="0 0 150 150"><circle cx="44" cy="98" r="30"/><path d="M31 86a15 15 0 0 1 13-9"/><circle cx="106" cy="44" r="20"/><circle cx="120" cy="112" r="11"/></svg>`,
+  burst: `<svg viewBox="0 0 150 150"><path d="M75 16v28M75 106v28M16 75h28M106 75h28M33 33l20 20M97 97l20 20M117 33l-20 20M53 97l-20 20"/></svg>`,
+  squiggle: `<svg viewBox="0 0 150 150"><path d="M12 96c14-30 30-30 42 0s28 30 42 0 28-30 42 0"/><path d="M34 54c10-16 22-16 32 0"/></svg>`,
+  circles: `<svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="54"/><circle cx="75" cy="75" r="22"/></svg>`,
+  dots: `<svg viewBox="0 0 150 150"><path d="M30 30h1M75 30h1M120 30h1M30 75h1M75 75h1M120 75h1M30 120h1M75 120h1M120 120h1" stroke-width="16"/></svg>`,
+  arrow: `<svg viewBox="0 0 220 160"><path d="M16 28c44 4 100 18 134 66"/><path d="M116 98l38 2 4-38"/></svg>`,
+} as const;
+
+/** Icons for the brand links on the close. */
+const LINK_ICONS = {
+  handle: `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="5.5"/><path d="M21.5 16v2.5a3.5 3.5 0 0 0 7 0V16a12.5 12.5 0 1 0-5 10"/></svg>`,
+  website: `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M4 16h24M16 4c4 4 5 8 5 12s-1 8-5 12M16 4c-4 4-5 8-5 12s1 8 5 12"/></svg>`,
+} as const;
+
+/** The spot illustration in the top-right corner of each slide type. */
+const CORNER_DOODLE: Record<string, keyof typeof DOODLES> = {
+  purple_cow: "bubbles",
+  cast_point: "burst",
+  cast_flip: "squiggle",
+  speech_bubble: "circles",
+  checklist: "dots",
+  worked_sum: "burst",
+  comparison: "squiggle",
+};
+
 function buildRevibeHtml(params: {
   slug: string;
   brandName: string;
   handle: string;
   website: string;
   logoDataUri?: string | null;
+  surfaceTexture: SurfaceTextureId;
   roundedCorners: boolean;
   pairing: FontPairingOption;
   palette: PaletteSwatch[];
-  edition: DirectionEditionKey;
 }): string {
   const {
     slug,
@@ -187,15 +246,16 @@ function buildRevibeHtml(params: {
     handle,
     website,
     logoDataUri,
+    surfaceTexture,
     roundedCorners,
     pairing,
     palette,
-    edition,
   } = params;
 
   const rOuter = roundedCorners ? "24px" : "0px";
   const rInner = roundedCorners ? "12px" : "0px";
   const def = palette[0]!;
+  const textureCss = buildSurfaceTextureCss(surfaceTexture, def.ground);
   const safeLogo = logoDataUri && logoDataUri.startsWith("data:image/") ? escapeStaticHtml(logoDataUri) : null;
   const safeBrand = escapeStaticHtml(brandName);
   const safeHandle = escapeStaticHtml(handle || brandName);
@@ -208,20 +268,25 @@ function buildRevibeHtml(params: {
   const closeBrandHtml = `<div class="brand-lockup">${
     safeLogo
       ? `<img class="brand-lockup-img" src="${safeLogo}" alt="">`
-      : `<div class="brand-lockup-tile">${escapeStaticHtml(brandName.trim().slice(0, 2).toUpperCase() || "RV")}</div>`
-  }<div class="brand-lockup-meta"><div class="brand-lockup-name">${safeBrand}</div>${
-    safeWeb ? `<div class="brand-lockup-sub">${safeWeb}</div>` : ""
-  }</div></div>`;
+      : `<div class="brand-lockup-tile">${escapeStaticHtml(brandInitials(brandName))}</div>`
+  }<div class="brand-lockup-meta"><div class="brand-lockup-name">${safeBrand}</div></div></div>`;
 
-  const visualLayoutsHtml =
-    edition === "3d_flyer"
-      ? `
+  const ctaLinksHtml = `<div class="cta-links">${[
+    `<div class="cta-link"><span class="cta-icon">${LINK_ICONS.handle}</span><span>${safeHandle}</span></div>`,
+    safeWeb ? `<div class="cta-link"><span class="cta-icon">${LINK_ICONS.website}</span><span>${safeWeb}</span></div>` : "",
+  ].join("")}</div>`;
+
+  const cornerDoodle = (type: string) =>
+    `<div class="doodle doodle--corner" aria-hidden="true">${DOODLES[CORNER_DOODLE[type]!]}</div>`;
+
+  const artLayoutsHtml = `
   <!-- 1. purple_cow: Slide 1 thumbnail hero -->
   <section class="layout layout--purple_cow">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="50" style="height:290px;font-size:92px;line-height:1.02">
+    ${cornerDoodle("purple_cow")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="50" style="height:330px;font-size:104px;line-height:1.02">
       <h1>{{headline}}</h1>
     </div>
-    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:120px;font-size:38px;line-height:1.24;margin-top:20px;max-width:860px">
+    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:110px;font-size:40px;line-height:1.24;margin-top:18px;max-width:860px">
       <p>{{twist}}</p>
     </div>
     <div class="art-stage art-stage--hero">
@@ -231,7 +296,8 @@ function buildRevibeHtml(params: {
 
   <!-- 2. cast_point: headline top, copy left, 3D cutout right -->
   <section class="layout layout--cast_point">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
+    ${cornerDoodle("cast_point")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row">
@@ -250,7 +316,8 @@ function buildRevibeHtml(params: {
 
   <!-- 3. cast_flip: headline top, 3D cutout left, copy right -->
   <section class="layout layout--cast_flip">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
+    ${cornerDoodle("cast_flip")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row">
@@ -269,7 +336,8 @@ function buildRevibeHtml(params: {
 
   <!-- 4. speech_bubble: headline + speech card + copy left, 3D cutout right -->
   <section class="layout layout--speech_bubble">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
+    ${cornerDoodle("speech_bubble")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row" style="margin-top:28px">
@@ -293,7 +361,8 @@ function buildRevibeHtml(params: {
 
   <!-- 5. checklist: headline top, lead + 3D cutout left, 4 check items right -->
   <section class="layout layout--checklist">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
+    ${cornerDoodle("checklist")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row" style="margin-top:24px">
@@ -312,58 +381,13 @@ function buildRevibeHtml(params: {
         <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_4" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_4}}</p></div></div>
       </div>
     </div>
-  </section>`
-      : `
-  <!-- 1. hook_poster: pure typographic Slide 1 hook -->
-  <section class="layout layout--hook_poster">
-    <div class="ink-slab" style="margin-bottom:36px">
-      <div class="fit fit--slab" data-autofit data-slot="stat_tag" data-fit-min="24" style="height:66px;width:540px;font-size:34px;line-height:1.15;justify-content:center">
-        <p>{{stat_tag}}</p>
-      </div>
-    </div>
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="54" style="height:520px;font-size:108px;line-height:1.01;justify-content:center">
-      <h1>{{headline}}</h1>
-    </div>
-    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:190px;font-size:42px;line-height:1.26;margin-top:32px;max-width:880px">
-      <p>{{twist}}</p>
-    </div>
-  </section>
-
-  <!-- 2. big_statement: bold claim + concrete proof + ink-slab punchline -->
-  <section class="layout layout--big_statement">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="48" style="height:320px;font-size:88px;line-height:1.03">
-      <h2>{{headline}}</h2>
-    </div>
-    <div class="fit fit--body" data-autofit data-slot="body" data-fit-min="26" style="height:360px;font-size:44px;line-height:1.28;margin-top:32px;justify-content:flex-start">
-      <p>{{body}}</p>
-    </div>
-    <div class="ink-slab" style="margin-top:auto">
-      <div class="fit fit--slab" data-autofit data-slot="highlight_line" data-fit-min="24" style="height:96px;width:880px;font-size:36px;line-height:1.2;justify-content:center">
-        <p>{{highlight_line}}</p>
-      </div>
-    </div>
-  </section>
-
-  <!-- 3. checklist_card: full-width ledger checklist -->
-  <section class="layout layout--checklist_card">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:80px;line-height:1.03">
-      <h2>{{headline}}</h2>
-    </div>
-    <div class="fit fit--body" data-autofit data-slot="lead" data-fit-min="24" style="height:110px;font-size:36px;line-height:1.25;margin-top:16px">
-      <p>{{lead}}</p>
-    </div>
-    <div style="display:flex;flex-direction:column;gap:20px;margin-top:28px">
-      <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_1" data-fit-min="24" style="height:110px;font-size:36px;line-height:1.2;justify-content:center"><p>{{item_1}}</p></div></div>
-      <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_2" data-fit-min="24" style="height:110px;font-size:36px;line-height:1.2;justify-content:center"><p>{{item_2}}</p></div></div>
-      <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_3" data-fit-min="24" style="height:110px;font-size:36px;line-height:1.2;justify-content:center"><p>{{item_3}}</p></div></div>
-      <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_4" data-fit-min="24" style="height:110px;font-size:36px;line-height:1.2;justify-content:center"><p>{{item_4}}</p></div></div>
-    </div>
   </section>`;
 
-  const sharedLayoutsHtml = `
+  const textLayoutsHtml = `
   <!-- worked_sum: equation / cost breakdown card -->
   <section class="layout layout--worked_sum">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:80px;line-height:1.03">
+    ${cornerDoodle("worked_sum")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="sum-card" style="margin-top:28px">
@@ -383,7 +407,8 @@ function buildRevibeHtml(params: {
 
   <!-- comparison: side-by-side white/ink contrast cards -->
   <section class="layout layout--comparison">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:220px;font-size:80px;line-height:1.03">
+    ${cornerDoodle("comparison")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:220px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="compare-grid" style="margin-top:32px">
@@ -406,28 +431,30 @@ function buildRevibeHtml(params: {
     </div>
   </section>
 
-  <!-- cta_close: final offer + swiped ink-slab action + brand lockup -->
+  <!-- cta_close: final offer + action button + brand links + brand lockup -->
   <section class="layout layout--cta_close">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="52" style="height:360px;font-size:100px;line-height:1.01">
+    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="52" style="height:330px;font-size:100px;line-height:1.01">
       <h2>{{headline}}</h2>
     </div>
-    <div class="fit fit--body" data-autofit data-slot="offer" data-fit-min="26" style="height:220px;font-size:42px;line-height:1.28;margin-top:28px;max-width:860px;justify-content:flex-start">
+    <div class="fit fit--body" data-autofit data-slot="offer" data-fit-min="26" style="height:200px;font-size:42px;line-height:1.28;margin-top:24px;max-width:860px;justify-content:flex-start">
       <p>{{offer}}</p>
     </div>
-    <div class="ink-slab" style="margin-top:36px">
-      <div class="fit fit--slab" data-autofit data-slot="action_tag" data-fit-min="24" style="height:88px;width:680px;font-size:40px;line-height:1.15;justify-content:center">
-        <p>{{action_tag}}</p>
+    <div class="cta-row">
+      <div class="cta-button">
+        <div class="fit fit--slab" data-autofit data-slot="action_tag" data-fit-min="24" style="height:66px;width:560px;font-size:42px;line-height:1.15;justify-content:center">
+          <p>{{action_tag}}</p>
+        </div>
+        <span class="cta-arrow" aria-hidden="true">→</span>
       </div>
+      <div class="doodle doodle--cta" aria-hidden="true">${DOODLES.arrow}</div>
     </div>
+    ${ctaLinksHtml}
     <div style="margin-top:auto">
       ${closeBrandHtml}
     </div>
   </section>`;
 
-  const allTypes =
-    edition === "3d_flyer"
-      ? ["purple_cow", "cast_point", "cast_flip", "speech_bubble", "checklist", "worked_sum", "comparison", "cta_close"]
-      : ["hook_poster", "big_statement", "checklist_card", "worked_sum", "comparison", "cta_close"];
+  const allTypes = ["purple_cow", "cast_point", "cast_flip", "speech_bubble", "checklist", "worked_sum", "comparison", "cta_close"];
 
   const typeShowCss = allTypes
     .map((t) => `[data-type="${t}"] .layout--${t}{display:flex}`)
@@ -451,6 +478,7 @@ function buildRevibeHtml(params: {
   --font-body:${JSON.stringify(pairing.bodyFamily)},sans-serif;
 }
 ${buildPaletteCss(palette)}
+${textureCss}
 *{box-sizing:border-box}
 html,body{margin:0;padding:0;width:1080px;height:1350px;overflow:hidden}
 body{
@@ -459,7 +487,6 @@ body{
   font-family:var(--font-body);
   font-weight:${pairing.bodyWeight};
   -webkit-font-smoothing:antialiased;
-  font-variant-numeric:tabular-nums;
 }
 .slide{
   position:relative;
@@ -536,14 +563,95 @@ ${typeShowCss}
   color:var(--card-ink);
 }
 
-/* Unvibe creative highlight: a solid slab of ink swiped behind a key phrase. */
-.ink-slab{
+/* Spot illustrations (see DOODLES) */
+.doodle{
+  position:absolute;
+  pointer-events:none;
+}
+.doodle svg{
+  display:block;
+  width:100%;
+  height:100%;
+  fill:none;
+  stroke:var(--ink);
+  stroke-width:7;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.doodle--corner{
+  top:0;
+  right:0;
+  width:112px;
+  height:112px;
+}
+/* A headline next to a corner doodle keeps the doodle's space free. */
+.fit--beside-doodle{
+  width:820px;
+}
+
+/* The close: the action as a button with a block shadow, then the brand links. */
+.cta-row{
+  display:flex;
+  align-items:center;
+  gap:28px;
+  margin-top:40px;
+}
+.cta-button{
   display:inline-flex;
-  align-self:flex-start;
+  align-items:center;
+  gap:20px;
   background:var(--card-bg);
   color:var(--card-ink);
-  padding:14px 30px;
+  padding:20px 36px;
   border-radius:var(--r-inner);
+  box-shadow:12px 12px 0 var(--accent);
+}
+.cta-arrow{
+  font-family:var(--font-display);
+  font-size:48px;
+  line-height:1;
+}
+.doodle--cta{
+  position:relative;
+  width:150px;
+  height:110px;
+  transform:scaleX(-1) rotate(-8deg);
+}
+.cta-links{
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  margin-top:48px;
+  font-family:var(--font-body);
+  font-weight:${pairing.bodyBoldWeight};
+  font-size:34px;
+  line-height:1.2;
+  color:var(--ink);
+}
+.cta-link{
+  display:flex;
+  align-items:center;
+  gap:16px;
+}
+.cta-icon{
+  width:48px;
+  height:48px;
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:var(--card-bg);
+  color:var(--card-ink);
+  border-radius:var(--r-inner);
+}
+.cta-icon svg{
+  width:30px;
+  height:30px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:2.6;
+  stroke-linecap:round;
+  stroke-linejoin:round;
 }
 
 /* Split two-column stage */
@@ -576,7 +684,19 @@ ${typeShowCss}
   align-items:flex-end;
   justify-content:center;
   flex:none;
-  overflow:hidden;
+  padding-bottom:18px;
+}
+/* A flat contact shadow, so that the picture stands on the slide and does not float. */
+.art-stage::after{
+  content:"";
+  position:absolute;
+  left:50%;
+  bottom:0;
+  width:64%;
+  height:36px;
+  transform:translateX(-50%);
+  border-radius:50%;
+  background:rgba(0,0,0,0.2);
 }
 .art-stage--hero{
   width:952px;
@@ -588,11 +708,23 @@ ${typeShowCss}
   height:680px;
 }
 .art-img{
+  position:relative;
+  z-index:1;
   width:100%;
   height:100%;
   object-fit:contain;
   object-position:center bottom;
   display:block;
+}
+/* On the point slides, the edge of the slide cuts a wide picture. */
+.layout--cast_point .art-stage--side,
+.layout--speech_bubble .art-stage--side{
+  width:560px;
+  margin-right:-100px;
+}
+.layout--cast_flip .art-stage--side{
+  width:560px;
+  margin-left:-100px;
 }
 
 /* Cards & speech bubble (no gradients, no thick side borders) */
@@ -681,11 +813,6 @@ ${typeShowCss}
   font-size:44px;
   line-height:1.05;
 }
-.brand-lockup-sub{
-  font-size:28px;
-  font-weight:${pairing.bodyBoldWeight};
-  margin-top:4px;
-}
 
 /* Footer row on every slide (60px safe margins, no band behind it) */
 .footer-bar{
@@ -742,8 +869,8 @@ ${typeShowCss}
 </head>
 <body data-role="{{slide_role}}" data-type="{{slide_type}}" data-palette="{{slide_palette}}">
 <div class="slide">
-${visualLayoutsHtml}
-${sharedLayoutsHtml}
+${artLayoutsHtml}
+${textLayoutsHtml}
   <footer class="footer-bar">
     <div class="footer-left">${logoMarkHtml}<span>${safeHandle}</span></div>
     ${safeWeb ? `<div class="footer-web">${safeWeb}</div>` : `<div></div>`}
@@ -769,7 +896,22 @@ function buildRevibeSchema(params: {
   const { slug, input, pairing, palette, edition, hasCharacterSheet } = params;
   const voice = buildVoicePrefix(input);
 
-  const sharedSlots: Record<string, SlotDef> = {
+  const visualMode = artModeFor(input, edition);
+  const editionName = visualMode === "shape_object" ? "Shapes" : visualMode === "2d_object" ? "2D" : "3D";
+  const medium = visualMode === "shape_object" ? "flat shape" : visualMode === "2d_object" ? "2D" : "3D";
+  const mascotContext =
+    visualMode === "3d_mascot" && input.characterBrief?.trim()
+      ? `Feature the recurring 3D mascot (${input.characterBrief.trim()}) acting out the point with physical props.`
+      : visualMode === "2d_object"
+        ? "Describe one bold, flat 2D object or visual metaphor with zero text inside the illustration."
+        : "Describe one bold, physical 3D studio object or visual metaphor with zero text inside the illustration.";
+  const artPrompt = visualMode === "2d_object" ? "1-sentence flat 2D illustration prompt." : "1-sentence 3D studio cutout scene prompt.";
+  const artGuidance =
+    visualMode === "shape_object"
+      ? `Pick the one shape id from this list that fits this slide's point best (return only the id): ${SHAPE_IDS.join(", ")}.`
+      : `${artPrompt} ${mascotContext} Never ask for text, labels or background boxes in the image.`;
+
+  const slots: Record<string, SlotDef> = {
     headline: {
       type: "short_text",
       soft_char_limit: 42,
@@ -835,234 +977,127 @@ function buildRevibeSchema(params: {
       type: "auto",
       applies_to: "all_slides",
     },
-  };
-
-  if (edition === "3d_flyer") {
-    const mascotContext =
-      input.visualMode === "3d_mascot" && input.characterBrief?.trim()
-        ? `Feature the recurring 3D mascot (${input.characterBrief.trim()}) acting out the point with physical props.`
-        : "Describe one bold, physical 3D studio object or visual metaphor with zero text inside the illustration.";
-
-    const slots: Record<string, SlotDef> = {
-      ...sharedSlots,
-      twist: {
-        type: "short_text",
-        soft_char_limit: 78,
-        applies_to: "slide_1_only",
-        guidance: "One short curiosity twist or contrast sentence under the Slide 1 hook (max 14 words).",
-      },
-      body: {
-        type: "paragraph",
-        soft_char_limit: 120,
-        applies_to: "middle_slides",
-        guidance: `${voice} One or two crisp sentences (under 22 words total). One idea per slide.`,
-      },
-      quote: {
-        type: "short_text",
-        soft_char_limit: 68,
-        applies_to: "middle_slides",
-        guidance: "A punchy quote, objection or character line wrapped in smart quotation marks (“…”).",
-      },
-      lead: {
-        type: "short_text",
-        soft_char_limit: 52,
-        applies_to: "middle_slides",
-        guidance: "One short sentence framing what the checklist proves.",
-      },
-      item_1: {
-        type: "short_text",
-        soft_char_limit: 34,
-        applies_to: "middle_slides",
-        guidance: "Checklist row 1, prefixed with ✓ or ✗ (2 to 5 words).",
-      },
-      item_2: {
-        type: "short_text",
-        soft_char_limit: 34,
-        applies_to: "middle_slides",
-        guidance: "Checklist row 2, prefixed with ✓ or ✗ (2 to 5 words).",
-      },
-      item_3: {
-        type: "short_text",
-        soft_char_limit: 34,
-        applies_to: "middle_slides",
-        guidance: "Checklist row 3, prefixed with ✓ or ✗ (2 to 5 words).",
-      },
-      item_4: {
-        type: "short_text",
-        soft_char_limit: 34,
-        applies_to: "middle_slides",
-        guidance: "Checklist row 4, prefixed with ✓ or ✗ (2 to 5 words).",
-      },
-      art: {
-        type: "image",
-        soft_char_limit: 135,
-        applies_to: "all_slides",
-        guidance: `1-sentence 3D studio cutout scene prompt. ${mascotContext} Never ask for text, labels or background boxes in the image.`,
-      },
-    };
-
-    const slideTypes: Record<string, SlideTypeDef> = {
-      purple_cow: {
-        slots: ["headline", "twist", "art"],
-        guidance:
-          "Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected 3D visual metaphor belonging to the topic. A plain title card is a failure.",
-        soft_char_limits: { headline: 44 },
-      },
-      cast_point: {
-        slots: ["headline", "body", "art"],
-        guidance: "Single point with copy on the left and 3D visual on the right.",
-      },
-      cast_flip: {
-        slots: ["headline", "body", "art"],
-        guidance: "Single point with 3D visual on the left and copy on the right. Alternate with cast_point so layouts vary.",
-      },
-      speech_bubble: {
-        slots: ["headline", "quote", "body", "art"],
-        guidance: "A quote or common myth in a speech bubble answered directly beside the 3D character/object.",
-      },
-      checklist: {
-        slots: ["headline", "lead", "item_1", "item_2", "item_3", "item_4", "art"],
-        guidance: "Four crisp ✓ / ✗ items showing what goes in and what stays out.",
-      },
-      worked_sum: {
-        slots: ["headline", "formula_lines", "verdict", "takeaway"],
-        guidance: "Worked equation or breakdown on a solid card. Vary the carousel by mixing this with visual slides.",
-      },
-      comparison: {
-        slots: ["headline", "left_title", "left_body", "right_title", "right_body"],
-        guidance: "Side-by-side comparison cards contrasting the usual shortcut with the real thing.",
-      },
-      cta_close: {
-        slots: ["headline", "offer", "action_tag"],
-        guidance: "Final slide. Direct call to action, clear offer, and short highlighted action slab.",
-        soft_char_limits: { headline: 36 },
-      },
-    };
-
-    const visualMode = input.visualMode === "3d_mascot" ? "3d_mascot" : "3d_object";
-
-    return {
-      template_id: slug,
-      name: `${input.brandName.trim()} — Revibe 3D`,
-      group: input.brandName.trim(),
-      direction: "revibe",
-      description: `Revibe 3D · ${pairing.displayFamily} · ${palette.length} colours · ${visualMode === "3d_mascot" ? "3D mascot" : "3D objects"}.`,
-      width: 1080,
-      height: 1350,
-      min_slides: 4,
-      max_slides: 9,
-      fonts: pairing.fonts,
-      palette,
-      visuals: {
-        mode: visualMode,
-        ...(input.characterBrief?.trim() ? { character_brief: input.characterBrief.trim() } : {}),
-        ...(hasCharacterSheet ? { character_sheet: "character-sheet.png" } : {}),
-      },
-      slide_types: slideTypes,
-      slots,
-    };
-  }
-
-  // bold_type edition (zero image slots)
-  const slots: Record<string, SlotDef> = {
-    ...sharedSlots,
-    stat_tag: {
-      type: "short_text",
-      soft_char_limit: 32,
-      applies_to: "slide_1_only",
-      guidance: "Short 2 to 5 word concrete tension or figure inside the top ink slab (not a generic eyebrow like 'INTRODUCTION').",
-    },
     twist: {
       type: "short_text",
-      soft_char_limit: 90,
+      soft_char_limit: 78,
       applies_to: "slide_1_only",
-      guidance: "One punchy twist sentence underneath the Slide 1 poster headline.",
+      guidance: "One short curiosity twist or contrast sentence under the Slide 1 hook (max 14 words).",
     },
     body: {
       type: "paragraph",
-      soft_char_limit: 145,
+      soft_char_limit: 120,
       applies_to: "middle_slides",
-      guidance: `${voice} Two concrete sentences (under 25 words).`,
+      guidance: `${voice} One or two crisp sentences (under 22 words total). One idea per slide.`,
     },
-    highlight_line: {
-      type: "short_text",
-      soft_char_limit: 56,
-      applies_to: "middle_slides",
-      guidance: "One memorable takeaway phrase inside the bottom swiped ink slab.",
-    },
-    lead: {
+    quote: {
       type: "short_text",
       soft_char_limit: 68,
       applies_to: "middle_slides",
-      guidance: "One short sentence framing the checklist.",
+      guidance: "A punchy quote, objection or character line wrapped in smart quotation marks (“…”).",
+    },
+    lead: {
+      type: "short_text",
+      soft_char_limit: 52,
+      applies_to: "middle_slides",
+      guidance: "One short sentence framing what the checklist proves.",
     },
     item_1: {
       type: "short_text",
-      soft_char_limit: 44,
+      soft_char_limit: 34,
       applies_to: "middle_slides",
-      guidance: "Checklist row 1, prefixed with ✓ or ✗.",
+      guidance: "Checklist row 1, prefixed with ✓ or ✗ (2 to 5 words).",
     },
     item_2: {
       type: "short_text",
-      soft_char_limit: 44,
+      soft_char_limit: 34,
       applies_to: "middle_slides",
-      guidance: "Checklist row 2, prefixed with ✓ or ✗.",
+      guidance: "Checklist row 2, prefixed with ✓ or ✗ (2 to 5 words).",
     },
     item_3: {
       type: "short_text",
-      soft_char_limit: 44,
+      soft_char_limit: 34,
       applies_to: "middle_slides",
-      guidance: "Checklist row 3, prefixed with ✓ or ✗.",
+      guidance: "Checklist row 3, prefixed with ✓ or ✗ (2 to 5 words).",
     },
     item_4: {
       type: "short_text",
-      soft_char_limit: 44,
+      soft_char_limit: 34,
       applies_to: "middle_slides",
-      guidance: "Checklist row 4, prefixed with ✓ or ✗.",
+      guidance: "Checklist row 4, prefixed with ✓ or ✗ (2 to 5 words).",
+    },
+    art: {
+      type: "image",
+      soft_char_limit: 135,
+      applies_to: "all_slides",
+      guidance: artGuidance,
     },
   };
 
   const slideTypes: Record<string, SlideTypeDef> = {
-    hook_poster: {
-      slots: ["stat_tag", "headline", "twist"],
-      guidance: "Slide 1 poster hook. Open with a surprising concrete claim that stops the scroll.",
-      soft_char_limits: { headline: 48 },
+    purple_cow: {
+      slots: ["headline", "twist", "art"],
+      guidance:
+        `Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected ${medium} visual metaphor belonging to the topic. A plain title card is a failure.`,
+      soft_char_limits: { headline: 44 },
     },
-    big_statement: {
-      slots: ["headline", "body", "highlight_line"],
-      guidance: "Single bold claim backed by a concrete fact and a swiped ink-slab takeaway.",
+    cast_point: {
+      slots: ["headline", "body", "art"],
+      guidance: `Single point with copy on the left and ${medium} visual on the right.`,
     },
-    checklist_card: {
-      slots: ["headline", "lead", "item_1", "item_2", "item_3", "item_4"],
-      guidance: "Four crisp ✓ / ✗ rows contrasting what works and what gets cut.",
+    cast_flip: {
+      slots: ["headline", "body", "art"],
+      guidance: `Single point with ${medium} visual on the left and copy on the right. Alternate with cast_point so layouts vary.`,
+    },
+    speech_bubble: {
+      slots: ["headline", "quote", "body", "art"],
+      guidance: `A quote or common myth in a speech bubble answered directly beside the ${medium} character/object.`,
+    },
+    checklist: {
+      slots: ["headline", "lead", "item_1", "item_2", "item_3", "item_4", "art"],
+      guidance: "Four crisp ✓ / ✗ items showing what goes in and what stays out.",
     },
     worked_sum: {
       slots: ["headline", "formula_lines", "verdict", "takeaway"],
-      guidance: "Worked equation or breakdown on a solid card.",
+      guidance: "Worked equation or breakdown on a solid card. Vary the carousel by mixing this with visual slides.",
     },
     comparison: {
       slots: ["headline", "left_title", "left_body", "right_title", "right_body"],
-      guidance: "Side-by-side comparison cards.",
+      guidance: "Side-by-side comparison cards contrasting the usual shortcut with the real thing.",
     },
     cta_close: {
       slots: ["headline", "offer", "action_tag"],
-      guidance: "Final slide. Direct call to action, clear offer, and highlighted action slab.",
+      guidance: "Final slide. Direct call to action, clear offer, and short highlighted action slab.",
       soft_char_limits: { headline: 36 },
     },
   };
 
+  const artLabel = {
+    "3d_mascot": "3D mascot",
+    "3d_object": "3D objects",
+    "2d_object": "2D illustrations",
+    shape_object: "flat shape art",
+  }[visualMode];
+
   return {
     template_id: slug,
-    name: `${input.brandName.trim()} — Revibe Type`,
+    name: `${input.brandName.trim()} — Revibe ${editionName}`,
     group: input.brandName.trim(),
     direction: "revibe",
-    description: `Revibe Type · ${pairing.displayFamily} · ${palette.length} colours · text only.`,
+    description: `Revibe ${editionName} · ${pairing.displayFamily} · ${palette.length} colours · ${artLabel}.`,
     width: 1080,
     height: 1350,
     min_slides: 4,
     max_slides: 9,
     fonts: pairing.fonts,
     palette,
+    visuals: {
+      mode: visualMode,
+      // Only the 3D Flyer can have a mascot, so 2D and Shapes never keep the character brief.
+      ...(visualMode !== "2d_object" && visualMode !== "shape_object" && input.characterBrief?.trim()
+        ? { character_brief: input.characterBrief.trim() }
+        : {}),
+      ...(hasCharacterSheet ? { character_sheet: "character-sheet.png" } : {}),
+    },
     slide_types: slideTypes,
     slots,
   };
@@ -1075,123 +1110,72 @@ function buildOriginalCopy(
   const brand = input.brandName.trim();
   const action = input.website.trim() || input.handle.trim() || `Try ${brand} →`;
 
-  if (edition === "3d_flyer") {
-    const slides = [
-      {
-        slide_index: 1,
-        type: "purple_cow",
-        headline: "36 hours for one honest result.",
-        twist: `Why ${brand} refuses the ten-minute shortcut. Swipe for the proof.`,
-        art: `3D studio sculpture metaphor for ${brand}`,
-      },
-      {
-        slide_index: 2,
-        type: "cast_point",
-        headline: "Built by craft, not templates.",
-        body: "Most defaults look identical in two seconds. Specific work earns trust before the second slide.",
-        art: `3D studio scene showing hands-on craft for ${brand}`,
-      },
-      {
-        slide_index: 3,
-        type: "cast_flip",
-        headline: "Every part has one clear job.",
-        body: "When nothing is filler, people read to the end and remember who made it.",
-        art: `3D precision mechanism cutout for ${brand}`,
-      },
-      {
-        slide_index: 4,
-        type: "speech_bubble",
-        headline: "Zero rush jobs.",
-        quote: "“Why not ship the default version today?”",
-        body: "Because fixing generic work later costs twice as much as doing it right once.",
-        art: `3D character reacting beside speech bubble for ${brand}`,
-      },
-      {
-        slide_index: 5,
-        type: "checklist",
-        headline: "Just the real ingredients.",
-        lead: "That is the whole recipe.",
-        item_1: "✓ Real facts & figures",
-        item_2: "✓ Clear point of view",
-        item_3: "✗ Hype adjectives",
-        item_4: "✗ Washed-out filler",
-        art: `3D studio checklist prop for ${brand}`,
-      },
-      {
-        slide_index: 6,
-        type: "worked_sum",
-        headline: "The maths.",
-        formula_lines: "Clear brief\n+ sharp constraints\n+ patient craft",
-        verdict: `= ${brand} standard`,
-        takeaway: "You pay for substance, not noise.",
-      },
-      {
-        slide_index: 7,
-        type: "comparison",
-        headline: "Shortcut vs. craft.",
-        left_title: "Rushed default",
-        left_body: "Same slogans as everyone else. Forgotten before the scroll stops.",
-        right_title: `${brand} way`,
-        right_body: "Concrete proof, unmistakable voice, built to last.",
-      },
-      {
-        slide_index: 8,
-        type: "cta_close",
-        headline: "Start with one real step.",
-        offer: `${input.brandBrief.trim() || `Built by ${brand} for people who notice the difference.`}`,
-        action_tag: action,
-      },
-    ];
-    return { slide_count: slides.length, slides };
-  }
-
+  const mode = artModeFor(input, edition);
+  const medium = mode === "2d_object" ? "2D" : "3D";
+  const artFor = (shapeId: string, desc: string) => (mode === "shape_object" ? shapeId : desc);
   const slides = [
     {
       slide_index: 1,
-      type: "hook_poster",
-      stat_tag: `${brand} · House standard`,
-      headline: "Stop sounding like every default.",
-      twist: "One specific claim beats three polite adjectives every single time.",
+      type: "purple_cow",
+      headline: "36 hours for one honest result.",
+      twist: `Why ${brand} refuses the ten-minute shortcut. Swipe for the proof.`,
+      art: artFor("ball_card", `${medium} studio sculpture metaphor for ${brand}`),
     },
     {
       slide_index: 2,
-      type: "big_statement",
-      headline: "Say what happens next.",
-      body: "People scroll past vague promises. Give them the real figure, the real time and the real trade-off.",
-      highlight_line: "Show quality — never claim it.",
+      type: "cast_point",
+      headline: "Built by craft, not templates.",
+      body: "Most defaults look identical in two seconds. Specific work earns trust before the second slide.",
+      art: artFor("compass", `${medium} studio scene showing hands-on craft for ${brand}`),
     },
     {
       slide_index: 3,
-      type: "checklist_card",
-      headline: "What stays in.",
-      lead: "Cut everything that does no work.",
-      item_1: "✓ Concrete nouns and real numbers",
-      item_2: "✓ Contrast calculated, never eyeballed",
-      item_3: "✗ Purple gradients and hype words",
-      item_4: "✗ Fake 01 / 02 / 03 decoration",
+      type: "cast_flip",
+      headline: "Every part has one clear job.",
+      body: "When nothing is filler, people read to the end and remember who made it.",
+      art: artFor("lightbulb", `${medium} precision mechanism cutout for ${brand}`),
     },
     {
       slide_index: 4,
-      type: "worked_sum",
-      headline: "The maths.",
-      formula_lines: "Real brief\n+ sharp constraints\n+ honest numbers",
-      verdict: `= ${brand} clarity`,
-      takeaway: "Every line earns its space on the slide.",
+      type: "speech_bubble",
+      headline: "Zero rush jobs.",
+      quote: "“Why not ship the default version today?”",
+      body: "Because fixing generic work later costs twice as much as doing it right once.",
+      art: artFor("chat_bubbles", `${medium} character reacting beside speech bubble for ${brand}`),
     },
     {
       slide_index: 5,
-      type: "comparison",
-      headline: "Noise vs. signal.",
-      left_title: "Generic copy",
-      left_body: "Three buzzwords in bubbles that anyone could paste.",
-      right_title: `${brand}`,
-      right_body: "One sentence that only you could stand behind.",
+      type: "checklist",
+      headline: "Just the real ingredients.",
+      lead: "That is the whole recipe.",
+      item_1: "✓ Real facts & figures",
+      item_2: "✓ Clear point of view",
+      item_3: "✗ Hype adjectives",
+      item_4: "✗ Washed-out filler",
+      art: artFor("clipboard", `${medium} studio checklist prop for ${brand}`),
     },
     {
       slide_index: 6,
+      type: "worked_sum",
+      headline: "The maths.",
+      formula_lines: "Clear brief\n+ sharp constraints\n+ patient craft",
+      verdict: `= ${brand} standard`,
+      takeaway: "You pay for substance, not noise.",
+    },
+    {
+      slide_index: 7,
+      type: "comparison",
+      headline: "Shortcut vs. craft.",
+      left_title: "Rushed default",
+      left_body: "Same slogans as everyone else. Forgotten before the scroll stops.",
+      right_title: `${brand} way`,
+      right_body: "Concrete proof, unmistakable voice, built to last.",
+    },
+    {
+      slide_index: 8,
       type: "cta_close",
-      headline: "Ready when you are.",
-      offer: `${input.brandBrief.trim() || `See how ${brand} puts it to work.`}`,
+      headline: "Start with one real step.",
+      offer: `${input.brandBrief.trim() || `Built by ${brand} for people who notice the difference.`}`,
       action_tag: action,
     },
   ];
@@ -1233,10 +1217,10 @@ export function compileRevibeDirection(
       handle: input.handle.trim(),
       website: input.website.trim(),
       logoDataUri: input.logoDataUri,
+      surfaceTexture: input.surfaceTexture,
       roundedCorners: input.roundedCorners,
       pairing,
       palette,
-      edition,
     });
 
     return {

@@ -7,38 +7,79 @@
    ====================================================================== */
 
 export function createDirectionsModule(deps) {
-  const { api, esc, ic, plural, toast, onTemplatesCreated } = deps;
+  const { api, esc, ic, plural, toast, templates, tones, onTemplatesCreated, onCreditsChanged } = deps;
+
+  const TWO_COLOR_META = {
+    editorial_paper: { labels: ["Paper", "Accent"], defaults: ["#F7F3EC", "#B84A27"] },
+    dark_editorial: { labels: ["Ground", "Accent"], defaults: ["#0D0E12", "#FF5A3C"] },
+    quote_cards: { labels: ["Canvas", "Accent"], defaults: ["#ECEAE4", "#1D4ED8"] },
+  };
+
+  const FALLBACK_TEXTURES = [
+    { id: "none", label: "Clean", hint: "Flat digital ground with no surface grain." },
+    { id: "paper_grain", label: "Paper grain", hint: "Subtle tactile paper noise so slides feel printed." },
+    { id: "dot_grid", label: "Dot grid", hint: "Micro-dot stationery grid behind each card." },
+    { id: "editorial_grid", label: "Editorial grid", hint: "Architectural hairline grid like a print broadsheet." },
+  ];
+
+  const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 
   const blankForm = () => ({
     brandId: null, // the brand that gets the new styles, or null for a new brand
-    directionId: "revibe",
+    directionId: "editorial_paper",
     brandName: "",
     brandBrief: "",
+    toneKey: "plain_simple",
     handle: "",
     website: "",
-    palettePresetId: "lagos_flyer",
+    palettePresetId: "warm_rust",
     useCustomColors: false,
     customColors: ["#F5B700", "#D7261E", "#0B7A5C", "#163B88", "#5B2A9D"],
-    fontPairingId: "archivo_radio",
+    themeColors: {
+      editorial_paper: [...TWO_COLOR_META.editorial_paper.defaults],
+      dark_editorial: [...TWO_COLOR_META.dark_editorial.defaults],
+      quote_cards: [...TWO_COLOR_META.quote_cards.defaults],
+    },
+    fontPairingId: "garamond_radio",
+    surfaceTexture: "paper_grain",
+    textureTouched: false,
     roundedCorners: false,
     logoDataUri: null,
     logoName: "",
+    brandPhotos: [],
+    coverPhotoId: null,
+    coverPhotoDataUri: null,
+    coverPhotoName: "",
     visualMode: "3d_object",
     characterBrief: "",
     characterSheetDataUrl: null,
     characterSheetMocked: false,
     sheetBusy: false,
-    editions: { "3d_flyer": true, bold_type: true },
+    editions: {
+      "3d_flyer": true,
+      "2d_flyer": false,
+      "shapes_flyer": false,
+      paper_editorial: true,
+      dark_editorial: true,
+      quote_cards: true,
+    },
     busy: false,
     error: "",
   });
 
+  function activeColorsFor(f, dirId) {
+    return TWO_COLOR_META[dirId] ? f.themeColors[dirId] : f.customColors;
+  }
+
   const ui = {
     loaded: false,
     directions: [],
+    upcoming: [],
+    textures: [...FALLBACK_TEXTURES],
     imagesMode: "mock",
     form: blankForm(),
     created: null,
+    sampleEdition: null, // the edition of the sample carousel in the theme section, or null for the first
   };
 
   /** The image of a stored file as a data URL, so that the form can send it back. */
@@ -57,13 +98,17 @@ export function createDirectionsModule(deps) {
   /**
    * Starts the form for a brand: its details and its last direction choices
    * carry over. Null starts a blank form for a new brand. The form keeps its
-   * state while the brand stays the same.
+   * state while the brand stays the same. Each visit opens on the form, not on
+   * the screen of the last styles that the form made.
    */
   async function useBrand(brand) {
     const id = brand ? brand.id : null;
-    if (ui.form.brandId === id) return;
-    const f = blankForm();
     ui.created = null;
+    if (ui.form.brandId === id) {
+      if (brand) ui.form.brandPhotos = brand.photos || [];
+      return;
+    }
+    const f = blankForm();
     ui.form = f;
     if (!brand) return;
     const s = brand.direction_settings || {};
@@ -71,10 +116,12 @@ export function createDirectionsModule(deps) {
       brandId: brand.id,
       brandName: brand.name,
       brandBrief: brand.brief,
+      toneKey: brand.tone_key || tones?.ui.defaultToneId || "plain_simple",
       handle: brand.handle,
       website: brand.website,
       logoDataUri: brand.logo,
       logoName: brand.logo ? "Brand logo" : "",
+      brandPhotos: brand.photos || [],
       roundedCorners: Boolean(s.rounded_corners),
       characterBrief: s.character_brief || "",
     });
@@ -84,7 +131,12 @@ export function createDirectionsModule(deps) {
     }
     if (s.palette_preset_id) f.palettePresetId = s.palette_preset_id;
     if (s.font_pairing_id) f.fontPairingId = s.font_pairing_id;
-    if (s.visual_mode) f.visualMode = s.visual_mode;
+    if (s.surface_texture) {
+      f.surfaceTexture = s.surface_texture;
+      f.textureTouched = true;
+    }
+    // An old brand can keep "type_only" from the removed Bold Type style. It gets the default.
+    if (s.visual_mode === "3d_mascot") f.visualMode = "3d_mascot";
     if (brand.mascot_url) {
       try {
         f.characterSheetDataUrl = await dataUrlOf(brand.mascot_url);
@@ -94,32 +146,271 @@ export function createDirectionsModule(deps) {
     }
   }
 
+  /** Aligns preset, font, texture and edition selections with a chosen theme. */
+  function syncThemeDefaults(dir) {
+    if (!dir) return;
+    const f = ui.form;
+    f.directionId = dir.id;
+    if (!dir.palettePresets.some((p) => p.id === f.palettePresetId) && dir.palettePresets[0]) {
+      f.palettePresetId = dir.palettePresets[0].id;
+    }
+    if (!dir.fontPairings.some((fp) => fp.id === f.fontPairingId) && dir.fontPairings[0]) {
+      f.fontPairingId = dir.fontPairings[0].id;
+    }
+    if (!f.textureTouched) {
+      f.surfaceTexture = dir.defaultTexture || "none";
+    }
+    const anyChecked = dir.editions.some((ed) => Boolean(f.editions[ed.key]));
+    if (!anyChecked && dir.editions[0]) {
+      f.editions[dir.editions[0].key] = true;
+    }
+  }
+
   async function load() {
-    const res = await api("/api/directions").catch(() => ({ directions: [], imagesMode: "mock" }));
+    const res = await api("/api/directions").catch(() => ({ directions: [], upcoming: [], textures: FALLBACK_TEXTURES, imagesMode: "mock" }));
     ui.directions = res.directions || [];
+    ui.upcoming = res.upcoming || [];
+    ui.textures = res.textures && res.textures.length ? res.textures : [...FALLBACK_TEXTURES];
     ui.imagesMode = res.imagesMode || "mock";
     ui.loaded = true;
-    const cur = currentDirection();
-    if (cur) {
-      ui.form.directionId = cur.id;
-      if (!cur.palettePresets.some((p) => p.id === ui.form.palettePresetId) && cur.palettePresets[0]) {
-        ui.form.palettePresetId = cur.palettePresets[0].id;
-      }
-      if (!cur.fontPairings.some((f) => f.id === ui.form.fontPairingId) && cur.fontPairings[0]) {
-        ui.form.fontPairingId = cur.fontPairings[0].id;
-      }
-    }
+    syncThemeDefaults(currentDirection());
   }
 
   function currentDirection() {
     return ui.directions.find((d) => d.id === ui.form.directionId) || ui.directions[0] || null;
   }
 
-  function modeNote() {
+  function firstPreviewOf(dir) {
+    const previews = (dir && dir.previews) || {};
+    for (const ed of dir.editions || []) {
+      if (previews[ed.key] && previews[ed.key][0]) return previews[ed.key][0];
+    }
+    return null;
+  }
+
+  /** Miniature slide preview for coming-soon theme placeholder cards. */
+  function upcomingThumb(kind) {
+    if (kind === "dark_editorial") {
+      return `<div class="dir-soon-art dir-soon-art--dark" aria-hidden="true">
+        <span class="ds-bar"></span>
+        <span class="ds-serif">Aa</span>
+        <span class="ds-line"></span>
+        <span class="ds-line is-short"></span>
+      </div>`;
+    }
+    return `<div class="dir-soon-art dir-soon-art--quote" aria-hidden="true">
+      <div class="ds-card">
+        <div class="ds-head"><span class="ds-dot"></span><span class="ds-line is-short"></span></div>
+        <span class="ds-line"></span>
+        <span class="ds-line"></span>
+        <span class="ds-line is-mid"></span>
+      </div>
+    </div>`;
+  }
+
+  function themePicker(active) {
+    if (ui.directions.length <= 1 && !ui.upcoming.length) return "";
+    const liveCards = ui.directions
+      .map((d) => {
+        const cover = firstPreviewOf(d);
+        const on = d.id === active.id;
+        const isPremium = d.tier === "premium";
+        return `<button type="button" class="dir-theme-card${isPremium ? " is-premium" : ""}" data-dir-pick="${esc(d.id)}" aria-pressed="${on}">
+          ${
+            cover
+              ? `<img class="dir-theme-thumb" src="${esc(cover)}" alt="" width="540" height="675">`
+              : `<div class="dir-soon-art" aria-hidden="true"></div>`
+          }
+          <div class="dir-theme-body">
+            <div class="dir-theme-top">
+              <strong>${esc(d.name)}</strong>
+              ${isPremium ? `<span class="premium-pill">Premium</span>` : ""}
+              ${on ? `<span class="badge" data-tone="info">${ic("check")}Selected</span>` : ""}
+            </div>
+            <span class="xs muted">${esc(d.tagline)}</span>
+            ${
+              isPremium
+                ? `<span class="xs dir-token-hint">6 AI credits / carousel (Shapes included)</span>`
+                : `<span class="xs muted">Included · 0 AI credits</span>`
+            }
+          </div>
+        </button>`;
+      })
+      .join("");
+    const soonCards = ui.upcoming
+      .map(
+        (u) => `<div class="dir-theme-card is-soon" aria-disabled="true">
+          ${upcomingThumb(u.previewKind)}
+          <div class="dir-theme-body">
+            <div class="dir-theme-top"><strong>${esc(u.name)}</strong><span class="soon-pill">Soon</span></div>
+            <span class="xs muted">${esc(u.tagline)}</span>
+          </div>
+        </div>`,
+      )
+      .join("");
+    return `<section class="dir-picker" aria-label="Themes">
+      <span class="sect-label" style="margin:0">Pick a theme</span>
+      <div class="dir-theme-grid">${liveCards}${soonCards}</div>
+    </section>`;
+  }
+
+  function premiumNote(dir) {
+    if (!dir || dir.tier !== "premium") return "";
+    const detail = dir.usageNote || "Uses more tokens per carousel.";
+    return `<p class="note dir-premium-note" data-tone="warn">${ic("alert")}<span><strong>Premium theme — uses more tokens.</strong> ${esc(detail)}</span></p>`;
+  }
+
+  function modeNote(dir) {
+    if (dir && dir.usesImages === false) return "";
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> The 3D images are placeholders until <code>OPENAI_API_KEY</code> is set on the server. You can still upload your own PNGs on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D and 2D images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
     }
     return "";
+  }
+
+  /** The slides of the sample carousel of one edition. A slide opens full size in a new tab. */
+  function sampleSlides(slides) {
+    return slides
+      .map(
+        (url, i) => `<a class="dir-sample-slide" href="${esc(url)}" target="_blank" rel="noopener">
+          <img src="${esc(url)}" alt="Slide ${i + 1} of ${slides.length} of the sample carousel" width="540" height="675" ${i > 3 ? 'loading="lazy"' : ""}>
+        </a>`,
+      )
+      .join("");
+  }
+
+  /**
+   * The sample carousel of the theme, so that a person sees the theme before they make
+   * styles from it. With more than one edition, a switch picks the edition to show.
+   */
+  function sampleView(dir) {
+    const previews = dir.previews || {};
+    const editions = dir.editions.filter((ed) => previews[ed.key] && previews[ed.key].length);
+    if (!editions.length) return "";
+    const shown = editions.find((ed) => ed.key === ui.sampleEdition) || editions[0];
+    const switcher =
+      editions.length > 1
+        ? `<div class="seg" role="group" aria-label="Style of the sample">
+            ${editions
+              .map((ed) => `<button type="button" data-sample-edition="${esc(ed.key)}" aria-pressed="${ed.key === shown.key}">${esc(ed.label)}</button>`)
+              .join("")}
+          </div>`
+        : "";
+    return `<figure class="dir-sample">
+      ${switcher}
+      <div class="dir-sample-row">${sampleSlides(previews[shown.key])}</div>
+      <figcaption class="xs muted">Your styles get your colours, logo and handle.</figcaption>
+    </figure>`;
+  }
+
+  /** The first slides of the preview of a style. */
+  function previewStrip(style) {
+    const previews = ((style && style.previews) || []).filter((p) => p.image_url).slice(0, 4);
+    return previews.map((p) => `<img src="${esc(p.image_url)}" alt="" loading="lazy" width="1080" height="1350">`).join("");
+  }
+
+  /**
+   * The screen after "Make the styles". It shows the new styles and the next step,
+   * so that the person knows what to do with the styles.
+   */
+  function doneView() {
+    const made = ui.created;
+    const count = made.templates.length;
+    const several = count > 1;
+    const styles = made.templates
+      .map((t) => {
+        const style = templates().find((x) => x.id === t.id);
+        return `<li><div class="dir-done-strip" aria-hidden="true">${previewStrip(style)}</div><strong>${esc(t.name)}</strong></li>`;
+      })
+      .join("");
+    const noAiImages =
+      made.templates.length > 0 &&
+      made.templates.every(
+        (t) =>
+          t.edition === "shapes_flyer" ||
+          t.edition === "paper_editorial" ||
+          t.edition === "dark_editorial" ||
+          t.edition === "quote_cards",
+      );
+    return `<div class="dir-wrap">
+      <section class="dir-done" aria-labelledby="dir-done-h">
+        <span class="badge" data-tone="ok">${ic("check")}Brand styles ready</span>
+        <h3 tabindex="-1" id="dir-done-h">Made ${plural(count, "style")} for ${esc(made.brand_name)}</h3>
+        <ul class="dir-done-styles">${styles}</ul>
+        <p class="hint">${
+          noAiImages
+            ? "These previews use sample text with your brand's colours and fonts."
+            : "These previews use sample text, with simple shapes in place of the images."
+        }</p>
+      </section>
+
+      <section class="dir-next" aria-labelledby="dir-next-h">
+        <h3 id="dir-next-h">Next: make carousels</h3>
+        <p class="muted">Paste a talk, notes or a YouTube link. Edos finds the ideas worth posting, and you pick the ones that become carousels. ${several ? "Your new styles are" : "Your new style is"} already selected.</p>
+        <div class="od-cluster" style="--od-gap:16px">
+          <button type="button" class="btn btn-primary btn-lg" id="dir-use-all">Make carousels</button>
+          <button type="button" class="link" id="dir-again">Make more styles</button>
+        </div>
+        <p class="small muted">Optional: <a href="#/design/brands/${made.brand_id}">add a writing style to ${esc(made.brand_name)}</a>, so that the slides sound like you.</p>
+      </section>
+    </div>`;
+  }
+
+  function coverPhotoHint(dirId) {
+    if (dirId === "dark_editorial") return "Appears as a moody monochrome backdrop behind the Slide 1 headline.";
+    if (dirId === "editorial_paper") return "Appears in a crisp editorial portrait frame on Slide 1.";
+    if (dirId === "quote_cards") return "Appears as the circular speaker avatar on every post card.";
+    return "Optional photo embedded in your style with no AI image credits.";
+  }
+
+  function coverPhotoField(dir, f) {
+    if (dir.usesImages !== false) return "";
+    const photos = f.brandPhotos || [];
+    const strip = photos.length
+      ? `<div class="dir-photo-strip" role="group" aria-label="Saved brand photos">
+          <button type="button" class="dir-photo-pick dir-photo-none" data-photo-pick="" aria-pressed="${!f.coverPhotoId && !f.coverPhotoDataUri}">None</button>
+          ${photos
+            .map(
+              (p) => `<button type="button" class="dir-photo-pick" data-photo-pick="${p.id}" aria-pressed="${f.coverPhotoId === p.id && !f.coverPhotoDataUri}" title="${esc(p.label || "Saved photo")}">
+                <img src="${esc(p.url)}" alt="${esc(p.label || "Saved photo")}">
+              </button>`,
+            )
+            .join("")}
+        </div>`
+      : "";
+    return `<div class="field">
+      <span class="label">Speaker or cover photo (optional)</span>
+      ${strip}
+      <div class="od-cluster" style="--od-gap:12px">
+        <label class="btn btn-sm" style="cursor:pointer">
+          <input type="file" id="dir-cover-photo" accept="image/png,image/jpeg,image/webp" hidden>
+          ${f.coverPhotoDataUri ? "Change uploaded photo" : "Upload PNG / JPG"}
+        </label>
+        ${
+          f.coverPhotoDataUri
+            ? `<span class="dir-logo-chip"><img src="${esc(f.coverPhotoDataUri)}" alt=""><span>${esc(f.coverPhotoName || "Photo")}</span><button type="button" class="link danger" id="dir-cover-photo-clear">Remove</button></span>`
+            : ""
+        }
+      </div>
+      <span class="hint">${esc(coverPhotoHint(dir.id))} Saved to your brand for reuse.</span>
+    </div>`;
+  }
+
+  function textureField(f) {
+    const textures = ui.textures.length ? ui.textures : FALLBACK_TEXTURES;
+    const active = textures.find((t) => t.id === f.surfaceTexture) || textures[0];
+    return `<div class="field">
+      <span class="label" id="dir-tex-lbl">Surface texture</span>
+      <div class="seg" role="group" aria-labelledby="dir-tex-lbl">
+        ${textures
+          .map(
+            (tx) =>
+              `<button type="button" data-texture="${esc(tx.id)}" aria-pressed="${f.surfaceTexture === tx.id}">${esc(tx.label)}</button>`,
+          )
+          .join("")}
+      </div>
+      <span class="hint">${esc(active ? active.hint : "")}</span>
+    </div>`;
   }
 
   function view() {
@@ -127,49 +418,35 @@ export function createDirectionsModule(deps) {
     if (!dir) {
       return `<div class="empty"><h2>No themes found</h2><p>Restart the server to load the built-in themes.</p></div>`;
     }
+    if (ui.created) return doneView();
     const f = ui.form;
     const preset = dir.palettePresets.find((p) => p.id === f.palettePresetId) || dir.palettePresets[0];
 
+    const usesImages = dir.usesImages !== false;
+    const activeColors = activeColorsFor(f, dir.id);
+    const colorLabels = TWO_COLOR_META[dir.id] ? TWO_COLOR_META[dir.id].labels : null;
+
+    const isPremium = dir.tier === "premium";
+
     return `<div class="dir-wrap">
+      ${themePicker(dir)}
       <section class="dir-hero">
         <div class="od-stack" style="--od-gap:8px">
           <div class="od-cluster" style="--od-gap:10px">
             <span class="sect-label" style="margin:0">Theme</span>
-            <span class="badge" data-tone="info">${ic("check")}Built-in</span>
+            ${
+              isPremium
+                ? `<span class="premium-pill">Premium · More tokens</span>`
+                : `<span class="badge" data-tone="info">${ic("check")}Standard</span>`
+            }
           </div>
           <h2>${esc(dir.name)}</h2>
           <p class="muted" style="max-width:68ch">${esc(dir.description)}</p>
-          <ul class="dir-rules">
-            ${dir.rulesSummary.map((r) => `<li>${ic("check")}<span>${esc(r)}</span></li>`).join("")}
-          </ul>
-          ${modeNote()}
+          ${sampleView(dir)}
+          ${premiumNote(dir)}
+          ${modeNote(dir)}
         </div>
       </section>
-
-      ${
-        ui.created
-          ? `<section class="dir-done" role="status" aria-live="polite">
-              <div class="od-cluster" style="justify-content:space-between;--od-gap:12px">
-                <div>
-                  <span class="badge" data-tone="ok">${ic("check")}Brand styles ready</span>
-                  <h3 style="margin-top:4px">Made ${plural(ui.created.templates.length, "style")} for ${esc(ui.created.brand_name)}</h3>
-                </div>
-                <div class="od-cluster" style="--od-gap:10px">
-                  <button type="button" class="btn btn-primary" id="dir-use-all">Use ${ui.created.templates.length > 1 ? "these styles" : "this style"}</button>
-                  <a class="btn" href="#/design/brands/${ui.created.brand_id}">See the brand</a>
-                </div>
-              </div>
-              <ul class="dir-created-list">
-                ${ui.created.templates
-                  .map(
-                    (t) =>
-                      `<li><strong>${esc(t.name)}</strong></li>`,
-                  )
-                  .join("")}
-              </ul>
-            </section>`
-          : ""
-      }
 
       <form class="dir-form" id="dir-form" novalidate>
         <div class="dir-grid">
@@ -187,8 +464,21 @@ export function createDirectionsModule(deps) {
             <div class="field">
               <label class="label" for="dir-brief">What you do, in one line</label>
               <input class="input" id="dir-brief" type="text" maxlength="240" placeholder="e.g. Scotch bonnet hot sauce from Ibadan — funny, bold, concrete" value="${esc(f.brandBrief)}">
-              <span class="hint">Edos uses this to write in your voice.</span>
+              <span class="hint">Edos uses this to understand your brand.</span>
             </div>
+            ${
+              tones
+                ? `<div class="field">
+                    <label class="label" for="dir-tone">Writing tone</label>
+                    <select class="select" id="dir-tone">${tones.selectOptionsHTML(f.toneKey)}</select>
+                    ${
+                      tones.sampleFor(f.toneKey)
+                        ? `<span class="hint">“${esc(tones.sampleFor(f.toneKey))}”</span>`
+                        : `<span class="hint">You can change or create custom tones anytime on the Brands page.</span>`
+                    }
+                  </div>`
+                : ""
+            }
             <div class="pgrid">
               <div class="field">
                 <label class="label" for="dir-handle">Handle</label>
@@ -213,11 +503,12 @@ export function createDirectionsModule(deps) {
                 }
               </div>
             </div>
+            ${coverPhotoField(dir, f)}
           </div>
 
           <div class="dir-card">
             <h3>2. Colours and fonts</h3>
-            <p class="small muted">Each slide uses a different colour from the set. Edos keeps the text easy to read.</p>
+            <p class="small muted">${esc(dir.colorHint || "Each slide uses a different colour from the set. Edos keeps the text easy to read.")}</p>
             <div class="field">
               <span class="label">Colour set</span>
               <div class="dir-presets" role="group" aria-label="Colour sets">
@@ -237,9 +528,10 @@ export function createDirectionsModule(deps) {
               ${
                 f.useCustomColors
                   ? `<div class="dir-swatches">
-                      ${f.customColors
+                      ${activeColors
                         .map(
                           (hex, idx) => `<label class="dir-color-pick">
+                            ${colorLabels ? `<span class="xs muted">${esc(colorLabels[idx] || "")}</span>` : ""}
                             <input type="color" data-cidx="${idx}" value="${esc(hex)}">
                             <span class="mono xs">${esc(hex)}</span>
                           </label>`,
@@ -263,6 +555,8 @@ export function createDirectionsModule(deps) {
               <span class="hint">${esc((dir.fontPairings.find((x) => x.id === f.fontPairingId) || dir.fontPairings[0]).note)}</span>
             </div>
 
+            ${textureField(f)}
+
             <label class="rc-check small">
               <input type="checkbox" id="dir-round" ${f.roundedCorners ? "checked" : ""}>
               Rounded corners
@@ -271,20 +565,28 @@ export function createDirectionsModule(deps) {
         </div>
 
         <div class="dir-card">
-          <h3>3. Images and styles</h3>
-          <p class="small muted">Pick the styles to make. You can make more than one at once.</p>
-
-          <div class="field">
-            <span class="label" id="dir-vmode-lbl">Images</span>
-            <div class="seg" role="group" aria-labelledby="dir-vmode-lbl">
-              <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D objects</button>
-              <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D mascot</button>
-              <button type="button" data-vmode="type_only" aria-pressed="${f.visualMode === "type_only"}">No images</button>
-            </div>
-          </div>
+          <h3>${usesImages ? "3. Images and styles" : "3. Style to make"}</h3>
+          <p class="small muted">${
+            dir.editions.length > 1
+              ? "Pick the styles to make. You can make more than one at once."
+              : "Pure typography — ready to run right away with no image key."
+          }</p>
 
           ${
-            f.visualMode === "3d_mascot"
+            usesImages
+              ? `<div class="field">
+                  <span class="label" id="dir-vmode-lbl">Images</span>
+                  <div class="seg" role="group" aria-labelledby="dir-vmode-lbl">
+                    <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D objects</button>
+                    <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D mascot</button>
+                  </div>
+                  <span class="hint">This choice is for the 3D Flyer. The 2D Flyer gets flat 2D illustrations, and Revibe Shapes draws flat shapes in your colours with no image key.</span>
+                </div>`
+              : ""
+          }
+
+          ${
+            usesImages && f.visualMode === "3d_mascot"
               ? `<div class="dir-mascot-box">
                   <div class="field" style="flex:1;min-width:240px">
                     <label class="label" for="dir-char">Describe your mascot</label>
@@ -292,7 +594,7 @@ export function createDirectionsModule(deps) {
                     <span class="hint">Edos keeps the same mascot on every slide.</span>
                     <div class="od-cluster" style="margin-top:8px;--od-gap:10px">
                       <button type="button" class="btn btn-sm" id="dir-gen-sheet" ${f.sheetBusy ? "disabled" : ""}>
-                        ${f.sheetBusy ? `${ic("spin", "ic-spin")} Making the mascot…` : f.characterSheetDataUrl ? "Make a new one" : "Preview the mascot"}
+                        ${f.sheetBusy ? `${ic("spin", "ic-spin")} Making the mascot…` : f.characterSheetDataUrl ? "Make a new one · 2 AI credits" : "Preview the mascot · 2 AI credits"}
                       </button>
                     </div>
                   </div>
@@ -309,18 +611,27 @@ export function createDirectionsModule(deps) {
           }
 
           <div class="field">
-            <span class="label">Styles to make</span>
+            <span class="label">${dir.editions.length > 1 ? "Styles to make" : "Included style"}</span>
             <div class="dir-editions">
               ${dir.editions
                 .map((ed) => {
-                  const disabled = f.visualMode === "type_only" && ed.uses3dVisuals;
-                  const checked = !disabled && Boolean(f.editions[ed.key]);
-                  return `<label class="dir-edition ${disabled ? "is-off" : ""}">
-                    <input type="checkbox" data-edition="${esc(ed.key)}" ${checked ? "checked" : ""} ${disabled ? "disabled" : ""}>
+                  const cover = dir.previews && dir.previews[ed.key] ? dir.previews[ed.key][0] : null;
+                  return `<label class="dir-edition">
+                    <input type="checkbox" data-edition="${esc(ed.key)}" ${f.editions[ed.key] ? "checked" : ""} ${dir.editions.length === 1 ? "disabled" : ""}>
                     <div>
-                      <strong>${esc(ed.label)}</strong>
+                      <div class="od-cluster" style="--od-gap:8px">
+                        <strong>${esc(ed.label)}</strong>
+                        ${
+                          isPremium
+                            ? ed.tokenTier === "premium"
+                              ? `<span class="premium-pill">6 AI credits</span>`
+                              : `<span class="soon-pill">Included · 0 AI credits</span>`
+                            : ""
+                        }
+                      </div>
                       <p class="small muted">${esc(ed.summary)}</p>
                     </div>
+                    ${cover ? `<img class="dir-edition-cover" src="${esc(cover)}" alt="" width="540" height="675">` : ""}
                   </label>`;
                 })
                 .join("")}
@@ -331,7 +642,13 @@ export function createDirectionsModule(deps) {
 
           <div class="formbar">
             <button type="submit" class="btn btn-primary btn-lg" id="dir-submit" ${f.busy ? "disabled" : ""}>
-              ${f.busy ? `${ic("spin", "ic-spin")} Making the styles…` : "Make the styles"}
+              ${
+                f.busy
+                  ? `${ic("spin", "ic-spin")} ${dir.editions.length > 1 ? "Making the styles…" : "Making the style…"}`
+                  : dir.editions.length > 1
+                    ? "Make the styles"
+                    : "Make the style"
+              }
             </button>
           </div>
         </div>
@@ -341,11 +658,12 @@ export function createDirectionsModule(deps) {
 
   function selectedEditions() {
     const f = ui.form;
-    if (f.visualMode === "type_only") return ["bold_type"];
+    const dir = currentDirection();
+    const allowed = new Set((dir?.editions || []).map((e) => e.key));
     const out = Object.entries(f.editions)
-      .filter(([, on]) => Boolean(on))
+      .filter(([k, on]) => allowed.has(k) && Boolean(on))
       .map(([k]) => k);
-    return out.length ? out : ["3d_flyer"];
+    return out.length ? out : [dir?.editions?.[0]?.key || "3d_flyer"];
   }
 
   function bind(rerender) {
@@ -370,9 +688,10 @@ export function createDirectionsModule(deps) {
       syncInputs();
       if (e.target.dataset && e.target.dataset.cidx !== undefined) {
         const idx = Number(e.target.dataset.cidx);
-        f.customColors[idx] = e.target.value.toUpperCase();
-        const span = e.target.parentElement.querySelector("span");
-        if (span) span.textContent = f.customColors[idx];
+        const list = activeColorsFor(f, f.directionId);
+        list[idx] = e.target.value.toUpperCase();
+        const span = e.target.parentElement.querySelector(".mono");
+        if (span) span.textContent = list[idx];
       }
       if (f.error && f.brandName.trim()) {
         f.error = "";
@@ -386,6 +705,9 @@ export function createDirectionsModule(deps) {
       const t = e.target;
       if (t.id === "dir-custom-chk") {
         f.useCustomColors = t.checked;
+        rerender();
+      } else if (t.id === "dir-tone") {
+        f.toneKey = t.value;
         rerender();
       } else if (t.id === "dir-font") {
         f.fontPairingId = t.value;
@@ -403,10 +725,75 @@ export function createDirectionsModule(deps) {
           rerender();
         };
         reader.readAsDataURL(file);
+      } else if (t.id === "dir-cover-photo" && t.files && t.files[0]) {
+        const file = t.files[0];
+        if (file.size > MAX_PHOTO_BYTES) {
+          f.error = "Photo is too large. Keep uploads under 5 MB.";
+          rerender();
+          return;
+        }
+        const reader = new FileReader();
+        reader.onload = () => {
+          f.coverPhotoDataUri = String(reader.result || "");
+          f.coverPhotoName = file.name;
+          f.coverPhotoId = null;
+          f.error = "";
+          rerender();
+        };
+        reader.readAsDataURL(file);
       }
     };
 
     root.onclick = async (e) => {
+      const dirBtn = e.target.closest("[data-dir-pick]");
+      if (dirBtn) {
+        syncInputs();
+        const chosen = ui.directions.find((d) => d.id === dirBtn.dataset.dirPick);
+        if (chosen) {
+          ui.sampleEdition = null;
+          f.textureTouched = false;
+          syncThemeDefaults(chosen);
+          rerender();
+        }
+        return;
+      }
+
+      const texBtn = e.target.closest("[data-texture]");
+      if (texBtn) {
+        syncInputs();
+        f.surfaceTexture = texBtn.dataset.texture;
+        f.textureTouched = true;
+        rerender();
+        return;
+      }
+
+      const photoBtn = e.target.closest("[data-photo-pick]");
+      if (photoBtn) {
+        syncInputs();
+        const raw = photoBtn.dataset.photoPick;
+        f.coverPhotoId = raw ? Number(raw) : null;
+        f.coverPhotoDataUri = null;
+        f.coverPhotoName = "";
+        rerender();
+        return;
+      }
+
+      if (e.target.closest("#dir-cover-photo-clear")) {
+        syncInputs();
+        f.coverPhotoDataUri = null;
+        f.coverPhotoName = "";
+        rerender();
+        return;
+      }
+
+      const sampleBtn = e.target.closest("[data-sample-edition]");
+      if (sampleBtn) {
+        syncInputs();
+        ui.sampleEdition = sampleBtn.dataset.sampleEdition;
+        rerender();
+        return;
+      }
+
       const presetBtn = e.target.closest("[data-preset]");
       if (presetBtn) {
         syncInputs();
@@ -420,11 +807,8 @@ export function createDirectionsModule(deps) {
       if (vmodeBtn) {
         syncInputs();
         f.visualMode = vmodeBtn.dataset.vmode;
-        if (f.visualMode === "type_only") {
-          f.editions.bold_type = true;
-        } else {
-          f.editions["3d_flyer"] = true;
-        }
+        // The choice is for the 3D Flyer, so the 3D Flyer goes on.
+        f.editions["3d_flyer"] = true;
         rerender();
         return;
       }
@@ -455,9 +839,11 @@ export function createDirectionsModule(deps) {
           });
           f.characterSheetDataUrl = out.image_data_url;
           f.characterSheetMocked = Boolean(out.mocked);
+          onCreditsChanged?.();
           toast("Mascot ready.");
         } catch (err) {
           f.error = err.message;
+          onCreditsChanged?.();
         } finally {
           f.sheetBusy = false;
           rerender();
@@ -467,6 +853,14 @@ export function createDirectionsModule(deps) {
 
       if (e.target.closest("#dir-use-all") && ui.created) {
         onTemplatesCreated(ui.created.templates.map((t) => t.id), true, ui.created.brand_id);
+        return;
+      }
+
+      // Back to the form. It keeps the brand, so the next styles go into the same brand.
+      if (e.target.closest("#dir-again")) {
+        ui.created = null;
+        rerender();
+        document.querySelector(".dir-wrap")?.scrollIntoView({ block: "start" });
         return;
       }
     };
@@ -486,7 +880,9 @@ export function createDirectionsModule(deps) {
         f.busy = true;
         f.error = "";
         rerender();
+        let made = false;
         try {
+          const usesImages = currentDirection()?.usesImages !== false;
           const out = await api("/api/directions/compile", {
             method: "POST",
             json: {
@@ -494,13 +890,19 @@ export function createDirectionsModule(deps) {
               brand_id: f.brandId ?? undefined,
               brand_name: f.brandName.trim(),
               brand_brief: f.brandBrief.trim(),
+              tone_key: f.toneKey || undefined,
               handle: f.handle.trim(),
               website: f.website.trim(),
               palette_preset_id: f.palettePresetId,
-              colors: f.useCustomColors ? f.customColors : [],
+              colors: f.useCustomColors ? activeColorsFor(f, f.directionId) : [],
               font_pairing_id: f.fontPairingId,
+              surface_texture: f.surfaceTexture,
               rounded_corners: f.roundedCorners,
               logo_data_uri: f.logoDataUri,
+              cover_photo_id: usesImages ? undefined : f.coverPhotoId ?? undefined,
+              cover_photo_data_uri: usesImages ? undefined : f.coverPhotoDataUri || undefined,
+              cover_photo_label:
+                usesImages || !f.coverPhotoName ? undefined : f.coverPhotoName.replace(/\.[^.]+$/, "").slice(0, 60),
               visual_mode: f.visualMode,
               character_brief: f.characterBrief.trim(),
               character_sheet_base64: f.characterSheetDataUrl,
@@ -511,17 +913,27 @@ export function createDirectionsModule(deps) {
           // A second generate from this form adds more styles to the same brand.
           f.brandId = out.brand_id;
           f.brandName = out.brand_name;
+          f.coverPhotoDataUri = null;
+          f.coverPhotoName = "";
           await onTemplatesCreated(
             (out.templates || []).map((t) => t.id),
             false,
             out.brand_id,
           );
-          toast(`Made ${plural((out.templates || []).length, "style")} for ${out.brand_name}.`);
+          onCreditsChanged?.();
+          made = true;
         } catch (err) {
           f.error = err.message;
+          onCreditsChanged?.();
         } finally {
           f.busy = false;
           rerender();
+        }
+        // The done screen takes the place of the form. The page moves up to it from the
+        // bottom of the form, and its heading gets the focus for screen readers.
+        if (made) {
+          document.querySelector(".dir-done")?.scrollIntoView({ block: "start" });
+          document.getElementById("dir-done-h")?.focus({ preventScroll: true });
         }
       };
     }

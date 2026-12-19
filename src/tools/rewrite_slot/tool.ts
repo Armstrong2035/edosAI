@@ -1,9 +1,9 @@
-import { config, usingMockLLM } from "../../config.js";
+import { config, slideWriter } from "../../config.js";
 import { REWRITE_SLOT_PROMPT, SLIDES_SYSTEM_PROMPT } from "../../behaviour/prompts/slides.js";
-import { chat } from "../../llm/deepseek.js";
 import { fillPrompt } from "../../llm/fill.js";
 import { buildSlidesPrompt } from "../../llm/slidePrompt.js";
 import { clampToLimit } from "../../llm/text.js";
+import { writeChat } from "../../llm/writer.js";
 import { failure, messageOf, type Failure } from "../contract.js";
 import type { Archetype, SlotSchema } from "../../types.js";
 
@@ -38,12 +38,12 @@ export type Output = { ok: true; text: string } | Failure<"failed">;
 const MOCK_MIN_CHARS = 12;
 
 export async function run(input: Input): Promise<Output> {
-  if (usingMockLLM) {
+  if (slideWriter.provider === "mock") {
     return { ok: true, text: clampToLimit(input.currentText, Math.max(MOCK_MIN_CHARS, input.targetChars)) };
   }
 
   try {
-    const reply = await chat(
+    const reply = await writeChat(
       [
         { role: "system", content: SLIDES_SYSTEM_PROMPT },
         {

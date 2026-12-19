@@ -27,19 +27,23 @@ fs.cpSync(path.join(realTemplates, "bold-quote-v1"), path.join(templatesDir, "bo
 fs.cpSync(path.join(realTemplates, "_fonts"), path.join(templatesDir, "_fonts"), { recursive: true });
 
 const { closeDb, db } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const repo = await import("../src/db/repo.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const { startRun } = await import("../src/pipeline/runner.js");
 const { shutdownBrowser } = await import("../src/render/browser.js");
 const { toAbsolute } = await import("../src/storage/paths.js");
 const { api } = await import("../src/server/routes.js");
+const { withWorkspace } = await import("../src/server/workspace.js");
 
+const ws = createWorkspace("Touchup test", null);
 syncTemplates();
+repo.assignUnownedTemplates(ws);
 const template = repo.getTemplateBySlug("bold-quote-v1")!;
 
 const app = express();
 app.use(express.json());
-app.use("/api", api);
+app.use("/api", withWorkspace(ws), api);
 const server = app.listen(0);
 let base = "";
 let runId = 0;
@@ -50,7 +54,7 @@ const INPUT =
 
 before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
-  const run = startRun({ inputText: INPUT, templateIds: [template.id], variantsPerTemplate: 1 });
+  const run = startRun({ workspaceId: ws, inputText: INPUT, templateIds: [template.id], variantsPerTemplate: 1 });
   runId = run.id;
   variantId = repo.listVariantsForRun(run.id)[0]!.id;
   for (let waited = 0; waited < 60_000; waited += 100) {

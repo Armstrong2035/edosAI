@@ -1,0 +1,43 @@
+{
+  "about": "The sample carousel of the Editorial Paper theme form: five slides from a talk on writing ideas that last. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "paper_editorial": [
+      {
+        "type": "cover",
+        "headline": "Quiet clarity outlasts loud volume.",
+        "subtitle": "Five lessons from a 40-minute talk on writing ideas people actually save and return to."
+      },
+      {
+        "type": "thesis",
+        "headline": "Say one thing well before saying ten.",
+        "body": "Most posts try to cover an entire chapter in six slides. When a reader has to work out what the piece is really about, they scroll past before the second frame.",
+        "takeaway": "One sharp claim earns more trust than a crowded list."
+      },
+      {
+        "type": "pull_quote",
+        "quote": "The sentence people underline is almost always the one you nearly cut for sounding too plain.",
+        "note": "From the Q&A — why simple phrasing travels further than clever slogans."
+      },
+      {
+        "type": "numbered_list",
+        "headline": "Three checks before you publish.",
+        "item_1": "Name the single claim a reader should still remember tomorrow.",
+        "item_2": "Cut every opening sentence that only warms up the room.",
+        "item_3": "End on a real question or next step, not a generic slogan."
+      },
+      {
+        "type": "contrast",
+        "headline": "Daily filler vs. editorial craft.",
+        "left_title": "Daily filler",
+        "left_body": "Written to satisfy a calendar slot. Forgettable phrasing, thin claims and no reason to bookmark.",
+        "right_title": "Editorial craft",
+        "right_body": "Built around one real argument. Calm pacing, crisp words and ideas worth sharing with a colleague."
+      }
+    ]
+  }
+}

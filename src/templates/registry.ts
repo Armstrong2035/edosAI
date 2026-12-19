@@ -1,11 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import { config } from "../config.js";
-import { deactivateMissingTemplates, listTemplates, upsertTemplate } from "../db/repo.js";
+import { deactivateMissingTemplates, listAllTemplates, upsertTemplate } from "../db/repo.js";
 import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.js";
 import { embedFonts, fontListProblem } from "./fonts.js";
 import { BRAND_FIELD_PATTERN, BRAND_TEXT_FIELDS } from "./inject.js";
-import type { SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
+import type { ArtMode, SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
+
+/** The art modes that a template may declare in `visuals.mode`. */
+const ART_MODES: readonly ArtMode[] = ["3d_mascot", "3d_object", "2d_object", "shape_object"];
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
 const TYPE_PLACEHOLDER = /\{\{\s*slide_type\s*\}\}/;
@@ -81,8 +84,8 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
     }
   }
   if (s.visuals !== undefined) {
-    if (!s.visuals || typeof s.visuals !== "object" || !["3d_mascot", "3d_object"].includes(s.visuals.mode)) {
-      fail('visuals.mode must be "3d_mascot" or "3d_object"');
+    if (!s.visuals || typeof s.visuals !== "object" || !ART_MODES.includes(s.visuals.mode)) {
+      fail(`visuals.mode must be one of ${ART_MODES.map((m) => `"${m}"`).join(", ")}`);
     }
     if (s.visuals.character_brief !== undefined && typeof s.visuals.character_brief !== "string") {
       fail("visuals.character_brief must be a string");
@@ -329,6 +332,7 @@ export function templateRecordFromDir(dir: string): TemplateRecord {
   if (!loaded) throw new Error(`${dir}: no template.html or background image`);
   return {
     id: -1,
+    workspace_id: null,
     slug: path.basename(dir),
     name: loaded.schema.name ?? path.basename(dir),
     html_path: path.relative(config.root, loaded.sourcePath),
@@ -390,7 +394,7 @@ export function syncTemplates(): TemplateRecord[] {
   const retired = deactivateMissingTemplates(slugs);
   if (retired > 0) console.log(`[templates] retired ${retired} template(s) no longer on disk`);
 
-  const templates = listTemplates();
+  const templates = listAllTemplates();
   console.log(
     `[templates] synced ${templates.length}: ` +
       templates.map((t) => `${t.slug}(${t.slot_schema.kind ?? "html"})`).join(", "),

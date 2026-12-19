@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config, visionEnabled } from "../config.js";
 import {
+  getRun,
   listSlidesForVariant,
   recordVisionCheck,
   saveSlideRender,
@@ -17,21 +18,26 @@ import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
 import { getArchetype } from "../archetypes/store.js";
+import { compileTonePrompt } from "../tones/compile.js";
 import { TOOLS } from "../tools/registry.js";
 import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
 
 /**
  * The brand of a style: the values that its fixed text can name, and the
- * writing style that the slide writer follows. A style group with no brand
- * record still has a name.
+ * writing style that the slide writer follows. The brand is in the workspace
+ * of the style. A style group with no brand record still has a name.
  */
-function brandOf(template: TemplateRecord): { text: BrandText | null; writingStyle: string } {
+function brandOf(
+  template: TemplateRecord,
+): { text: BrandText | null; brief: string; toneKey: string; writingStyle: string } {
   const group = template.slot_schema.group?.trim();
-  if (!group) return { text: null, writingStyle: "" };
-  const brand = findBrandByName(group);
-  if (!brand) return { text: { name: group, handle: "", website: "" }, writingStyle: "" };
+  if (!group) return { text: null, brief: "", toneKey: "", writingStyle: "" };
+  const brand = template.workspace_id === null ? null : findBrandByName(template.workspace_id, group);
+  if (!brand) return { text: { name: group, handle: "", website: "" }, brief: "", toneKey: "", writingStyle: "" };
   return {
     text: { name: brand.name, handle: brand.handle, website: brand.website },
+    brief: brand.brief,
+    toneKey: brand.tone_key,
     writingStyle: brand.writing_style,
   };
 }
@@ -68,8 +74,18 @@ export async function runVariantJob(
   const templateHtml = readTemplateHtml(template);
   const outDir = variantDir(variant.run_id, template.slug, variant.variant_index);
   // A deleted archetype leaves the key on the variant. The model then chooses.
-  const archetype = variant.archetype ? getArchetype(variant.archetype) : null;
+  // The style and its run are in one workspace, so the style names the workspace of the archetype.
+  const archetype =
+    variant.archetype && template.workspace_id !== null ? getArchetype(template.workspace_id, variant.archetype) : null;
   const brand = brandOf(template);
+  const runToneKey = getRun(variant.run_id)?.tone_key ?? null;
+  const compiledTone = compileTonePrompt({
+    workspaceId: template.workspace_id,
+    runToneKey,
+    brandToneKey: brand.toneKey,
+    brandWritingStyle: brand.writingStyle,
+    brandBrief: brand.brief,
+  });
 
   // --- 1. content -----------------------------------------------------------
   const written = await TOOLS.write_slides({
@@ -77,7 +93,7 @@ export async function runVariantJob(
     schema: template.slot_schema,
     variantIndex: variant.variant_index,
     archetype,
-    writingStyle: brand.writingStyle,
+    writingStyle: compiledTone,
   });
   // The runner records the message on the variant and marks it failed_validation.
   if (!written.ok) throw new Error(written.error.message);
@@ -103,12 +119,12 @@ export async function runVariantJob(
     contentByIndex.set(slide.slide_index, slide);
   }
 
-  // --- 1b. 3D cutout visuals for any "image" slots --------------------------
+  // --- 1b. Cutout visuals for any "image" slots (skipped for code-drawn flat shapes) ---
   const hasImageSlots = Object.values(template.slot_schema.slots).some((d) => d.type === "image");
-  if (hasImageSlots) {
+  const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
+  if (hasImageSlots && visualMode !== "shape_object") {
     fs.mkdirSync(outDir, { recursive: true });
     const sheetPath = characterSheetPath(template);
-    const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
 
     await Promise.all(
       slides.map(async (slide) => {

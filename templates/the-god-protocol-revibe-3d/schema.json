@@ -1,0 +1,278 @@
+{
+  "template_id": "the-god-protocol-revibe-3d",
+  "name": "The God Protocol — Revibe 3D",
+  "group": "The God Protocol",
+  "direction": "revibe",
+  "description": "Revibe 3D · Bricolage Grotesque · 5 colours · 3D objects.",
+  "width": 1080,
+  "height": 1350,
+  "min_slides": 4,
+  "max_slides": 9,
+  "fonts": [
+    {
+      "family": "Bricolage Grotesque",
+      "file": "../_fonts/bricolage-grotesque-latin-700-normal.woff2",
+      "weight": 700
+    },
+    {
+      "family": "Bricolage Grotesque",
+      "file": "../_fonts/bricolage-grotesque-latin-800-normal.woff2",
+      "weight": 800
+    },
+    {
+      "family": "Radio Canada Big",
+      "file": "../_fonts/radio-canada-big-latin-400-normal.woff2",
+      "weight": 400
+    },
+    {
+      "family": "Radio Canada Big",
+      "file": "../_fonts/radio-canada-big-latin-600-normal.woff2",
+      "weight": 600
+    },
+    {
+      "family": "Radio Canada Big",
+      "file": "../_fonts/radio-canada-big-latin-700-normal.woff2",
+      "weight": 700
+    }
+  ],
+  "palette": [
+    {
+      "ground": "#111317",
+      "ink": "#FFFFFF",
+      "card_bg": "#FFFFFF",
+      "card_ink": "#111317",
+      "accent": "#A7E82A"
+    },
+    {
+      "ground": "#A7E82A",
+      "ink": "#111317",
+      "card_bg": "#111317",
+      "card_ink": "#FFFFFF",
+      "accent": "#1E40AF"
+    },
+    {
+      "ground": "#1E40AF",
+      "ink": "#FFFFFF",
+      "card_bg": "#FFFFFF",
+      "card_ink": "#111317",
+      "accent": "#FF4D2E"
+    },
+    {
+      "ground": "#FF4D2E",
+      "ink": "#111317",
+      "card_bg": "#111317",
+      "card_ink": "#FFFFFF",
+      "accent": "#0F766E"
+    },
+    {
+      "ground": "#0F766E",
+      "ink": "#FFFFFF",
+      "card_bg": "#FFFFFF",
+      "card_ink": "#111317",
+      "accent": "#111317"
+    }
+  ],
+  "visuals": {
+    "mode": "3d_object"
+  },
+  "slide_types": {
+    "purple_cow": {
+      "slots": [
+        "headline",
+        "twist",
+        "art"
+      ],
+      "guidance": "Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected 3D visual metaphor belonging to the topic. A plain title card is a failure.",
+      "soft_char_limits": {
+        "headline": 44
+      }
+    },
+    "cast_point": {
+      "slots": [
+        "headline",
+        "body",
+        "art"
+      ],
+      "guidance": "Single point with copy on the left and 3D visual on the right."
+    },
+    "cast_flip": {
+      "slots": [
+        "headline",
+        "body",
+        "art"
+      ],
+      "guidance": "Single point with 3D visual on the left and copy on the right. Alternate with cast_point so layouts vary."
+    },
+    "speech_bubble": {
+      "slots": [
+        "headline",
+        "quote",
+        "body",
+        "art"
+      ],
+      "guidance": "A quote or common myth in a speech bubble answered directly beside the 3D character/object."
+    },
+    "checklist": {
+      "slots": [
+        "headline",
+        "lead",
+        "item_1",
+        "item_2",
+        "item_3",
+        "item_4",
+        "art"
+      ],
+      "guidance": "Four crisp ✓ / ✗ items showing what goes in and what stays out."
+    },
+    "worked_sum": {
+      "slots": [
+        "headline",
+        "formula_lines",
+        "verdict",
+        "takeaway"
+      ],
+      "guidance": "Worked equation or breakdown on a solid card. Vary the carousel by mixing this with visual slides."
+    },
+    "comparison": {
+      "slots": [
+        "headline",
+        "left_title",
+        "left_body",
+        "right_title",
+        "right_body"
+      ],
+      "guidance": "Side-by-side comparison cards contrasting the usual shortcut with the real thing."
+    },
+    "cta_close": {
+      "slots": [
+        "headline",
+        "offer",
+        "action_tag"
+      ],
+      "guidance": "Final slide. Direct call to action, clear offer, and short highlighted action slab.",
+      "soft_char_limits": {
+        "headline": 36
+      }
+    }
+  },
+  "slots": {
+    "headline": {
+      "type": "short_text",
+      "soft_char_limit": 42,
+      "applies_to": "all_slides",
+      "guidance": "Brand: The God Protocol (Bible Study Ministry). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. Big bold flyer headline (3 to 7 words). Sentence case, punchy, concrete. Never repeat an eyebrow label."
+    },
+    "formula_lines": {
+      "type": "paragraph",
+      "soft_char_limit": 130,
+      "applies_to": "middle_slides",
+      "guidance": "3 to 4 short lines separated by newlines showing the real inputs, steps or costs (prefix lines after the first with '+ '). Real figures only — never invent a fake statistic."
+    },
+    "verdict": {
+      "type": "short_text",
+      "soft_char_limit": 38,
+      "applies_to": "middle_slides",
+      "guidance": "The result line of the worked sum, starting with '= ' (for example '= 1 honest loaf')."
+    },
+    "takeaway": {
+      "type": "short_text",
+      "soft_char_limit": 68,
+      "applies_to": "middle_slides",
+      "guidance": "One crisp sentence under the sum explaining why that maths matters to the buyer or reader."
+    },
+    "left_title": {
+      "type": "short_text",
+      "soft_char_limit": 26,
+      "applies_to": "middle_slides",
+      "guidance": "Short label for the default, rushed or broken option (2 to 4 words)."
+    },
+    "left_body": {
+      "type": "paragraph",
+      "soft_char_limit": 115,
+      "applies_to": "middle_slides",
+      "guidance": "Two concrete phrases naming what goes wrong with the default option."
+    },
+    "right_title": {
+      "type": "short_text",
+      "soft_char_limit": 26,
+      "applies_to": "middle_slides",
+      "guidance": "Short label for The God Protocol's way or the sound principle (2 to 4 words)."
+    },
+    "right_body": {
+      "type": "paragraph",
+      "soft_char_limit": 115,
+      "applies_to": "middle_slides",
+      "guidance": "Two concrete phrases naming the real difference with specifics."
+    },
+    "offer": {
+      "type": "paragraph",
+      "soft_char_limit": 105,
+      "applies_to": "last_slide_only",
+      "guidance": "One or two short sentences stating the clear offer, next step or invitation."
+    },
+    "action_tag": {
+      "type": "short_text",
+      "soft_char_limit": 34,
+      "applies_to": "last_slide_only",
+      "guidance": "2 to 5 words inside the highlighted ink slab — the exact action or destination."
+    },
+    "slide_number": {
+      "type": "auto",
+      "applies_to": "all_slides"
+    },
+    "twist": {
+      "type": "short_text",
+      "soft_char_limit": 78,
+      "applies_to": "slide_1_only",
+      "guidance": "One short curiosity twist or contrast sentence under the Slide 1 hook (max 14 words)."
+    },
+    "body": {
+      "type": "paragraph",
+      "soft_char_limit": 120,
+      "applies_to": "middle_slides",
+      "guidance": "Brand: The God Protocol (Bible Study Ministry). Write in sentence case like a sharp human with dry wit — never ALL CAPS, never AI hype words (ban Unlock, Elevate, Seamless, Empower, Supercharge, Game-changer, 'In today\\'s fast-paced world'). Prefer concrete nouns and real numbers. One or two crisp sentences (under 22 words total). One idea per slide."
+    },
+    "quote": {
+      "type": "short_text",
+      "soft_char_limit": 68,
+      "applies_to": "middle_slides",
+      "guidance": "A punchy quote, objection or character line wrapped in smart quotation marks (“…”)."
+    },
+    "lead": {
+      "type": "short_text",
+      "soft_char_limit": 52,
+      "applies_to": "middle_slides",
+      "guidance": "One short sentence framing what the checklist proves."
+    },
+    "item_1": {
+      "type": "short_text",
+      "soft_char_limit": 34,
+      "applies_to": "middle_slides",
+      "guidance": "Checklist row 1, prefixed with ✓ or ✗ (2 to 5 words)."
+    },
+    "item_2": {
+      "type": "short_text",
+      "soft_char_limit": 34,
+      "applies_to": "middle_slides",
+      "guidance": "Checklist row 2, prefixed with ✓ or ✗ (2 to 5 words)."
+    },
+    "item_3": {
+      "type": "short_text",
+      "soft_char_limit": 34,
+      "applies_to": "middle_slides",
+      "guidance": "Checklist row 3, prefixed with ✓ or ✗ (2 to 5 words)."
+    },
+    "item_4": {
+      "type": "short_text",
+      "soft_char_limit": 34,
+      "applies_to": "middle_slides",
+      "guidance": "Checklist row 4, prefixed with ✓ or ✗ (2 to 5 words)."
+    },
+    "art": {
+      "type": "image",
+      "soft_char_limit": 135,
+      "applies_to": "all_slides",
+      "guidance": "1-sentence 3D studio cutout scene prompt. Describe one bold, physical 3D studio object or visual metaphor with zero text inside the illustration. Never ask for text, labels or background boxes in the image."
+    }
+  }
+}

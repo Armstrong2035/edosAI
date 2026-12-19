@@ -32,8 +32,12 @@ old.exec(`
 old.close();
 
 const { closeDb } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const store = await import("../src/transcripts/store.js");
 const { api } = await import("../src/server/routes.js");
+const { withWorkspace } = await import("../src/server/workspace.js");
+
+const ws = createWorkspace("Arcs test", null);
 
 after(() => {
   closeDb();
@@ -44,6 +48,7 @@ const segments = [0, 1, 2, 3].map((i) => ({ start: i * 10, end: i * 10 + 10, tex
 
 function arcTranscript(): number {
   const id = store.createTranscript({
+    workspaceId: ws,
     text: segments.map((s) => s.text).join(" "),
     title: "A talk",
     timed: true,
@@ -81,7 +86,7 @@ test("an arc keeps its central idea, the text of its primary segments, and its c
 test("a new transcript gets arcs, and the review data has the map and the context", async () => {
   const app = express();
   app.use(express.json({ limit: "2mb" }));
-  app.use("/api", api);
+  app.use("/api", withWorkspace(ws), api);
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   try {
@@ -95,10 +100,13 @@ test("a new transcript gets arcs, and the review data has the map and the contex
     const { id } = (await made.json()) as { id: number };
     const t = (await (await fetch(`${base}/transcripts/${id}`)).json()) as {
       kind: string;
+      title: string;
       sections: unknown[];
-      ideas: Array<{ kind: string; summary: string }>;
+      ideas: Array<{ kind: string; title: string; summary: string }>;
     };
     assert.equal(t.kind, "arc");
+    // With no title from YouTube, the transcript takes the title of its first idea, not its first words.
+    assert.equal(t.title, t.ideas[0]!.title);
     assert.ok(t.sections.length >= 1, "the transcript has no map");
     assert.ok(t.ideas.length >= 1, "the transcript has no arcs");
     for (const arc of t.ideas) {

@@ -34,32 +34,60 @@
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7"/></symbol>
   <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18" cy="12" r="1"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5Z"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></symbol>
 </defs></svg>
 
 <header class="top">
   <div class="top-in">
-    <a class="brand" href="#/create" aria-label="Edos, create">edos</a>
-    <nav class="nav" aria-label="Main">
-      <a href="#/create" data-nav="create">Create</a>
-      <a href="#/library" data-nav="library">Library<span id="nav-count"></span></a>
-      <a href="#/intel" data-nav="intel">Research</a>
+    <a class="brand" href="#/carousels" aria-label="Edos, my carousels">edos</a>
+    <nav class="nav" id="main-nav" aria-label="Main" hidden>
+      <a href="#/carousels" data-nav="carousels">My Carousels<span id="nav-count"></span></a>
       <a href="#/design/styles" data-nav="design">Design</a>
+      <a href="#/intel" data-nav="intel" class="is-locked" id="nav-intel"><svg class="ic ic-nav-lock" aria-hidden="true"><use href="#i-lock"/></svg>Research<span class="soon-pill">Soon</span></a>
     </nav>
-    <div class="top-end">
-    <div class="chips" id="chips" role="group" aria-label="Services"></div>
+    <div class="top-end" id="top-end">
+    <div class="chips" id="chips" role="group" aria-label="Services" hidden></div>
+    <div class="settings" id="cred" hidden>
+      <button class="btn cred-btn" id="cred-btn" type="button" aria-expanded="false" aria-controls="cred-pop">
+        <span class="cred-dot" aria-hidden="true"></span>
+        <span id="cred-label">…</span>
+      </button>
+      <div class="pop cred-pop" id="cred-pop" hidden role="group" aria-label="Credits"></div>
+    </div>
+    <div class="settings" id="acct" hidden>
+      <button class="btn acct-btn" id="acct-btn" type="button" aria-expanded="false" aria-controls="acct-pop">
+        <span class="acct-av" id="acct-av" aria-hidden="true"></span>
+        <span class="acct-label" id="acct-label">Account</span>
+      </button>
+      <div class="pop" id="acct-pop" hidden role="group" aria-label="Account">
+        <div class="pop-row">
+          <span class="label">Account</span>
+          <b class="acct-name" id="acct-name"></b>
+          <span class="small muted od-truncate" id="acct-email"></span>
+        </div>
+        <div class="pop-row">
+          <span class="label">Workspace</span>
+          <span class="small od-truncate" id="acct-ws"></span>
+        </div>
+        <button type="button" class="btn btn-sm" id="acct-out">Sign out</button>
+      </div>
+    </div>
     <div class="settings">
       <button class="btn" id="set-btn" aria-expanded="false" aria-controls="set-pop" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-gear"/></svg></button>
       <div class="pop" id="set-pop" hidden role="group" aria-label="Settings">
-        <div class="pop-row"><span class="label">Writing</span><span class="ro" id="set-src">…</span></div>
-        <div class="pop-row"><span class="label">3D images</span><span class="ro" id="set-3d">…</span></div>
-        <div class="pop-row"><span class="label">Design check</span><span class="ro" id="set-vision">…</span></div>
-        <div class="pop-row"><span class="label">Carousels at once</span><span class="small muted" id="set-workers">…</span></div>
+        <div id="set-service-rows" class="od-stack" style="--od-gap:16px" hidden>
+          <div class="pop-row"><span class="label">Writing</span><span class="ro" id="set-src">…</span></div>
+          <div class="pop-row"><span class="label">Images</span><span class="ro" id="set-3d">…</span></div>
+          <div class="pop-row"><span class="label">Design check</span><span class="ro" id="set-vision">…</span></div>
+          <div class="pop-row"><span class="label">Carousels at once</span><span class="small muted" id="set-workers">…</span></div>
+        </div>
         <div class="pop-row"><span class="label" id="theme-lbl">Appearance</span><div class="seg" role="group" aria-labelledby="theme-lbl"><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="dark">Dark</button><button type="button" data-theme-set="system">System</button></div></div>
       </div>
     </div>
     </div>
   </div>
 </header>
+<p class="svc-note" id="svc-note" role="status" hidden>Edos cannot write slides right now, so new carousels get sample text. Try again later.</p>
 <main id="main" tabindex="-1"></main>
 <dialog class="lb" id="lightbox" aria-labelledby="lb-title"></dialog>
 <dialog class="cfm" id="confirm" aria-labelledby="cfm-title"></dialog>

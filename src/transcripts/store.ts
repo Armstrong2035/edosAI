@@ -23,6 +23,8 @@ export type IdeaKind = "arc" | "idea";
 
 export interface Transcript {
   id: number;
+  /** The workspace that owns the transcript. Null for one from before workspaces, until a claim. */
+  workspace_id: number | null;
   title: string;
   text: string;
   timed: boolean;
@@ -34,6 +36,8 @@ export interface Transcript {
   /** The styles for the runs of its arcs. */
   template_ids: number[];
   variants: number;
+  /** Optional per-transcript writing tone override. */
+  tone_key: string | null;
   created_at: string;
 }
 
@@ -68,6 +72,7 @@ export interface IdeaRecord {
 
 interface SourceRow {
   id: number;
+  workspace_id: number | null;
   title: string | null;
   text: string;
   timed: number | null;
@@ -75,6 +80,7 @@ interface SourceRow {
   sections: string | null;
   template_ids: string | null;
   variants: number | null;
+  tone_key: string | null;
   created_at: string;
 }
 
@@ -87,6 +93,7 @@ function idList(raw: string): number[] {
 function toTranscript(r: SourceRow): Transcript {
   return {
     id: r.id,
+    workspace_id: r.workspace_id,
     title: r.title ?? `Transcript ${r.id}`,
     text: r.text,
     timed: !!r.timed,
@@ -95,7 +102,8 @@ function toTranscript(r: SourceRow): Transcript {
     // Only the arc finder makes a map, so a transcript with a map holds arcs.
     kind: r.sections ? "arc" : "idea",
     template_ids: r.template_ids ? idList(r.template_ids) : [],
-    variants: r.variants ?? 2,
+    variants: r.variants ?? 1,
+    tone_key: r.tone_key ?? null,
     created_at: r.created_at,
   };
 }
@@ -122,6 +130,7 @@ export function stylesOfIdea(t: Transcript, idea: IdeaRecord): number[] {
 
 /** Saves a transcript. Give the sections when the arc finder split it. */
 export function createTranscript(input: {
+  workspaceId: number;
   text: string;
   title: string;
   timed: boolean;
@@ -129,10 +138,15 @@ export function createTranscript(input: {
   sections?: TranscriptSection[];
   templateIds: number[];
   variants: number;
+  toneKey?: string | null;
 }): number {
   const info = db()
-    .prepare(`INSERT INTO sources (text, title, timed, segments, sections, template_ids, variants) VALUES (?, ?, ?, ?, ?, ?, ?)`)
+    .prepare(
+      `INSERT INTO sources (workspace_id, text, title, timed, segments, sections, template_ids, variants, tone_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
     .run(
+      input.workspaceId,
       input.text,
       input.title,
       input.timed ? 1 : 0,
@@ -140,6 +154,7 @@ export function createTranscript(input: {
       input.sections ? JSON.stringify(input.sections) : null,
       JSON.stringify(input.templateIds),
       input.variants,
+      input.toneKey || null,
     );
   return Number(info.lastInsertRowid);
 }
@@ -149,9 +164,14 @@ export function getTranscript(id: number): Transcript | null {
   return r && r.segments ? toTranscript(r) : null;
 }
 
-/** The transcripts, newest first. A source from before transcripts had no segments, and is not listed. */
-export function listTranscripts(): Transcript[] {
-  const rows = db().prepare(`SELECT * FROM sources WHERE segments IS NOT NULL ORDER BY id DESC`).all() as SourceRow[];
+/**
+ * The transcripts of a workspace, newest first. A source from before
+ * transcripts had no segments, and is not listed.
+ */
+export function listTranscripts(workspaceId: number): Transcript[] {
+  const rows = db()
+    .prepare(`SELECT * FROM sources WHERE segments IS NOT NULL AND workspace_id = ? ORDER BY id DESC`)
+    .all(workspaceId) as SourceRow[];
   return rows.map(toTranscript);
 }
 

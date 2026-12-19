@@ -24,20 +24,23 @@ const realTemplates = fileURLToPath(new URL("../templates", import.meta.url));
 fs.cpSync(path.join(realTemplates, "_fonts"), path.join(templatesDir, "_fonts"), { recursive: true });
 
 const { closeDb } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const { getTemplateBySlug } = await import("../src/db/repo.js");
 const { shutdownBrowser } = await import("../src/render/browser.js");
 const { ensureStorage } = await import("../src/storage/paths.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const service = await import("../src/brands/service.js");
 const { templateApi } = await import("../src/server/templateRoutes.js");
+const { withWorkspace } = await import("../src/server/workspace.js");
 
 ensureStorage();
 syncTemplates();
-const brand = service.createBrand({ name: "Morning Bread", handle: "", website: "", brief: "", colors: [] });
+const ws = createWorkspace("New style test", null);
+const brand = service.createBrand(ws, { name: "Morning Bread", handle: "", website: "", brief: "", colors: [] });
 
 const app = express();
 app.use(express.json({ limit: "10mb" }));
-app.use("/api/templates", templateApi);
+app.use("/api/templates", withWorkspace(ws), templateApi);
 const server = app.listen(0);
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/templates`;
 
@@ -99,7 +102,7 @@ test("a clean background with a brand_id makes a style in that brand", async () 
   const body = (await res.json()) as { slug: string; id: number };
   assert.equal(body.id, getTemplateBySlug("bread-plain")!.id);
   assert.equal(groupOf("bread-plain"), "Morning Bread");
-  assert.ok(service.brandView(brand.id).style_ids.includes(body.id));
+  assert.ok(service.brandView(ws, brand.id).style_ids.includes(body.id));
 });
 
 test("images of finished slides with a brand_id make a style in that brand", async () => {
@@ -107,7 +110,7 @@ test("images of finished slides with a brand_id make a style in that brand", asy
   assert.equal(res.status, 201);
   const body = (await res.json()) as { id: number };
   assert.equal(groupOf("bread-rebuilt"), "Morning Bread");
-  assert.ok(service.brandView(brand.id).style_ids.includes(body.id));
+  assert.ok(service.brandView(ws, brand.id).style_ids.includes(body.id));
 });
 
 test("a style with no brand_id stays out of each brand", async () => {

@@ -43,19 +43,23 @@ const htmlFile = path.join(styleDir, "template.html");
 fs.writeFileSync(htmlFile, fs.readFileSync(htmlFile, "utf8").replace("</body>", "<footer>{{footer}}</footer></body>"));
 
 const { closeDb } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const repo = await import("../src/db/repo.js");
 const service = await import("../src/brands/service.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const { startRun } = await import("../src/pipeline/runner.js");
 const { shutdownBrowser } = await import("../src/render/browser.js");
 
-const brand = service.createBrand({ name: "Morning Bread", handle: "@morningbread", website: "", brief: "", colors: [] });
+const ws = createWorkspace("Brand text test", null);
+const brand = service.createBrand(ws, { name: "Morning Bread", handle: "@morningbread", website: "", brief: "", colors: [] });
 syncTemplates();
+repo.assignUnownedTemplates(ws);
 const template = repo.getTemplateBySlug("bold-quote-v1")!;
 let variantId = 0;
 
 before(async () => {
   const run = startRun({
+    workspaceId: ws,
     inputText: "Patience is not waiting. It is how you act while you wait. Do the small thing each day, and let the days add up.",
     templateIds: [template.id],
     variantsPerTemplate: 1,
@@ -85,6 +89,6 @@ test("each slide stores the fixed text with the value of its brand", () => {
 });
 
 test("a later change of the brand does not change a finished carousel", () => {
-  service.editBrand(brand.id, { name: "Morning Bread", handle: "@newhandle", website: "", brief: "", colors: [] });
+  service.editBrand(ws, brand.id, { name: "Morning Bread", handle: "@newhandle", website: "", brief: "", colors: [] });
   for (const s of repo.listSlidesForVariant(variantId)) assert.equal(s.content_json.footer, "@morningbread");
 });

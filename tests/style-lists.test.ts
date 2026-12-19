@@ -37,12 +37,16 @@ old.exec(`
 old.close();
 
 const { closeDb } = await import("../src/db/index.js");
-const { getTemplateBySlug } = await import("../src/db/repo.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
+const { assignUnownedTemplates, getTemplateBySlug } = await import("../src/db/repo.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const store = await import("../src/transcripts/store.js");
 const { api } = await import("../src/server/routes.js");
+const { withWorkspace } = await import("../src/server/workspace.js");
 
+const ws = createWorkspace("Style lists test", null);
 syncTemplates();
+assignUnownedTemplates(ws);
 
 const BOLD = getTemplateBySlug("bold-quote-v1")!.id;
 const GOD = getTemplateBySlug("god-protocol-editorial-v1")!.id;
@@ -50,7 +54,7 @@ const LOCKED = "scripture_walkthrough";
 
 const app = express();
 app.use(express.json());
-app.use("/api", api);
+app.use("/api", withWorkspace(ws), api);
 const server = app.listen(0);
 let base = "";
 before(() => {
@@ -67,6 +71,7 @@ const segments = [0, 1, 2, 3].map((i) => ({ start: i * 10, end: i * 10 + 10, tex
 /** A transcript with the styles given and two draft arcs that use the locked archetype. */
 function transcriptWith(templateIds: number[]): { id: number; arcs: number[] } {
   const id = store.createTranscript({
+    workspaceId: ws,
     text: segments.map((s) => s.text).join(" "),
     title: "A talk",
     timed: true,

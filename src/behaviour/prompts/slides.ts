@@ -48,7 +48,19 @@ How to write for a slide:
 - Write one idea per slide. If a slide holds two ideas, split it
   or drop the weaker one.
 - Use plain words. Do not use a long word where a short word
-  carries the same meaning.`;
+  carries the same meaning.
+- Sound like the speaker, not like an AI summary:
+  * Pull the speaker's distinctive words, concrete images,
+    metaphors, and memorable turns of phrase into the slides,
+    then tighten and simplify the sentence around them.
+  * Do not copy long spoken sentences word for word — trim
+    filler and shorten the grammar so each slide reads cleanly
+    in 2–3 seconds.
+  * Never flatten the speaker's words into generic AI clichés
+    ("unlock", "delve", "navigate", "resonate", "elevate",
+    "transformative", "game-changer", "shift your mindset",
+    "embrace the journey", or "it's not just X, it's Y")
+    unless the speaker literally used that exact phrase.`;
 
 /**
  * Built per call. {slide_types_block}, {archetype_block}, {guidance_block}
@@ -115,15 +127,17 @@ This template asks for a specific job from each slot. Follow it.
 {guidance_lines}`;
 
 /**
- * The writing style of the brand of the template. The brand's editor saves it
- * from a Research report, or writes it by hand, on the Brands screen.
+ * The voice and tone instructions for the slide writer: built from a preset
+ * tone or custom workspace tone, plus optional brand context and fine-tuning
+ * rules. Slot limits and truthfulness rules above still come first.
  */
 export const SLIDES_WRITING_STYLE_BLOCK = `
 
 WRITING STYLE:
-The editor of this brand saved these rules from top posts in its niche.
-Follow them where they fit the input text. The slot limits and the rules
-above come first.
+Match this voice, tone, and reading level closely. If the input text is dense,
+formal, or wordy, actively simplify the sentence structure while keeping the
+speaker's own vivid words and key phrases. Slot limits and truthfulness rules
+above still come first.
 {writing_style}`;
 
 /** The {reply_shape} for a template with slide roles. */

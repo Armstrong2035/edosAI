@@ -29,7 +29,6 @@ body{
   font-family:var(--font-body);
   font-weight:400;
   -webkit-font-smoothing:antialiased;
-  font-variant-numeric:tabular-nums;
 }
 .slide{
   position:relative;
@@ -113,14 +112,95 @@ body{
   color:var(--card-ink);
 }
 
-/* Unvibe creative highlight: a solid slab of ink swiped behind a key phrase. */
-.ink-slab{
+/* Spot illustrations (see DOODLES) */
+.doodle{
+  position:absolute;
+  pointer-events:none;
+}
+.doodle svg{
+  display:block;
+  width:100%;
+  height:100%;
+  fill:none;
+  stroke:var(--ink);
+  stroke-width:7;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
+.doodle--corner{
+  top:0;
+  right:0;
+  width:112px;
+  height:112px;
+}
+/* A headline next to a corner doodle keeps the doodle's space free. */
+.fit--beside-doodle{
+  width:820px;
+}
+
+/* The close: the action as a button with a block shadow, then the brand links. */
+.cta-row{
+  display:flex;
+  align-items:center;
+  gap:28px;
+  margin-top:40px;
+}
+.cta-button{
   display:inline-flex;
-  align-self:flex-start;
+  align-items:center;
+  gap:20px;
   background:var(--card-bg);
   color:var(--card-ink);
-  padding:14px 30px;
+  padding:20px 36px;
   border-radius:var(--r-inner);
+  box-shadow:12px 12px 0 var(--accent);
+}
+.cta-arrow{
+  font-family:var(--font-display);
+  font-size:48px;
+  line-height:1;
+}
+.doodle--cta{
+  position:relative;
+  width:150px;
+  height:110px;
+  transform:scaleX(-1) rotate(-8deg);
+}
+.cta-links{
+  display:flex;
+  flex-direction:column;
+  gap:18px;
+  margin-top:48px;
+  font-family:var(--font-body);
+  font-weight:700;
+  font-size:34px;
+  line-height:1.2;
+  color:var(--ink);
+}
+.cta-link{
+  display:flex;
+  align-items:center;
+  gap:16px;
+}
+.cta-icon{
+  width:48px;
+  height:48px;
+  flex:none;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  background:var(--card-bg);
+  color:var(--card-ink);
+  border-radius:var(--r-inner);
+}
+.cta-icon svg{
+  width:30px;
+  height:30px;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:2.6;
+  stroke-linecap:round;
+  stroke-linejoin:round;
 }
 
 /* Split two-column stage */
@@ -153,7 +233,19 @@ body{
   align-items:flex-end;
   justify-content:center;
   flex:none;
-  overflow:hidden;
+  padding-bottom:18px;
+}
+/* A flat contact shadow, so that the picture stands on the slide and does not float. */
+.art-stage::after{
+  content:"";
+  position:absolute;
+  left:50%;
+  bottom:0;
+  width:64%;
+  height:36px;
+  transform:translateX(-50%);
+  border-radius:50%;
+  background:rgba(0,0,0,0.2);
 }
 .art-stage--hero{
   width:952px;
@@ -165,11 +257,23 @@ body{
   height:680px;
 }
 .art-img{
+  position:relative;
+  z-index:1;
   width:100%;
   height:100%;
   object-fit:contain;
   object-position:center bottom;
   display:block;
+}
+/* On the point slides, the edge of the slide cuts a wide picture. */
+.layout--cast_point .art-stage--side,
+.layout--speech_bubble .art-stage--side{
+  width:560px;
+  margin-right:-100px;
+}
+.layout--cast_flip .art-stage--side{
+  width:560px;
+  margin-left:-100px;
 }
 
 /* Cards & speech bubble (no gradients, no thick side borders) */
@@ -258,11 +362,6 @@ body{
   font-size:44px;
   line-height:1.05;
 }
-.brand-lockup-sub{
-  font-size:28px;
-  font-weight:700;
-  margin-top:4px;
-}
 
 /* Footer row on every slide (60px safe margins, no band behind it) */
 .footer-bar{
@@ -322,10 +421,11 @@ body{
 
   <!-- 1. purple_cow: Slide 1 thumbnail hero -->
   <section class="layout layout--purple_cow">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="50" style="height:290px;font-size:92px;line-height:1.02">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><circle cx="44" cy="98" r="30"/><path d="M31 86a15 15 0 0 1 13-9"/><circle cx="106" cy="44" r="20"/><circle cx="120" cy="112" r="11"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="50" style="height:330px;font-size:104px;line-height:1.02">
       <h1>{{headline}}</h1>
     </div>
-    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:120px;font-size:38px;line-height:1.24;margin-top:20px;max-width:860px">
+    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:110px;font-size:40px;line-height:1.24;margin-top:18px;max-width:860px">
       <p>{{twist}}</p>
     </div>
     <div class="art-stage art-stage--hero">
@@ -335,7 +435,8 @@ body{
 
   <!-- 2. cast_point: headline top, copy left, 3D cutout right -->
   <section class="layout layout--cast_point">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><path d="M75 16v28M75 106v28M16 75h28M106 75h28M33 33l20 20M97 97l20 20M117 33l-20 20M53 97l-20 20"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row">
@@ -354,7 +455,8 @@ body{
 
   <!-- 3. cast_flip: headline top, 3D cutout left, copy right -->
   <section class="layout layout--cast_flip">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><path d="M12 96c14-30 30-30 42 0s28 30 42 0 28-30 42 0"/><path d="M34 54c10-16 22-16 32 0"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row">
@@ -373,7 +475,8 @@ body{
 
   <!-- 4. speech_bubble: headline + speech card + copy left, 3D cutout right -->
   <section class="layout layout--speech_bubble">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><circle cx="75" cy="75" r="54"/><circle cx="75" cy="75" r="22"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row" style="margin-top:28px">
@@ -397,7 +500,8 @@ body{
 
   <!-- 5. checklist: headline top, lead + 3D cutout left, 4 check items right -->
   <section class="layout layout--checklist">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><path d="M30 30h1M75 30h1M120 30h1M30 75h1M75 75h1M120 75h1M30 120h1M75 120h1M120 120h1" stroke-width="16"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="split-row" style="margin-top:24px">
@@ -420,7 +524,8 @@ body{
 
   <!-- worked_sum: equation / cost breakdown card -->
   <section class="layout layout--worked_sum">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:80px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><path d="M75 16v28M75 106v28M16 75h28M106 75h28M33 33l20 20M97 97l20 20M117 33l-20 20M53 97l-20 20"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="sum-card" style="margin-top:28px">
@@ -440,7 +545,8 @@ body{
 
   <!-- comparison: side-by-side white/ink contrast cards -->
   <section class="layout layout--comparison">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:220px;font-size:80px;line-height:1.03">
+    <div class="doodle doodle--corner" aria-hidden="true"><svg viewBox="0 0 150 150"><path d="M12 96c14-30 30-30 42 0s28 30 42 0 28-30 42 0"/><path d="M34 54c10-16 22-16 32 0"/></svg></div>
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:220px;font-size:80px;line-height:1.03">
       <h2>{{headline}}</h2>
     </div>
     <div class="compare-grid" style="margin-top:32px">
@@ -463,21 +569,26 @@ body{
     </div>
   </section>
 
-  <!-- cta_close: final offer + swiped ink-slab action + brand lockup -->
+  <!-- cta_close: final offer + action button + brand links + brand lockup -->
   <section class="layout layout--cta_close">
-    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="52" style="height:360px;font-size:100px;line-height:1.01">
+    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="52" style="height:330px;font-size:100px;line-height:1.01">
       <h2>{{headline}}</h2>
     </div>
-    <div class="fit fit--body" data-autofit data-slot="offer" data-fit-min="26" style="height:220px;font-size:42px;line-height:1.28;margin-top:28px;max-width:860px;justify-content:flex-start">
+    <div class="fit fit--body" data-autofit data-slot="offer" data-fit-min="26" style="height:200px;font-size:42px;line-height:1.28;margin-top:24px;max-width:860px;justify-content:flex-start">
       <p>{{offer}}</p>
     </div>
-    <div class="ink-slab" style="margin-top:36px">
-      <div class="fit fit--slab" data-autofit data-slot="action_tag" data-fit-min="24" style="height:88px;width:680px;font-size:40px;line-height:1.15;justify-content:center">
-        <p>{{action_tag}}</p>
+    <div class="cta-row">
+      <div class="cta-button">
+        <div class="fit fit--slab" data-autofit data-slot="action_tag" data-fit-min="24" style="height:66px;width:560px;font-size:42px;line-height:1.15;justify-content:center">
+          <p>{{action_tag}}</p>
+        </div>
+        <span class="cta-arrow" aria-hidden="true">→</span>
       </div>
+      <div class="doodle doodle--cta" aria-hidden="true"><svg viewBox="0 0 220 160"><path d="M16 28c44 4 100 18 134 66"/><path d="M116 98l38 2 4-38"/></svg></div>
     </div>
+    <div class="cta-links"><div class="cta-link"><span class="cta-icon"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="5.5"/><path d="M21.5 16v2.5a3.5 3.5 0 0 0 7 0V16a12.5 12.5 0 1 0-5 10"/></svg></span><span>@yourbrand</span></div><div class="cta-link"><span class="cta-icon"><svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="12"/><path d="M4 16h24M16 4c4 4 5 8 5 12s-1 8-5 12M16 4c-4 4-5 8-5 12s1 8 5 12"/></svg></span><span>yourbrand.com</span></div></div>
     <div style="margin-top:auto">
-      <div class="brand-lockup"><div class="brand-lockup-tile">RE</div><div class="brand-lockup-meta"><div class="brand-lockup-name">Revibe</div><div class="brand-lockup-sub">yourbrand.com</div></div></div>
+      <div class="brand-lockup"><div class="brand-lockup-tile">RE</div><div class="brand-lockup-meta"><div class="brand-lockup-name">Revibe</div></div></div>
     </div>
   </section>
   <footer class="footer-bar">

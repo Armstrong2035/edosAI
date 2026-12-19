@@ -19,6 +19,7 @@ import type {
 
 interface TemplateRow {
   id: number;
+  workspace_id: number | null;
   slug: string;
   name: string;
   html_path: string;
@@ -32,7 +33,12 @@ function toTemplate(row: TemplateRow): TemplateRecord {
   return { ...row, slot_schema: JSON.parse(row.slot_schema) as SlotSchema };
 }
 
-/** Templates are seeded from repo files — dev-added, never user-created. */
+/**
+ * Writes the row of a template folder. A new row has no workspace: the code
+ * that made the folder gives it one with setTemplateWorkspace, and a folder
+ * that a developer added goes to the owner workspace at the next start. A
+ * sync never changes the workspace of a row.
+ */
 export function upsertTemplate(t: {
   slug: string;
   name: string;
@@ -86,12 +92,28 @@ export function getTemplate(id: number): TemplateRecord | null {
   return row ? toTemplate(row) : null;
 }
 
-/** Only templates that still exist on disk. This is what the picker shows. */
-export function listTemplates(): TemplateRecord[] {
+/** The styles of one workspace that still exist on disk. This is what the picker shows. */
+export function listTemplates(workspaceId: number): TemplateRecord[] {
   const rows = db()
-    .prepare(`SELECT * FROM templates WHERE active = 1 ORDER BY id`)
-    .all() as TemplateRow[];
+    .prepare(`SELECT * FROM templates WHERE active = 1 AND workspace_id = ? ORDER BY id`)
+    .all(workspaceId) as TemplateRow[];
   return rows.map(toTemplate);
+}
+
+/** Every template on disk, of every workspace, for the start-up work and the terminal tools. */
+export function listAllTemplates(): TemplateRecord[] {
+  const rows = db().prepare(`SELECT * FROM templates WHERE active = 1 ORDER BY id`).all() as TemplateRow[];
+  return rows.map(toTemplate);
+}
+
+/** Gives a new style to the workspace that made it. */
+export function setTemplateWorkspace(slug: string, workspaceId: number | null): void {
+  db().prepare(`UPDATE templates SET workspace_id = ? WHERE slug = ?`).run(workspaceId, slug);
+}
+
+/** Gives each template with no workspace, such as a folder that a developer added, to the workspace. */
+export function assignUnownedTemplates(workspaceId: number): number {
+  return db().prepare(`UPDATE templates SET workspace_id = ? WHERE workspace_id IS NULL`).run(workspaceId).changes;
 }
 
 export function setTemplateThumbnail(id: number, thumbnailPath: string): void {
@@ -102,12 +124,15 @@ export function setTemplateThumbnail(id: number, thumbnailPath: string): void {
 
 interface RunRow {
   id: number;
+  workspace_id: number | null;
   input_text: string;
   title: string | null;
   source_id: number | null;
   selected_template_ids: string;
   variants_per_template: number;
+  tone_key: string | null;
   status: RunStatus;
+  posted_at: string | null;
   created_at: string;
 }
 
@@ -116,17 +141,26 @@ function toRun(row: RunRow): GenerationRun {
 }
 
 export function createRun(
+  workspaceId: number | null,
   inputText: string,
   templateIds: number[],
   variantsPerTemplate: number,
-  idea: { title: string | null; sourceId: number | null } = { title: null, sourceId: null },
+  idea: { title: string | null; sourceId: number | null; toneKey?: string | null } = { title: null, sourceId: null },
 ): GenerationRun {
   const info = db()
     .prepare(
-      `INSERT INTO generation_runs (input_text, selected_template_ids, variants_per_template, status, title, source_id)
-       VALUES (?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO generation_runs (workspace_id, input_text, selected_template_ids, variants_per_template, tone_key, status, title, source_id)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
     )
-    .run(inputText, JSON.stringify(templateIds), variantsPerTemplate, idea.title, idea.sourceId);
+    .run(
+      workspaceId,
+      inputText,
+      JSON.stringify(templateIds),
+      variantsPerTemplate,
+      idea.toneKey || null,
+      idea.title,
+      idea.sourceId,
+    );
   return getRun(Number(info.lastInsertRowid))!;
 }
 
@@ -137,10 +171,10 @@ export function getRun(id: number): GenerationRun | null {
   return row ? toRun(row) : null;
 }
 
-export function listRuns(limit = 25): GenerationRun[] {
+export function listRuns(workspaceId: number, limit = 25): GenerationRun[] {
   const rows = db()
-    .prepare(`SELECT * FROM generation_runs ORDER BY id DESC LIMIT ?`)
-    .all(limit) as RunRow[];
+    .prepare(`SELECT * FROM generation_runs WHERE workspace_id = ? ORDER BY id DESC LIMIT ?`)
+    .all(workspaceId, limit) as RunRow[];
   return rows.map(toRun);
 }
 
@@ -154,12 +188,20 @@ export function listRunsForSource(sourceId: number): GenerationRun[] {
 
 /* -------------------------------------------------------------------- sources */
 
-export function sourceExists(id: number): boolean {
-  return !!db().prepare(`SELECT 1 FROM sources WHERE id = ?`).get(id);
+/** True when the long text exists and belongs to the workspace. */
+export function sourceExists(workspaceId: number, id: number): boolean {
+  return !!db().prepare(`SELECT 1 FROM sources WHERE id = ? AND workspace_id = ?`).get(id, workspaceId);
 }
 
 export function setRunStatus(id: number, status: RunStatus): void {
   db().prepare(`UPDATE generation_runs SET status = ? WHERE id = ?`).run(status, id);
+}
+
+/** Marks a run as posted now, or clears the mark. */
+export function setRunPosted(id: number, posted: boolean): void {
+  db()
+    .prepare(`UPDATE generation_runs SET posted_at = CASE WHEN ? THEN datetime('now') ELSE NULL END WHERE id = ?`)
+    .run(posted ? 1 : 0, id);
 }
 
 /* ------------------------------------------------------------------- variants */

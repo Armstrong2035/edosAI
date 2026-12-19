@@ -158,9 +158,12 @@ export interface PaletteSwatch {
   accent: string;
 }
 
+/** How an image slot gets its art: OpenAI raster art (3D/2D) or built-in flat shapes. */
+export type ArtMode = "3d_mascot" | "3d_object" | "2d_object" | "shape_object";
+
 /** Art-direction metadata for templates that include `"image"` slots. */
 export interface TemplateVisualConfig {
-  mode: "3d_mascot" | "3d_object";
+  mode: ArtMode;
   /** Brand-specific 3D mascot description when `mode === "3d_mascot"`. */
   character_brief?: string;
   /** Optional PNG relative to the template directory holding the approved 3D character sheet. */
@@ -212,6 +215,8 @@ export interface SlotSchema {
 
 export interface TemplateRecord {
   id: number;
+  /** The workspace that owns the style. Null before a claim, or for a folder that no workspace has. */
+  workspace_id: number | null;
   slug: string;
   name: string;
   html_path: string;
@@ -231,6 +236,8 @@ export type VariantStatus =
 
 export interface GenerationRun {
   id: number;
+  /** The workspace that owns the run. Null for a run from before workspaces, until a claim. */
+  workspace_id: number | null;
   input_text: string;
   /** The name of the idea, when the run came from a long text. Null otherwise. */
   title: string | null;
@@ -238,7 +245,11 @@ export interface GenerationRun {
   source_id: number | null;
   selected_template_ids: number[];
   variants_per_template: number;
+  /** Optional per-run writing tone override (`plain_simple` or `custom:<id>`). Null uses brand default. */
+  tone_key: string | null;
   status: RunStatus;
+  /** When the person marked the carousel as posted. Null until then. Edos does not post. */
+  posted_at: string | null;
   created_at: string;
 }
 
@@ -537,6 +548,8 @@ export type IntelStudyStatus = "pending" | "running" | "complete" | "failed";
 
 export interface IntelStudyRecord {
   id: number;
+  /** The workspace that owns the report. Null for one from before workspaces, until a claim. */
+  workspace_id: number | null;
   title: string;
   status: IntelStudyStatus;
   step: string;

@@ -3,13 +3,18 @@ import path from "node:path";
 import { checkBrandName, cleanBrief, cleanHandle, cleanWebsite, readColors } from "../brands/input.js";
 import { config } from "../config.js";
 import { loadTemplateDir } from "../templates/registry.js";
+import { compileDarkEditorialDirection, DARK_EDITORIAL_META } from "./darkEditorial.js";
+import { compileEditorialPaperDirection, EDITORIAL_PAPER_META } from "./editorialPaper.js";
+import { compileQuoteCardsDirection, QUOTE_CARDS_META } from "./quoteCards.js";
 import { compileRevibeDirection, REVIBE_META } from "./revibe.js";
+import { normalizeSurfaceTexture, SURFACE_TEXTURES } from "./textures.js";
 import {
   DirectionInputError,
   type BrandDirectionInput,
   type CompiledTemplateBundle,
   type DesignDirectionMeta,
   type DirectionEditionKey,
+  type UpcomingDirectionMeta,
 } from "./types.js";
 
 /**
@@ -32,14 +37,35 @@ const DIRECTIONS: Record<
     ) => CompiledTemplateBundle[];
   }
 > = {
+  editorial_paper: {
+    meta: EDITORIAL_PAPER_META,
+    compile: compileEditorialPaperDirection,
+  },
+  dark_editorial: {
+    meta: DARK_EDITORIAL_META,
+    compile: compileDarkEditorialDirection,
+  },
+  quote_cards: {
+    meta: QUOTE_CARDS_META,
+    compile: compileQuoteCardsDirection,
+  },
   revibe: {
     meta: REVIBE_META,
     compile: compileRevibeDirection,
   },
 };
 
+/** Themes shown as coming-soon cards in the theme picker while they are being built. */
+export const UPCOMING_DIRECTIONS: readonly UpcomingDirectionMeta[] = [];
+
+export { SURFACE_TEXTURES };
+
 export function listDirections(): DesignDirectionMeta[] {
   return Object.values(DIRECTIONS).map((d) => d.meta);
+}
+
+export function listUpcomingDirections(): UpcomingDirectionMeta[] {
+  return [...UPCOMING_DIRECTIONS];
 }
 
 export function getDirection(id: string): DesignDirectionMeta | null {
@@ -56,16 +82,23 @@ export function slugifyBrand(raw: string): string {
   return clean || "brand";
 }
 
-function uniqueTemplateSlug(basePrefix: string, suffix: string, overwrite: boolean): string {
+function uniqueTemplateSlug(
+  rootDir: string,
+  basePrefix: string,
+  suffix: string,
+  overwrite: boolean,
+  slugTaken?: (slug: string) => boolean,
+): string {
+  const isFree = (candidate: string) => !fs.existsSync(path.join(rootDir, candidate)) && !slugTaken?.(candidate);
   const joined = suffix.startsWith(`${basePrefix}-`) ? suffix : `${basePrefix}-${suffix}`;
   const stem = joined.slice(0, 46).replace(/-+$/g, "");
   const first = SLUG_PATTERN.test(stem) ? stem : `brand-${suffix}`;
-  if (overwrite || !fs.existsSync(path.join(config.templatesDir, first))) {
+  if (overwrite || isFree(first)) {
     return first;
   }
   for (let n = 2; n <= 99; n++) {
     const candidate = `${first.slice(0, 45)}-${n}`;
-    if (!fs.existsSync(path.join(config.templatesDir, candidate))) {
+    if (isFree(candidate)) {
       return candidate;
     }
   }
@@ -107,24 +140,27 @@ export function parseBrandDirectionInput(raw: unknown): BrandDirectionInput {
     throw new DirectionInputError(`"${bad}" is not a valid hex colour (use #RRGGBB).`);
   }
 
-  const visualModeRaw = typeof b.visual_mode === "string" ? b.visual_mode : "3d_object";
-  const visualMode: BrandDirectionInput["visualMode"] =
-    visualModeRaw === "3d_mascot" || visualModeRaw === "3d_object" || visualModeRaw === "type_only"
-      ? visualModeRaw
-      : "3d_object";
+  const visualMode: BrandDirectionInput["visualMode"] = b.visual_mode === "3d_mascot" ? "3d_mascot" : "3d_object";
 
   let editions: DirectionEditionKey[] = [];
   if (Array.isArray(b.editions)) {
-    editions = b.editions.filter((e): e is DirectionEditionKey => e === "3d_flyer" || e === "bold_type");
+    editions = b.editions.filter((e): e is DirectionEditionKey => entry.meta.editions.some((ed) => ed.key === e));
   }
   if (editions.length === 0) {
-    editions = visualMode === "type_only" ? ["bold_type"] : ["3d_flyer", "bold_type"];
+    editions = [entry.meta.editions[0]!.key];
   }
 
   const logoDataUri =
     typeof b.logo_data_uri === "string" && b.logo_data_uri.startsWith("data:image/")
       ? b.logo_data_uri
       : null;
+
+  const coverPhotoDataUri =
+    typeof b.cover_photo_data_uri === "string" && b.cover_photo_data_uri.startsWith("data:image/")
+      ? b.cover_photo_data_uri
+      : null;
+
+  const surfaceTexture = normalizeSurfaceTexture(b.surface_texture, entry.meta.defaultTexture ?? "none");
 
   const characterBrief = typeof b.character_brief === "string" ? b.character_brief.trim().slice(0, 240) : "";
   const characterSheetBase64 =
@@ -147,7 +183,9 @@ export function parseBrandDirectionInput(raw: unknown): BrandDirectionInput {
     palettePresetId: optionId(entry.meta.palettePresets, b.palette_preset_id),
     fontPairingId: optionId(entry.meta.fontPairings, b.font_pairing_id),
     roundedCorners: Boolean(b.rounded_corners),
+    surfaceTexture,
     logoDataUri,
+    coverPhotoDataUri,
     visualMode,
     characterBrief,
     characterSheetBase64,
@@ -162,7 +200,7 @@ export function parseBrandDirectionInput(raw: unknown): BrandDirectionInput {
  */
 export function writeDirectionTemplates(
   input: BrandDirectionInput,
-  options: { overwrite?: boolean; targetRootDir?: string } = {},
+  options: { overwrite?: boolean; targetRootDir?: string; slugTaken?: (slug: string) => boolean } = {},
 ): CompiledTemplateBundle[] {
   const entry = DIRECTIONS[input.directionId];
   if (!entry) throw new DirectionInputError(`Unknown theme "${input.directionId}".`);
@@ -170,7 +208,7 @@ export function writeDirectionTemplates(
   const rootDir = options.targetRootDir ?? config.templatesDir;
   const prefix = input.slugPrefix ?? slugifyBrand(input.brandName);
   const bundles = entry.compile(input, (_edition, suffix) =>
-    uniqueTemplateSlug(prefix, suffix, Boolean(options.overwrite)),
+    uniqueTemplateSlug(rootDir, prefix, suffix, Boolean(options.overwrite), options.slugTaken),
   );
 
   const writtenDirs: string[] = [];

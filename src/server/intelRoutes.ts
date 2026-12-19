@@ -7,6 +7,7 @@ import {
 } from "../behaviour/limits.js";
 import { ArchetypeInputError, createArchetype, parseArchetypeInput } from "../archetypes/store.js";
 import { cleanWritingStyle } from "../brands/input.js";
+import { config } from "../config.js";
 import { setWritingStyle } from "../brands/service.js";
 import { writingStyleText } from "../intel/writingStyle.js";
 import { readBrandId, sendBrandError } from "./brandRoutes.js";
@@ -26,18 +27,30 @@ import {
   updateWatchlistItem,
 } from "../intel/store.js";
 import type { IntelPostRecord, IntelStudyRecord, IntelTargetAccount, SocialPlatform } from "../types.js";
+import { owned, workspaceOf } from "./workspace.js";
 
 export const intelApi = express.Router();
+
+/** While the ENABLE_RESEARCH switch is off, each Research request gets a 403. */
+intelApi.use((_req, res, next) => {
+  if (config.enableResearch) return next();
+  res.status(403).json({ error: "Research is locked for now." });
+});
+
+/** Finds a report of the workspace by the id in the path, or sends a 404. */
+function ownedStudy(req: express.Request, res: express.Response): IntelStudyRecord | null {
+  return owned(res, getStudy(Number(req.params.id)), "report");
+}
 
 /* ---------------------------------------------------------------- watchlist */
 
 intelApi.get("/watchlist", (_req, res) => {
-  res.json(listWatchlist());
+  res.json(listWatchlist(workspaceOf(res)));
 });
 
 intelApi.post("/watchlist", (req, res) => {
   try {
-    const item = addWatchlistItem(req.body ?? {});
+    const item = addWatchlistItem(workspaceOf(res), req.body ?? {});
     res.status(201).json(item);
   } catch (err) {
     res.status(err instanceof IntelInputError ? 400 : 500).json({ error: (err as Error).message });
@@ -47,7 +60,7 @@ intelApi.post("/watchlist", (req, res) => {
 intelApi.put("/watchlist/:id", (req, res) => {
   const id = Number(req.params.id);
   const body = (req.body ?? {}) as { active?: unknown; label?: unknown };
-  const updated = updateWatchlistItem(id, {
+  const updated = updateWatchlistItem(workspaceOf(res), id, {
     ...(typeof body.active === "boolean" ? { active: body.active } : {}),
     ...(typeof body.label === "string" ? { label: body.label } : {}),
   });
@@ -59,7 +72,7 @@ intelApi.put("/watchlist/:id", (req, res) => {
 });
 
 intelApi.delete("/watchlist/:id", (req, res) => {
-  if (!deleteWatchlistItem(Number(req.params.id))) {
+  if (!deleteWatchlistItem(workspaceOf(res), Number(req.params.id))) {
     res.status(404).json({ error: "watchlist account not found" });
     return;
   }
@@ -140,10 +153,11 @@ export function parseExtraTargets(raw: unknown, defaultPlatforms: SocialPlatform
 }
 
 intelApi.get("/studies", (_req, res) => {
-  res.json(listStudies().map(studyBriefOut));
+  res.json(listStudies(workspaceOf(res)).map(studyBriefOut));
 });
 
 intelApi.post("/studies", (req, res) => {
+  const ws = workspaceOf(res);
   const body = (req.body ?? {}) as {
     title?: unknown;
     platforms?: unknown;
@@ -165,7 +179,7 @@ intelApi.post("/studies", (req, res) => {
 
   const useWatchlist = body.use_watchlist !== false;
   const watchlistTargets: IntelTargetAccount[] = useWatchlist
-    ? listWatchlist()
+    ? listWatchlist(ws)
         .filter((w) => w.active && platforms.includes(w.platform))
         .map((w) => ({ platform: w.platform, handle: w.handle }))
     : [];
@@ -210,7 +224,7 @@ intelApi.post("/studies", (req, res) => {
     ? `Carousel study: ${queries.slice(0, 3).join(", ")}`
     : `Carousel study: ${targets.slice(0, 3).map((t) => `@${t.handle}`).join(", ")}`;
 
-  const study = startStudy(givenTitle || fallbackTitle, {
+  const study = startStudy(ws, givenTitle || fallbackTitle, {
     platforms,
     useWatchlist,
     targets,
@@ -223,18 +237,16 @@ intelApi.post("/studies", (req, res) => {
 });
 
 intelApi.get("/studies/:id", (req, res) => {
-  const study = getStudy(Number(req.params.id));
-  if (!study) {
-    res.status(404).json({ error: "report not found" });
-    return;
-  }
+  const study = ownedStudy(req, res);
+  if (!study) return;
   const posts = listPostsForStudy(study.id).map(postOut);
   res.json({ ...study, posts });
 });
 
 intelApi.get("/studies/:id/markdown", (req, res) => {
-  const study = getStudy(Number(req.params.id));
-  if (!study || !study.markdown) {
+  const study = ownedStudy(req, res);
+  if (!study) return;
+  if (!study.markdown) {
     res.status(404).json({ error: "the report is not ready yet" });
     return;
   }
@@ -246,10 +258,11 @@ intelApi.get("/studies/:id/markdown", (req, res) => {
 
 /** Saves one proposed archetype from a study directly into Edos's `archetypes` table. */
 intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
-  const study = getStudy(Number(req.params.id));
+  const study = ownedStudy(req, res);
+  if (!study) return;
   const idx = Number(req.params.index);
-  const proposed = study?.summary?.proposed_archetypes?.[idx];
-  if (!study || !study.summary || !proposed) {
+  const proposed = study.summary?.proposed_archetypes?.[idx];
+  if (!study.summary || !proposed) {
     res.status(404).json({ error: "suggested format not found" });
     return;
   }
@@ -266,7 +279,7 @@ intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
       max_slides: proposed.max_slides,
       steps: null,
     });
-    const created = createArchetype(fields);
+    const created = createArchetype(workspaceOf(res), fields);
     const updatedSummary = structuredClone(study.summary);
     updatedSummary.proposed_archetypes[idx]!.saved_key = created.key;
     updateStudy(study.id, { summary: updatedSummary });
@@ -281,8 +294,9 @@ intelApi.post("/studies/:id/archetypes/:index/save", (req, res) => {
  * writing style, and the slide writer follows it for each style of the brand.
  */
 intelApi.post("/studies/:id/writing-style/save", (req, res) => {
-  const study = getStudy(Number(req.params.id));
-  if (!study || !study.writing_style) {
+  const study = ownedStudy(req, res);
+  if (!study) return;
+  if (!study.writing_style) {
     res.status(404).json({ error: "this report has no writing style" });
     return;
   }
@@ -299,16 +313,15 @@ intelApi.post("/studies/:id/writing-style/save", (req, res) => {
       return;
     }
     const source = `Research report "${study.title}", ${study.created_at.slice(0, 10)}`;
-    res.json(setWritingStyle(brandId, text, source));
+    res.json(setWritingStyle(workspaceOf(res), brandId, text, source));
   } catch (err) {
     sendBrandError(res, err);
   }
 });
 
 intelApi.delete("/studies/:id", (req, res) => {
-  if (!deleteStudy(Number(req.params.id))) {
-    res.status(404).json({ error: "report not found" });
-    return;
-  }
+  const study = ownedStudy(req, res);
+  if (!study) return;
+  deleteStudy(study.id);
   res.status(204).end();
 });

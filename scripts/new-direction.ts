@@ -30,7 +30,7 @@ Compile brand templates from a Design Direction.
   npm run new-direction -- --brand "<Brand Name>" [options]
 
 Options
-  --direction <id>      Direction id (default: revibe)
+  --direction <id>      Theme id: revibe | editorial_paper | dark_editorial | quote_cards (default: revibe)
   --brand "<name>"      Brand or series name (required)
   --brief "<text>"      One-line description and voice
   --handle "<@handle>"  Social handle for the slide footer
@@ -38,9 +38,9 @@ Options
   --palette <id>        Preset id: lagos_flyer | cobalt_mint | atarodo_heat | studio_ink
   --colors "<hex,...>"  Comma-separated brand hex colours (overrides --palette)
   --fonts <id>          Font pairing: archivo_radio | bricolage_radio | dela_radio
-  --visuals <mode>      3d_object | 3d_mascot | type_only (default: 3d_object)
+  --visuals <mode>      3d_object | 3d_mascot, for the 3D Flyer (default: 3d_object)
   --character "<text>"  Recurring 3D mascot description (when --visuals 3d_mascot)
-  --editions "<list>"   3d_flyer,bold_type (default: both unless type_only)
+  --editions "<list>"   revibe: 3d_flyer,2d_flyer,shapes_flyer | editorial_paper | dark_editorial | quote_cards
   --rounded             Use rounded card and tile corners
   --overwrite           Overwrite existing template folders with the same slug
 `;

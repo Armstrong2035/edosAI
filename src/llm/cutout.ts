@@ -8,6 +8,9 @@ import { PNG } from "pngjs";
  *   studio backdrops are removed via an 8-connected border flood-fill so
  *   interior details on the 3D character/object (white eyes, green stems, pink
  *   accents) are preserved inside the silhouette.
+ * - On a chroma backdrop, a large closed-in gap (between an arm and the body,
+ *   inside a ladder) in the exact backdrop colour is cleared too. The border
+ *   fill cannot reach it.
  * - A 1-pixel anti-aliased fringe pass feathers silhouette edges and removes
  *   green/magenta colour spill.
  */
@@ -81,6 +84,48 @@ function inspectCorners(png: PNG): BackdropInfo {
     return { kind: "magenta", r: mr, g: mg, b: mb };
   }
   return { kind: "solid", r: mr, g: mg, b: mb };
+}
+
+/** The smallest closed-in gap that is cleared, as a share of the image. A smaller region is probably a detail of the subject. */
+const MIN_ENCLOSED_SHARE = 0.0004;
+/** A closed-in pixel counts as backdrop only this close to the backdrop colour, stricter than the border fill. */
+const ENCLOSED_MAX_DIST = 60;
+
+/**
+ * Adds to bgMask each closed-in region that has the backdrop colour and is large
+ * enough. Only for a chroma backdrop: on a plain backdrop such as white, a closed-in
+ * region of that colour is usually part of the subject, for example the eyes.
+ */
+function maskEnclosedBackdrop(data: Buffer, w: number, h: number, bgMask: Uint8Array, info: BackdropInfo): void {
+  if (info.kind !== "green" && info.kind !== "magenta") return;
+  const total = w * h;
+  const minArea = Math.max(24, Math.round(total * MIN_ENCLOSED_SHARE));
+  const isBackdrop = (pos: number) => {
+    const idx = pos << 2;
+    return colorDist(data[idx]!, data[idx + 1]!, data[idx + 2]!, info.r, info.g, info.b) <= ENCLOSED_MAX_DIST;
+  };
+  const seen = new Uint8Array(total);
+  const region = new Int32Array(total);
+
+  for (let start = 0; start < total; start++) {
+    if (bgMask[start] || seen[start] || !isBackdrop(start)) continue;
+    seen[start] = 1;
+    region[0] = start;
+    let head = 0;
+    let tail = 1;
+    while (head < tail) {
+      const pos = region[head++]!;
+      const x = pos % w;
+      const y = (pos - x) / w;
+      const neighbours = [x > 0 ? pos - 1 : -1, x < w - 1 ? pos + 1 : -1, y > 0 ? pos - w : -1, y < h - 1 ? pos + w : -1];
+      for (const next of neighbours) {
+        if (next < 0 || seen[next] || bgMask[next] || !isBackdrop(next)) continue;
+        seen[next] = 1;
+        region[tail++] = next;
+      }
+    }
+    if (tail >= minArea) for (let i = 0; i < tail; i++) bgMask[region[i]!] = 1;
+  }
 }
 
 function matchesBackdrop(
@@ -165,6 +210,8 @@ export function stripChromaBackground(pngBuffer: Buffer): Buffer {
     }
   }
 
+  maskEnclosedBackdrop(data, w, h, bgMask, info);
+
   // Clear flood-filled backdrop and soften + despill the 1-2px silhouette boundary.
   for (let pos = 0; pos < total; pos++) {
     const idx = pos << 2;
@@ -206,4 +253,49 @@ export function stripChromaBackground(pngBuffer: Buffer): Buffer {
   }
 
   return PNG.sync.write(png);
+}
+
+/** A pixel with less alpha than this counts as empty when the subject is measured. */
+const SUBJECT_MIN_ALPHA = 24;
+/** The margin that stays around the subject, as a share of its larger side. */
+const SUBJECT_MARGIN_SHARE = 0.02;
+
+/**
+ * Crops the empty transparent margin around a cutout. The image model leaves a wide
+ * margin, so without the crop the subject is small in its box and floats above the
+ * bottom edge. A picture with no transparent margin comes back unchanged.
+ */
+export function trimToSubject(pngBuffer: Buffer): Buffer {
+  let png: PNG;
+  try {
+    png = PNG.sync.read(pngBuffer);
+  } catch {
+    return pngBuffer;
+  }
+  const { width: w, height: h, data } = png;
+  let left = w;
+  let top = h;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (data[((y * w + x) << 2) + 3]! < SUBJECT_MIN_ALPHA) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      if (y > bottom) bottom = y;
+    }
+  }
+  if (right < 0) return pngBuffer;
+
+  const margin = Math.round(Math.max(right - left + 1, bottom - top + 1) * SUBJECT_MARGIN_SHARE);
+  const x0 = Math.max(0, left - margin);
+  const y0 = Math.max(0, top - margin);
+  const x1 = Math.min(w - 1, right + margin);
+  const y1 = Math.min(h - 1, bottom + margin);
+  if (x0 === 0 && y0 === 0 && x1 === w - 1 && y1 === h - 1) return pngBuffer;
+
+  const out = new PNG({ width: x1 - x0 + 1, height: y1 - y0 + 1 });
+  PNG.bitblt(png, out, x0, y0, out.width, out.height, 0, 0);
+  return PNG.sync.write(out);
 }

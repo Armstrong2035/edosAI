@@ -4,6 +4,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { config } from "../config.js";
 import { seedArchetypes } from "../archetypes/store.js";
+import { ensureWorkspaceCredits } from "../credits/store.js";
+import { migrateToWorkspaces } from "./migrateWorkspaces.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -16,14 +18,13 @@ export function db(): Database.Database {
   const handle = new Database(config.dbPath);
   handle.pragma("journal_mode = WAL");
   handle.pragma("foreign_keys = ON");
-  const hadArchetypes = !!handle
-    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'archetypes'`)
-    .get();
-  handle.exec(fs.readFileSync(path.join(here, "schema.sql"), "utf8"));
-
-  // Each starter archetype goes in once. A deleted starter does not come back.
-  const n = seedArchetypes(handle, hadArchetypes);
-  if (n) console.log(`[archetypes] added ${n} starter archetypes`);
+  const tablesBefore = new Set(
+    (handle.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as Array<{ name: string }>).map(
+      (r) => r.name,
+    ),
+  );
+  const schemaSql = fs.readFileSync(path.join(here, "schema.sql"), "utf8");
+  handle.exec(schemaSql);
 
   // Migration for databases created before templates.active existed.
   const columns = handle.prepare(`PRAGMA table_info(templates)`).all() as Array<{ name: string }>;
@@ -47,6 +48,13 @@ export function db(): Database.Database {
   if (!runColumns.some((c) => c.name === "source_id")) {
     handle.exec(`ALTER TABLE generation_runs ADD COLUMN source_id INTEGER REFERENCES sources(id)`);
   }
+  if (!runColumns.some((c) => c.name === "tone_key")) {
+    handle.exec(`ALTER TABLE generation_runs ADD COLUMN tone_key TEXT`);
+  }
+  // Migration for databases from before the board of My Carousels.
+  if (!runColumns.some((c) => c.name === "posted_at")) {
+    handle.exec(`ALTER TABLE generation_runs ADD COLUMN posted_at TEXT`);
+  }
   handle.exec(`CREATE INDEX IF NOT EXISTS idx_runs_source ON generation_runs(source_id)`);
 
   // Migration for a sources table from before transcripts had segments.
@@ -57,7 +65,8 @@ export function db(): Database.Database {
     ["segments", "TEXT"],
     ["sections", "TEXT"],
     ["template_ids", "TEXT"],
-    ["variants", "INTEGER NOT NULL DEFAULT 2"],
+    ["variants", "INTEGER NOT NULL DEFAULT 1"],
+    ["tone_key", "TEXT"],
   ];
   for (const [name, type] of addSource) {
     if (!sourceColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE sources ADD COLUMN ${name} ${type}`);
@@ -89,9 +98,9 @@ export function db(): Database.Database {
   for (const name of ["fit", "edited", "additions"]) {
     if (!slideColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE slides ADD COLUMN ${name} TEXT`);
   }
-  // Migration for brands and Research reports from before the writing style.
+  // Migration for brands and Research reports from before the writing style and preset tones.
   const brandColumns = handle.prepare(`PRAGMA table_info(brands)`).all() as Array<{ name: string }>;
-  for (const name of ["writing_style", "writing_style_source"]) {
+  for (const name of ["writing_style", "writing_style_source", "tone_key"]) {
     if (!brandColumns.some((c) => c.name === name)) {
       handle.exec(`ALTER TABLE brands ADD COLUMN ${name} TEXT NOT NULL DEFAULT ''`);
     }
@@ -99,6 +108,14 @@ export function db(): Database.Database {
   const studyColumns = handle.prepare(`PRAGMA table_info(intel_studies)`).all() as Array<{ name: string }>;
   for (const name of ["writing_style_json", "writing_style_error"]) {
     if (!studyColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE intel_studies ADD COLUMN ${name} TEXT`);
+  }
+  migrateToWorkspaces(handle, schemaSql, tablesBefore);
+
+  // Each workspace gets each starter archetype and its starter credits once.
+  for (const { id } of handle.prepare(`SELECT id FROM workspaces`).all() as Array<{ id: number }>) {
+    const n = seedArchetypes(handle, id);
+    if (n) console.log(`[archetypes] added ${n} starter archetypes to workspace ${id}`);
+    ensureWorkspaceCredits(handle, id);
   }
 
   instance = handle;

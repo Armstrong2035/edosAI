@@ -19,8 +19,11 @@ process.env.TEMPLATES_DIR = path.join(tmpDir, "templates");
 process.env.DEEPSEEK_API_KEY = "";
 process.env.OPENAI_API_KEY = "";
 process.env.APIFY_TOKEN = "";
+// The Research API is locked by default. This test saves a report to a brand, so it opens Research.
+process.env.ENABLE_RESEARCH = "1";
 
 const { closeDb } = await import("../src/db/index.js");
+const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const { readRules, run, styleStats } = await import("../src/tools/find_writing_style/tool.js");
 const { SchemaViolation } = await import("../src/llm/json.js");
 const { writingStyleText } = await import("../src/intel/writingStyle.js");
@@ -29,6 +32,9 @@ const { createStudy, getStudy } = await import("../src/intel/store.js");
 const service = await import("../src/brands/service.js");
 const { intelApi } = await import("../src/server/intelRoutes.js");
 const { brandApi } = await import("../src/server/brandRoutes.js");
+const { withWorkspace } = await import("../src/server/workspace.js");
+
+const ws = createWorkspace("Writing style test", null);
 
 type StudiedPost = Parameters<typeof styleStats>[0][number];
 
@@ -155,7 +161,7 @@ test("the text that a brand keeps lists the rules by kind, then the counts", () 
 // --------------------------------------------- the report and the brand --
 
 test("a report keeps its writing style, and a person saves it to a brand and changes it there", async () => {
-  const study = createStudy("Writing style study", {
+  const study = createStudy(ws, "Writing style study", {
     platforms: ["tiktok", "instagram", "youtube"],
     useWatchlist: false,
     targets: [
@@ -174,11 +180,11 @@ test("a report keeps its writing style, and a person saves it to a brand and cha
   assert.ok(style.rules.every((r) => r.creators >= 2));
   assert.ok(finished.markdown?.includes("## Writing Style"));
 
-  const brand = service.createBrand({ name: "Quiet Hours", handle: "", website: "", brief: "", colors: [] });
+  const brand = service.createBrand(ws, { name: "Quiet Hours", handle: "", website: "", brief: "", colors: [] });
   const app = express();
   app.use(express.json());
-  app.use("/api/intel", intelApi);
-  app.use("/api/brands", brandApi);
+  app.use("/api/intel", withWorkspace(ws), intelApi);
+  app.use("/api/brands", withWorkspace(ws), brandApi);
   const server = app.listen(0);
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api`;
   const send = async (method: string, url: string, body: unknown) => {

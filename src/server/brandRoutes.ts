@@ -1,7 +1,18 @@
 import express from "express";
 import { cleanWritingStyle, parseBrandInput } from "../brands/input.js";
-import { brandView, createBrand, editBrand, listBrands, moveStyle, removeBrand, setWritingStyle } from "../brands/service.js";
+import {
+  addBrandPhoto,
+  brandView,
+  createBrand,
+  deleteBrandPhoto,
+  editBrand,
+  listBrands,
+  moveStyle,
+  removeBrand,
+  setWritingStyle,
+} from "../brands/service.js";
 import { BrandError, type BrandErrorCode } from "../brands/types.js";
+import { workspaceOf } from "./workspace.js";
 
 export const brandApi = express.Router();
 
@@ -28,12 +39,12 @@ export function readBrandId(raw: unknown): number | null {
 }
 
 brandApi.get("/", (_req, res) => {
-  res.json({ brands: listBrands() });
+  res.json({ brands: listBrands(workspaceOf(res)) });
 });
 
 brandApi.post("/", (req, res) => {
   try {
-    res.status(201).json(createBrand(parseBrandInput(req.body)));
+    res.status(201).json(createBrand(workspaceOf(res), parseBrandInput(req.body)));
   } catch (err) {
     sendBrandError(res, err);
   }
@@ -41,7 +52,7 @@ brandApi.post("/", (req, res) => {
 
 brandApi.put("/:id", (req, res) => {
   try {
-    res.json(editBrand(brandIdFrom(req.params.id), parseBrandInput(req.body)));
+    res.json(editBrand(workspaceOf(res), brandIdFrom(req.params.id), parseBrandInput(req.body)));
   } catch (err) {
     sendBrandError(res, err);
   }
@@ -53,9 +64,36 @@ brandApi.put("/:id", (req, res) => {
  */
 brandApi.put("/:id/writing-style", (req, res) => {
   try {
+    const ws = workspaceOf(res);
     const id = brandIdFrom(req.params.id);
-    const text = cleanWritingStyle((req.body ?? {}).writing_style);
-    res.json(setWritingStyle(id, text, brandView(id).writing_style_source));
+    const body = (req.body ?? {}) as { writing_style?: unknown; tone_key?: unknown };
+    const existing = brandView(ws, id);
+    const text = body.writing_style === undefined ? existing.writing_style : cleanWritingStyle(body.writing_style);
+    res.json(setWritingStyle(ws, id, text, existing.writing_style_source, body.tone_key));
+  } catch (err) {
+    sendBrandError(res, err);
+  }
+});
+
+/** Uploads one reusable speaker / brand photo (PNG, JPG or WEBP). */
+brandApi.post("/:id/photos", (req, res) => {
+  try {
+    const ws = workspaceOf(res);
+    const id = brandIdFrom(req.params.id);
+    const body = (req.body ?? {}) as { image_data_url?: unknown; label?: unknown };
+    res.status(201).json(addBrandPhoto(ws, id, { dataUrl: body.image_data_url, label: body.label }));
+  } catch (err) {
+    sendBrandError(res, err);
+  }
+});
+
+/** Removes one photo from a brand's library. */
+brandApi.delete("/:id/photos/:assetId", (req, res) => {
+  try {
+    const ws = workspaceOf(res);
+    const id = brandIdFrom(req.params.id);
+    const assetId = brandIdFrom(req.params.assetId);
+    res.json(deleteBrandPhoto(ws, id, assetId));
   } catch (err) {
     sendBrandError(res, err);
   }
@@ -64,7 +102,7 @@ brandApi.put("/:id/writing-style", (req, res) => {
 /** Deletes a brand. Its styles stay, with no brand. */
 brandApi.delete("/:id", (req, res) => {
   try {
-    removeBrand(brandIdFrom(req.params.id));
+    removeBrand(workspaceOf(res), brandIdFrom(req.params.id));
     res.status(204).end();
   } catch (err) {
     sendBrandError(res, err);
@@ -76,8 +114,9 @@ brandApi.put("/styles/:slug", (req, res) => {
   try {
     const body = (req.body ?? {}) as { brand_id?: unknown };
     if (body.brand_id === undefined) throw new BrandError("invalid", "Send brand_id: a brand id, or null for no brand.");
-    moveStyle(req.params.slug, readBrandId(body.brand_id));
-    res.json({ brands: listBrands() });
+    const ws = workspaceOf(res);
+    moveStyle(ws, req.params.slug, readBrandId(body.brand_id));
+    res.json({ brands: listBrands(ws) });
   } catch (err) {
     sendBrandError(res, err);
   }

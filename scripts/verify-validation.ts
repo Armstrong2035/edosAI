@@ -10,6 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
+import { migrateToWorkspaces } from "../src/db/migrateWorkspaces.js";
 import { getTemplateBySlug } from "../src/db/repo.js";
 import { SchemaViolation, parseJsonLoose } from "../src/llm/json.js";
 import { validateResponse } from "../src/llm/validate.js";
@@ -602,22 +603,36 @@ function verifyStarters(): void {
   const schemaSql = fs.readFileSync(path.join(config.root, "src", "db", "schema.sql"), "utf8");
   const fresh = new Database(":memory:");
   fresh.exec(schemaSql);
-  const first = seedArchetypes(fresh, false);
-  fresh.prepare(`DELETE FROM archetypes WHERE key = ?`).run(list[0]!.key);
-  const again = seedArchetypes(fresh, true);
+  const wsId = Number(fresh.prepare(`INSERT INTO workspaces (name) VALUES ('Fresh')`).run().lastInsertRowid);
+  const first = seedArchetypes(fresh, wsId);
+  fresh.prepare(`DELETE FROM archetypes WHERE workspace_id = ? AND key = ?`).run(wsId, list[0]!.key);
+  const again = seedArchetypes(fresh, wsId);
   check("a new database gets every starter once", first === list.length && again === 0, `${first}, then ${again}`);
 
-  // A database from before archetype_seeds, with one first starter deleted.
+  // A database from before archetype_seeds and workspaces, with one first starter deleted.
   const old = new Database(":memory:");
+  old.exec(`
+    CREATE TABLE archetypes (
+      key TEXT PRIMARY KEY, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+      instruction TEXT NOT NULL, min_slides INTEGER, max_slides INTEGER, steps TEXT,
+      position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    INSERT INTO archetypes (key, name, instruction, position) VALUES ('myth_buster', 'Myth buster', 'x', 1);
+  `);
+  const tablesBefore = new Set(["archetypes"]);
   old.exec(schemaSql);
-  old.prepare(
-    `INSERT INTO archetypes (key, name, instruction, position) VALUES ('myth_buster', 'Myth buster', 'x', 1)`,
-  ).run();
-  const added = seedArchetypes(old, true);
-  const keys = (old.prepare(`SELECT key FROM archetypes`).all() as Array<{ key: string }>).map((r) => r.key);
+  migrateToWorkspaces(old, schemaSql, tablesBefore);
+  const oldWs = Number(old.prepare(`INSERT INTO workspaces (name) VALUES ('Claimed')`).run().lastInsertRowid);
+  old.prepare(`INSERT OR IGNORE INTO archetype_seeds (workspace_id, key) SELECT DISTINCT ?, key FROM archetype_seeds WHERE workspace_id IS NULL`).run(oldWs);
+  old.prepare(`UPDATE archetypes SET workspace_id = ? WHERE workspace_id IS NULL`).run(oldWs);
+  const added = seedArchetypes(old, oldWs);
+  const keys = (old.prepare(`SELECT key FROM archetypes WHERE workspace_id = ?`).all(oldWs) as Array<{ key: string }>).map(
+    (r) => r.key,
+  );
   check(
     "an old database gets only the new starters",
-    !keys.includes("verse_study") && keys.includes("scripture_walkthrough"),
+    !keys.includes("verse_study") && keys.includes("myth_buster") && keys.includes("scripture_walkthrough"),
     `${added} added`,
   );
   fresh.close();

@@ -11,10 +11,10 @@ import {
   parseArchetypeInput,
   updateArchetype,
 } from "../archetypes/store.js";
-import { slotsForSlide, softLimitFor } from "../templates/inject.js";
+import { renderShapeDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
 import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
-import { config, imagesEnabled, usingMockLLM, visionEnabled } from "../config.js";
+import { config, imagesEnabled, slideWriter, usingMockLLM, visionEnabled } from "../config.js";
 import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
 import {
   getRun,
@@ -56,15 +56,39 @@ import {
   updateTranscript,
 } from "../transcripts/store.js";
 import { toAbsolute, versioned } from "../storage/paths.js";
+import { ownerWorkspaceId } from "../accounts/workspaces.js";
+import { carouselCreditCost, CREDIT_RATES, isPremiumImageTemplate } from "../credits/rates.js";
+import { normalizeToneKey } from "../tones/store.js";
+import { ToneError } from "../tones/types.js";
+import {
+  chargeCredits,
+  getCreditSummary,
+  InsufficientCreditsError,
+  refundCharge,
+  StandardLimitError,
+} from "../credits/store.js";
+import { owned, ownedRun, ownedVariant, workspaceOf } from "./workspace.js";
 
+/**
+ * The main API. Each route reads the workspace of the signed-in user with
+ * workspaceOf, and a row from another workspace gets a 404.
+ */
 export const api = express.Router();
 
+/**
+ * The services that the server uses. Only the owner workspace (admin: true)
+ * sees the details. The screen of every other user shows a note only when a
+ * service that it needs is off.
+ */
 api.get("/health", (_req, res) => {
   res.json({
     ok: true,
-    contentSource: usingMockLLM ? "mock" : "deepseek",
+    admin: ownerWorkspaceId() === workspaceOf(res),
+    contentSource: slideWriter.provider === "mock" && usingMockLLM ? "mock" : slideWriter.provider,
+    slideWriter: slideWriter.provider === "mock" ? "mock" : `${slideWriter.model} (${slideWriter.provider})`,
     visionCheck: visionEnabled ? `${config.vision.model} @ ${config.vision.sampleRate}` : "off",
     visual3d: imagesEnabled ? config.images.model : "mock",
+    research: config.enableResearch,
     intelScanner: config.intel.apifyToken ? "apify" : usingMockLLM ? "mock" : "needs_apify_token",
     visionDeconstruct: config.vision.apiKey !== "" ? config.vision.model : usingMockLLM ? "mock" : "text_fallback",
     jobConcurrency: config.jobConcurrency,
@@ -72,15 +96,23 @@ api.get("/health", (_req, res) => {
   });
 });
 
+/** Credit balance, standard usage, plan, rates and ledger history for the active workspace. */
+api.get("/credits", (req, res) => {
+  const limit = req.query.limit !== undefined ? Number(req.query.limit) : 50;
+  res.json(getCreditSummary(workspaceOf(res), limit));
+});
+
 api.get("/templates", (_req, res) => {
   res.json(
-    listTemplates().map((t) => ({
+    listTemplates(workspaceOf(res)).map((t) => ({
       id: t.id,
       slug: t.slug,
       name: t.name,
       group: t.slot_schema.group ?? null,
       direction: t.slot_schema.direction ?? null,
       visuals: t.slot_schema.visuals ?? null,
+      credit_cost: carouselCreditCost(t).credits,
+      is_premium: isPremiumImageTemplate(t),
       description: t.slot_schema.description ?? "",
       kind: t.slot_schema.kind ?? "html",
       width: t.width,
@@ -132,8 +164,9 @@ function archetypeOut(a: Archetype, templates: TemplateRecord[]) {
 }
 
 api.get("/archetypes", (_req, res) => {
-  const templates = listTemplates();
-  res.json(listArchetypes().map((a) => archetypeOut(a, templates)));
+  const ws = workspaceOf(res);
+  const templates = listTemplates(ws);
+  res.json(listArchetypes(ws).map((a) => archetypeOut(a, templates)));
 });
 
 /**
@@ -143,7 +176,7 @@ api.get("/archetypes", (_req, res) => {
 function archetypeBody(req: express.Request, res: express.Response): Omit<Archetype, "key"> | null {
   try {
     const fields = parseArchetypeInput(req.body);
-    const templates = listTemplates();
+    const templates = listTemplates(workspaceOf(res));
     const probe = { key: "", ...fields };
     if (templates.length && templates.every((t) => fitProblem(t.slot_schema, t.name, probe))) {
       res.status(400).json({ error: `"${fields.name}" fits none of the styles. ${fitProblem(templates[0]!.slot_schema, templates[0]!.name, probe)}` });
@@ -157,24 +190,26 @@ function archetypeBody(req: express.Request, res: express.Response): Omit<Archet
 }
 
 api.post("/archetypes", (req, res) => {
+  const ws = workspaceOf(res);
   const fields = archetypeBody(req, res);
   if (!fields) return;
-  res.status(201).json(archetypeOut(createArchetype(fields), listTemplates()));
+  res.status(201).json(archetypeOut(createArchetype(ws, fields), listTemplates(ws)));
 });
 
 api.put("/archetypes/:key", (req, res) => {
-  if (!getArchetype(req.params.key)) {
+  const ws = workspaceOf(res);
+  if (!getArchetype(ws, req.params.key)) {
     res.status(404).json({ error: "format not found" });
     return;
   }
   const fields = archetypeBody(req, res);
   if (!fields) return;
-  res.json(archetypeOut(updateArchetype(req.params.key, fields)!, listTemplates()));
+  res.json(archetypeOut(updateArchetype(ws, req.params.key, fields)!, listTemplates(ws)));
 });
 
 /** Past runs keep the key. They show it as a deleted archetype. */
 api.delete("/archetypes/:key", (req, res) => {
-  if (!deleteArchetype(req.params.key)) {
+  if (!deleteArchetype(workspaceOf(res), req.params.key)) {
     res.status(404).json({ error: "format not found" });
     return;
   }
@@ -197,8 +232,9 @@ api.get("/runs", (req, res) => {
   const limit = Math.min(1000, Math.max(1, Number(str(req.query.limit)) || 25));
   const filtered = Boolean(q || status || templateId || archetype);
 
-  const names = new Map(listArchetypes().map((a) => [a.key, a.name]));
-  const rows = listRuns(filtered ? 1000 : limit).map((run) => {
+  const ws = workspaceOf(res);
+  const names = new Map(listArchetypes(ws).map((a) => [a.key, a.name]));
+  const rows = listRuns(ws, filtered ? 1000 : limit).map((run) => {
     const variants = listVariantsForRun(run.id);
     const styles = [...new Set(variants.map((v) => v.template_id))].map((id) => {
       const t = getTemplate(id);
@@ -324,6 +360,7 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
     characters: t.text.length,
     template_ids: t.template_ids,
     variants: t.variants,
+    tone_key: t.tone_key,
     counts: { draft: count("draft"), approved: count("approved"), rejected: count("rejected"), total: ideas.length },
     // True while the run of an approved idea is at work.
     running: ideas.some((i) => {
@@ -334,28 +371,31 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
   };
 }
 
-/** The archetypes that each style of a list can use. The model suggests only these. */
-function usableArchetypes(templateIds: number[]): Archetype[] {
+/** The archetypes of the workspace that each style of a list can use. The model suggests only these. */
+function usableArchetypes(workspaceId: number, templateIds: number[]): Archetype[] {
   const styles = stylesOf(templateIds);
-  return listArchetypes().filter((a) => fitsEveryStyle(a, styles));
+  return listArchetypes(workspaceId).filter((a) => fitsEveryStyle(a, styles));
 }
 
 /**
  * Clears the archetype of a draft arc when it does not fit each of its
  * styles, because approval would refuse it. The model then chooses.
  */
-function clearUnfitArchetype(t: Transcript, idea: IdeaRecord): void {
+function clearUnfitArchetype(workspaceId: number, t: Transcript, idea: IdeaRecord): void {
   if (idea.status !== "draft" || !idea.archetype) return;
-  const archetype = getArchetype(idea.archetype);
+  const archetype = getArchetype(workspaceId, idea.archetype);
   if (archetype && fitsEveryStyle(archetype, stylesOf(stylesOfIdea(t, idea)))) return;
   updateIdea(idea.id, { archetype: null });
 }
 
-/** Reads a style list and a variant count, as the run settings send them. */
-function runSettings(body: { template_ids?: unknown; variants?: unknown }): { templateIds?: number[]; variants?: number } | string {
+/** Reads a style list of the workspace and a variant count, as the run settings send them. */
+function runSettings(
+  workspaceId: number,
+  body: { template_ids?: unknown; variants?: unknown },
+): { templateIds?: number[]; variants?: number } | string {
   const out: { templateIds?: number[]; variants?: number } = {};
   if (body.template_ids !== undefined) {
-    const ids = readStyleIds(body.template_ids);
+    const ids = readStyleIds(body.template_ids, workspaceId);
     if (typeof ids === "string") return ids;
     out.templateIds = ids;
   }
@@ -368,7 +408,7 @@ function runSettings(body: { template_ids?: unknown; variants?: unknown }): { te
 }
 
 api.get("/transcripts", (_req, res) => {
-  res.json(listTranscripts().map((t) => transcriptOut(t, false)));
+  res.json(listTranscripts(workspaceOf(res)).map((t) => transcriptOut(t, false)));
 });
 
 /**
@@ -376,7 +416,21 @@ api.get("/transcripts", (_req, res) => {
  * drafts. Nothing is generated until the person approves an arc.
  */
 api.post("/transcripts", async (req, res) => {
-  const body = req.body as { input_text?: unknown; template_ids?: unknown; variants?: unknown; title?: unknown };
+  const ws = workspaceOf(res);
+  const body = req.body as {
+    input_text?: unknown;
+    template_ids?: unknown;
+    variants?: unknown;
+    title?: unknown;
+    tone_key?: unknown;
+  };
+  let toneKey: string | null = null;
+  try {
+    toneKey = normalizeToneKey(ws, body.tone_key) || null;
+  } catch (err) {
+    res.status(400).json({ error: err instanceof ToneError ? err.message : (err as Error).message });
+    return;
+  }
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
   if (text.length < MIN_SOURCE_CHARS) {
     res.status(400).json({ error: `the transcript must have at least ${MIN_SOURCE_CHARS} characters` });
@@ -386,7 +440,7 @@ api.post("/transcripts", async (req, res) => {
     res.status(400).json({ error: `the transcript must have at most ${MAX_SOURCE_CHARS} characters` });
     return;
   }
-  const settings = runSettings(body);
+  const settings = runSettings(ws, body);
   if (typeof settings === "string") {
     res.status(400).json({ error: settings });
     return;
@@ -396,50 +450,65 @@ api.post("/transcripts", async (req, res) => {
     res.status(400).json({ error: "the transcript has no text" });
     return;
   }
+  let chargeId = 0;
+  try {
+    chargeId = chargeCredits(ws, {
+      amount: CREDIT_RATES.extract_ideas,
+      action: "extract_ideas",
+      note: "Find ideas in a talk",
+    }).ledgerId;
+  } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    throw err;
+  }
   const found = await TOOLS.find_arcs({ segments: parsed.segments });
   if (!found.ok) {
+    refundCharge(ws, chargeId, "Auto-refund: finding ideas failed");
     res.status(502).json({ error: found.error.message });
     return;
   }
   try {
     const first = parsed.segments[0]!.text;
-    // A YouTube fetch names the video. Other texts keep the first words.
+    // A YouTube fetch names the video. Other texts take the title of the first idea,
+    // because the first words of a talk are often a greeting or the name of a speaker.
     const givenTitle =
       typeof body.title === "string" ? body.title.replace(/\s+/g, " ").trim().slice(0, 120) : "";
+    const firstIdea = found.arcs[0]?.title.trim() ?? "";
     const id = createTranscript({
+      workspaceId: ws,
       text,
-      title: givenTitle || (first.length > 60 ? `${first.slice(0, 57).trim()}…` : first),
+      title: givenTitle || firstIdea || (first.length > 60 ? `${first.slice(0, 57).trim()}…` : first),
       timed: parsed.timed,
       segments: parsed.segments,
       sections: found.sections,
       templateIds: settings.templateIds ?? [],
-      variants: settings.variants ?? 2,
+      variants: settings.variants ?? 1,
+      toneKey,
     });
     addArcs(id, found.arcs, parsed.segments);
     res.status(201).json({ id });
   } catch (err) {
+    refundCharge(ws, chargeId, "Auto-refund: transcript was not saved");
     // The handler is async, so Express does not catch a database error here.
     res.status(500).json({ error: `The transcript was not saved. ${(err as Error).message}` });
   }
 });
 
 api.get("/transcripts/:id", (req, res) => {
-  const t = getTranscript(Number(req.params.id));
-  if (!t) {
-    res.status(404).json({ error: "transcript not found" });
-    return;
-  }
+  const t = owned(res, getTranscript(Number(req.params.id)), "transcript");
+  if (!t) return;
   res.json(transcriptOut(t, true));
 });
 
 api.put("/transcripts/:id", (req, res) => {
-  const t = getTranscript(Number(req.params.id));
-  if (!t) {
-    res.status(404).json({ error: "transcript not found" });
-    return;
-  }
+  const ws = workspaceOf(res);
+  const t = owned(res, getTranscript(Number(req.params.id)), "transcript");
+  if (!t) return;
   const body = req.body as { title?: unknown; template_ids?: unknown; variants?: unknown };
-  const settings = runSettings(body);
+  const settings = runSettings(ws, body);
   if (typeof settings === "string") {
     res.status(400).json({ error: settings });
     return;
@@ -453,26 +522,23 @@ api.put("/transcripts/:id", (req, res) => {
   const fresh = getTranscript(t.id)!;
   // New styles reach each arc that uses the styles of the transcript.
   if (settings.templateIds) {
-    for (const idea of listIdeas(t.id).filter((i) => i.template_ids === null)) clearUnfitArchetype(fresh, idea);
+    for (const idea of listIdeas(t.id).filter((i) => i.template_ids === null)) clearUnfitArchetype(ws, fresh, idea);
   }
   res.json(transcriptOut(fresh, true));
 });
 
 api.delete("/transcripts/:id", (req, res) => {
-  const t = getTranscript(Number(req.params.id));
-  if (!t) {
-    res.status(404).json({ error: "transcript not found" });
-    return;
-  }
+  const t = owned(res, getTranscript(Number(req.params.id)), "transcript");
+  if (!t) return;
   deleteTranscript(t.id);
   res.status(204).end();
 });
 
-/** Finds a draft arc or idea and its transcript, or sends the error. */
+/** Finds a draft arc or idea of the workspace and its transcript, or sends the error. */
 function draftIdea(req: express.Request, res: express.Response): { idea: IdeaRecord; t: Transcript } | null {
   const idea = getIdea(Number(req.params.id));
   const t = idea ? getTranscript(idea.source_id) : null;
-  if (!idea || !t) {
+  if (!idea || !t || t.workspace_id !== workspaceOf(res)) {
     res.status(404).json({ error: "idea not found" });
     return null;
   }
@@ -490,6 +556,7 @@ function draftIdea(req: express.Request, res: express.Response): { idea: IdeaRec
 api.put("/ideas/:id", (req, res) => {
   const found = draftIdea(req, res);
   if (!found) return;
+  const ws = workspaceOf(res);
   const { idea, t } = found;
   const body = req.body as {
     title?: unknown;
@@ -503,7 +570,7 @@ api.put("/ideas/:id", (req, res) => {
   const f: Parameters<typeof updateIdea>[1] = {};
   // A list gives the arc its own styles. Null, or the list of the transcript, gives it the styles of its transcript again.
   if (body.template_ids !== undefined) {
-    const ids = body.template_ids === null ? null : readStyleIds(body.template_ids);
+    const ids = body.template_ids === null ? null : readStyleIds(body.template_ids, ws);
     if (typeof ids === "string") {
       res.status(400).json({ error: ids });
       return;
@@ -520,14 +587,14 @@ api.put("/ideas/:id", (req, res) => {
   if (typeof body.summary === "string") f.summary = body.summary.replace(/\s+/g, " ").trim().slice(0, 300);
   if (body.archetype !== undefined) {
     const key = body.archetype === null || body.archetype === "" ? null : String(body.archetype);
-    if (key && !getArchetype(key)) {
+    if (key && !getArchetype(ws, key)) {
       res.status(400).json({ error: `there is no format "${key}"` });
       return;
     }
     f.archetype = key;
   }
   // A refine preview that the person used brings its suggestion and reason.
-  if (body.suggestion && typeof body.suggestion.archetype === "string" && getArchetype(body.suggestion.archetype)) {
+  if (body.suggestion && typeof body.suggestion.archetype === "string" && getArchetype(ws, body.suggestion.archetype)) {
     f.suggested = body.suggestion.archetype;
     f.suggested_reason = typeof body.suggestion.reason === "string" ? body.suggestion.reason.slice(0, IDEA_REASON_CHARS) : "";
   }
@@ -551,7 +618,7 @@ api.put("/ideas/:id", (req, res) => {
     f.text_edited = text !== textOf(t.segments, f.ranges ?? idea.ranges);
   }
   updateIdea(idea.id, f);
-  if (f.template_ids !== undefined) clearUnfitArchetype(t, getIdea(idea.id)!);
+  if (f.template_ids !== undefined) clearUnfitArchetype(ws, t, getIdea(idea.id)!);
   res.json(ideaOut(t, getIdea(idea.id)!));
 });
 
@@ -570,14 +637,32 @@ api.post("/ideas/:id/refine", async (req, res) => {
   const others = listIdeas(t.id)
     .filter((i) => i.id !== idea.id && i.status !== "rejected")
     .flatMap((i) => i.ranges);
+  const ws = workspaceOf(res);
+  let chargeId = 0;
+  try {
+    chargeId = chargeCredits(ws, {
+      amount: CREDIT_RATES.refine_idea,
+      action: "refine_idea",
+      note: `Refine idea: ${idea.title}`,
+      refType: "idea",
+      refId: idea.id,
+    }).ledgerId;
+  } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    throw err;
+  }
   const refined = await TOOLS.refine_idea({
     segments: t.segments,
     idea,
     otherRanges: others.map((r) => [r]),
     note,
-    archetypes: usableArchetypes(stylesOfIdea(t, idea)),
+    archetypes: usableArchetypes(ws, stylesOfIdea(t, idea)),
   });
   if (!refined.ok) {
+    refundCharge(ws, chargeId, "Auto-refund: idea refine failed");
     res.status(502).json({ error: refined.error.message });
     return;
   }
@@ -600,6 +685,7 @@ api.post("/ideas/:id/refine", async (req, res) => {
     });
     res.json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {
+    refundCharge(ws, chargeId, "Auto-refund: idea rewrite was not saved");
     // The handler is async, so Express does not catch a database error here.
     res.status(500).json({ error: `The rewrite was not saved. ${(err as Error).message}` });
   }
@@ -638,16 +724,26 @@ api.post("/ideas/:id/approve", (req, res) => {
   }
   try {
     const run = startRun({
+      workspaceId: workspaceOf(res),
       inputText: idea.text,
       templateIds,
       variantsPerTemplate: t.variants,
       archetype: idea.archetype,
       title: idea.title,
       sourceId: t.id,
+      toneKey: t.tone_key,
     });
     updateIdea(idea.id, { status: "approved", run_id: run.id });
     res.status(201).json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    if (err instanceof StandardLimitError) {
+      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
+      return;
+    }
     res.status(400).json({ error: (err as Error).message });
   }
 });
@@ -660,6 +756,7 @@ api.post("/runs", (req, res) => {
     archetype?: unknown;
     title?: unknown;
     source_id?: unknown;
+    tone_key?: unknown;
   };
 
   const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -668,7 +765,8 @@ api.post("/runs", (req, res) => {
     return;
   }
 
-  const templateIds = readStyleIds(body.template_ids);
+  const ws = workspaceOf(res);
+  const templateIds = readStyleIds(body.template_ids, ws);
   if (typeof templateIds === "string") {
     res.status(400).json({ error: templateIds });
     return;
@@ -692,26 +790,49 @@ api.post("/runs", (req, res) => {
   let sourceId: number | null = null;
   if (body.source_id !== undefined && body.source_id !== null) {
     sourceId = Number(body.source_id);
-    if (!Number.isInteger(sourceId) || !sourceExists(sourceId)) {
+    if (!Number.isInteger(sourceId) || !sourceExists(ws, sourceId)) {
       res.status(400).json({ error: `unknown source id ${String(body.source_id)}` });
       return;
     }
   }
 
+  let toneKey: string | null = null;
   try {
-    const run = startRun({ inputText, templateIds, variantsPerTemplate: variants, archetype, title, sourceId });
+    toneKey = normalizeToneKey(ws, body.tone_key) || null;
+  } catch (err) {
+    res.status(400).json({ error: err instanceof ToneError ? err.message : (err as Error).message });
+    return;
+  }
+
+  try {
+    const run = startRun({
+      workspaceId: ws,
+      inputText,
+      templateIds,
+      variantsPerTemplate: variants,
+      archetype,
+      title,
+      sourceId,
+      toneKey,
+    });
     res.status(201).json({ id: run.id });
   } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    if (err instanceof StandardLimitError) {
+      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
+      return;
+    }
     res.status(400).json({ error: (err as Error).message });
   }
 });
 
 api.get("/runs/:id", (req, res) => {
-  const run = getRun(Number(req.params.id));
-  if (!run) {
-    res.status(404).json({ error: "carousels not found" });
-    return;
-  }
+  const run = ownedRun(res, Number(req.params.id));
+  if (!run) return;
+  const ws = workspaceOf(res);
 
   // Grouped by template — the results grid compares variants side by side.
   const byTemplate = new Map<number, ReturnType<typeof buildVariant>[]>();
@@ -753,7 +874,7 @@ api.get("/runs/:id", (req, res) => {
         width: template?.width ?? 0,
         height: template?.height ?? 0,
         // null when the model chose the types, or the style has none.
-        archetype: archetypeInfo(archetypeByTemplate.get(templateId) ?? null),
+        archetype: archetypeInfo(ws, archetypeByTemplate.get(templateId) ?? null),
         typed: !!template?.slot_schema.slide_types,
         variants,
       };
@@ -762,9 +883,9 @@ api.get("/runs/:id", (req, res) => {
 });
 
 /** The archetype a run used, in the shape the dashboard shows. Null when the model chose. */
-function archetypeInfo(key: string | null) {
+function archetypeInfo(workspaceId: number, key: string | null) {
   if (!key) return null;
-  const a = getArchetype(key);
+  const a = getArchetype(workspaceId, key);
   if (!a) return { key, name: key, deleted: true, instruction: "", steps: null, sequence: null };
   return { ...a, deleted: false, sequence: a.steps ? describeSteps(a.steps) : null };
 }
@@ -778,16 +899,23 @@ function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideC
   const type = typeof content.type === "string" ? content.type : undefined;
   return slotsForSlide(schema, index, slideCount, type).map((name) => {
     const slotDef = schema.slots[name];
+    const text = typeof content[name] === "string" ? (content[name] as string) : "";
     const mediaRel = typeof content[`_media_${name}`] === "string" ? (content[`_media_${name}`] as string) : "";
     const mediaAbs = mediaRel ? toAbsolute(mediaRel) : "";
+    const mediaUrl =
+      mediaRel && fs.existsSync(mediaAbs)
+        ? versioned(`/storage/${mediaRel}`, mediaAbs)
+        : slotDef?.type === "image" && schema.visuals?.mode === "shape_object"
+          ? renderShapeDataUri(text, schema.palette?.[slidePaletteIndex(schema, index)])
+          : null;
     return {
       name,
       kind: slotDef?.type ?? "short_text",
-      text: typeof content[name] === "string" ? (content[name] as string) : "",
+      text,
       limit: softLimitFor(schema, name, type),
       guidance: slotDef?.guidance ?? "",
       edited: edited.includes(name),
-      media_url: mediaRel && fs.existsSync(mediaAbs) ? versioned(`/storage/${mediaRel}`, mediaAbs) : null,
+      media_url: mediaUrl,
     };
   });
 }
@@ -831,6 +959,7 @@ const TOUCHUP_STATUS: Record<TouchupErrorCode, number> = {
   overflow: 422,
   art_failed: 502,
   render_failed: 500,
+  no_credits: 402,
 };
 
 /** Sends the result of a touch-up: the variant again, with its new slide, or the error. */
@@ -850,8 +979,9 @@ api.post("/variants/:id/slides/:slideIndex/text", async (req, res) => {
     res.status(400).json({ error: texts, code: "invalid" });
     return;
   }
-  const variantId = Number(req.params.id);
-  sendTouchup(res, variantId, await editSlideText(variantId, Number(req.params.slideIndex), texts));
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  sendTouchup(res, variant.id, await editSlideText(variant.id, Number(req.params.slideIndex), texts));
 });
 
 /**
@@ -868,7 +998,9 @@ api.post("/variants/:id/slides/:slideIndex/visual", async (req, res) => {
       return;
     }
   }
-  const variantId = Number(req.params.id);
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  const variantId = variant.id;
   const result = await replaceSlideArt(variantId, Number(req.params.slideIndex), {
     slot: typeof body.slot === "string" ? body.slot.trim() : "",
     brief: typeof body.visual_brief === "string" ? body.visual_brief.trim() : "",
@@ -879,17 +1011,28 @@ api.post("/variants/:id/slides/:slideIndex/visual", async (req, res) => {
 
 /** Runs one finished variant again. The model writes new wording. */
 api.post("/variants/:id/rerun", (req, res) => {
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
   try {
-    rerunVariant(Number(req.params.id));
+    rerunVariant(variant.id);
     res.status(202).json({ ok: true });
   } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    if (err instanceof StandardLimitError) {
+      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
+      return;
+    }
     res.status(400).json({ error: (err as Error).message });
   }
 });
 
 api.get("/variants/:id/zip", (req, res) => {
-  const variant = getVariant(Number(req.params.id));
-  if (!variant?.zip_path) {
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  if (!variant.zip_path) {
     res.status(404).json({ error: "no zip for this version" });
     return;
   }

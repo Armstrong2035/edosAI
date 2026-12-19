@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Edos | Transcripts in, carousels out</title>
+<meta name="description" content="Paste a transcript or a YouTube link. Edos finds each idea in your talk and turns the ideas you approve into carousels in your brand's style.">
+<meta property="og:title" content="Edos | Transcripts in, carousels out">
+<meta property="og:description" content="Paste a transcript or a YouTube link. Edos finds each idea in your talk and turns the ideas you approve into carousels in your brand's style.">
+<meta name="theme-color" content="#FFFFFF">
+<link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face { font-family: "Space Grotesk"; src: url("fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; font-display: swap; }
+@font-face { font-family: "Inter"; src: url("fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  color-scheme: light;
+  --ink: #0E1116; --ink-2: #3E4450; --muted: #5A6170;
+  --page: #FFFFFF; --panel: #F2F3F6; --rule: #DADDE4;
+  --blue: #3345FF; --blue-hover: #1F2DB8; --on-blue: #FFFFFF;
+  /* The marker is the one loud colour of the page: it marks an idea in a transcript and an addition on a slide. */
+  --marker: #FFE14D; --on-marker: #0E1116;
+  --ok: #0F6A3F; --ok-bg: #E3F4EA;
+  --slide-edge: rgba(14, 17, 22, .10);
+  --display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --wrap: 1200px; --gutter: 24px;
+  --r-ctl: 10px; --r-panel: 16px; --r-slide: 6px;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --ink: #E8EAEE; --ink-2: #C3C8D1; --muted: #A3ABB8;
+    --page: #0F1217; --panel: #171B22; --rule: #2A2F38;
+    --blue: #8A97FF; --blue-hover: #A6B0FF; --on-blue: #0B0D11;
+    --ok: #5BD08F; --ok-bg: #133222;
+    --slide-edge: rgba(255, 255, 255, .08);
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0; background: var(--page); color: var(--ink);
+  font-family: var(--body); font-size: 17px; line-height: 1.6;
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: inherit; }
+p { margin: 0; }
+h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-height: 1.1; letter-spacing: -0.02em; text-wrap: balance; }
+:focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
+
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+.skip { position: absolute; left: -9999px; top: 12px; z-index: 10; padding: 10px 14px; background: var(--page); border: 1px solid var(--rule); border-radius: var(--r-ctl); }
+.skip:focus { left: 16px; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 0 22px; border-radius: var(--r-ctl);
+  background: var(--blue); color: var(--on-blue);
+  font-weight: 600; font-size: 16px; text-decoration: none; white-space: nowrap;
+  transition: background-color 160ms var(--ease-out);
+}
+.btn:hover { background: var(--blue-hover); }
+.btn-small { min-height: 40px; padding: 0 16px; font-size: 15px; }
+.micro { font-size: 14px; color: var(--muted); }
+
+/* ---------- Header ---------- */
+.bar { border-bottom: 1px solid var(--rule); }
+.bar-in { display: flex; align-items: center; gap: 28px; height: 68px; }
+.wordmark { font-family: var(--display); font-weight: 700; font-size: 26px; letter-spacing: -0.05em; text-decoration: none; }
+.bar-nav { display: flex; gap: 24px; margin-left: auto; font-size: 15px; }
+.bar-nav a, .bar-signin { color: var(--ink-2); text-decoration: none; }
+.bar-nav a:hover, .bar-signin:hover { color: var(--ink); }
+.bar-signin { font-size: 15px; font-weight: 500; }
+
+/* ---------- Hero ---------- */
+.hero { padding: 64px 0 96px; }
+.eyebrow { font-size: 16px; font-weight: 500; color: var(--muted); margin-bottom: 20px; }
+.hero h1 { font-size: clamp(44px, 7vw, 96px); line-height: .98; letter-spacing: -0.048em; }
+.hero-sub { display: grid; grid-template-columns: minmax(0, 52ch) auto; justify-content: start; gap: 28px 56px; align-items: center; margin-top: 32px; }
+.hero-sub > p { font-size: 20px; line-height: 1.5; color: var(--ink-2); }
+.cta { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+
+.demo {
+  display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  margin-top: 56px; border: 1px solid var(--rule); border-radius: var(--r-panel);
+  overflow: hidden; background: var(--panel);
+}
+.transcript { margin: 0; padding: 28px; background: var(--page); border-right: 1px solid var(--rule); }
+.transcript figcaption { font-size: 14px; color: var(--muted); margin-bottom: 18px; }
+.lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.lines li { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 12px; font-size: 15px; line-height: 1.55; }
+.lines time { font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; padding-top: 1px; }
+.lines .outside p { color: var(--muted); }
+.lines mark {
+  color: var(--on-marker); padding: 1px 3px; border-radius: 2px;
+  background: linear-gradient(var(--marker), var(--marker)) no-repeat 0 0 / 100% 100%;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+
+.idea { padding: 28px; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.idea-head { border-left: 6px solid var(--marker); padding-left: 16px; display: grid; gap: 6px; }
+.idea-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 14px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.approved { display: inline-flex; align-items: center; gap: 6px; padding: 2px 10px; border-radius: 999px; background: var(--ok-bg); color: var(--ok); font-weight: 600; font-size: 13px; }
+.approved svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.idea-title { font-family: var(--display); font-size: 26px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.15; }
+.idea-point { font-size: 15px; color: var(--ink-2); }
+
+.switch { display: flex; flex-wrap: wrap; gap: 6px; }
+.switch button {
+  font: inherit; font-size: 14px; font-weight: 500; min-height: 38px; padding: 0 14px; cursor: pointer;
+  border-radius: 999px; border: 1px solid var(--rule); background: var(--page); color: var(--ink-2);
+  transition: background-color 160ms var(--ease-out), color 160ms var(--ease-out);
+}
+.switch button:hover { color: var(--ink); }
+.switch button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--page); }
+
+.strip, .mini {
+  display: grid; grid-auto-flow: column; gap: 12px;
+  overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory;
+  scrollbar-width: thin; padding-bottom: 10px;
+}
+.strip { grid-auto-columns: clamp(168px, 31%, 220px); }
+.strip img, .mini img { scroll-snap-align: start; width: 100%; aspect-ratio: 4 / 5; border-radius: var(--r-slide); outline: 1px solid var(--slide-edge); outline-offset: -1px; }
+.strip-note { font-size: 14px; color: var(--muted); }
+
+/* One orchestrated moment on load: the marker sweeps over the idea, then its slides come in. */
+@media (prefers-reduced-motion: no-preference) {
+  .lines mark { background-size: 0% 100%; animation: sweep 650ms var(--ease-out) forwards; animation-delay: calc(300ms + var(--i) * 260ms); }
+  .strip img { opacity: 0; transform: translateX(18px); animation: deal 480ms var(--ease-out) forwards; animation-delay: calc(1750ms + var(--n) * 90ms); }
+}
+@keyframes sweep { to { background-size: 100% 100%; } }
+@keyframes deal { to { opacity: 1; transform: none; } }
+
+/* ---------- Sections ---------- */
+.section { padding: 104px 0; border-top: 1px solid var(--rule); }
+.section h2 { font-size: clamp(32px, 4.4vw, 54px); letter-spacing: -0.035em; max-width: 19ch; }
+.feature-name { font-size: 16px; font-weight: 600; color: var(--blue); margin-bottom: 14px; }
+.lede { font-size: 19px; line-height: 1.55; color: var(--ink-2); max-width: 54ch; margin-top: 20px; }
+
+.steps { list-style: none; margin: 56px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; counter-reset: step; }
+.steps li { border-top: 2px solid var(--ink); padding-top: 22px; counter-increment: step; }
+.steps li::before { content: counter(step); display: block; margin-bottom: 22px; font-family: var(--display); font-size: 60px; font-weight: 600; line-height: 1; letter-spacing: -0.05em; }
+.steps h3 { font-size: 23px; margin-bottom: 10px; }
+.steps p { font-size: 16px; color: var(--ink-2); max-width: 36ch; }
+
+.split { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 72px; align-items: start; }
+.copy p + p { margin-top: 18px; }
+.copy .lede + p { margin-top: 18px; }
+.copy p { color: var(--ink-2); max-width: 54ch; }
+.added-inline { background: var(--marker); color: var(--on-marker); padding: 1px 5px; border-radius: 3px; font-weight: 600; white-space: nowrap; }
+
+.editor { margin: 0; }
+.editor-panel { border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--page); overflow: hidden; }
+.editor-top { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 14px 20px; border-bottom: 1px solid var(--rule); background: var(--panel); font-size: 14px; }
+.editor-top b { font-weight: 600; }
+.editor-top span { color: var(--muted); }
+.field { padding: 16px 20px 0; }
+.field-label { display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; color: var(--ink-2); margin-bottom: 6px; }
+.tag { font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 999px; background: var(--marker); color: var(--on-marker); }
+.tag-edited { background: var(--panel); color: var(--ink-2); border: 1px solid var(--rule); }
+.box { border: 1px solid var(--rule); border-radius: 8px; padding: 10px 12px; font-size: 15px; line-height: 1.5; }
+.field-note { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.editor-fit { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 14px 20px; border-top: 1px solid var(--rule); font-size: 14px; color: var(--ok); font-weight: 500; }
+.editor-fit svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.editor figcaption { font-size: 14px; color: var(--muted); margin-top: 12px; }
+
+.fit-list { margin: 0; display: grid; gap: 0; border-top: 1px solid var(--rule); }
+.fit-list div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 20px; padding: 20px 0; border-bottom: 1px solid var(--rule); }
+.fit-list dt { font-family: var(--display); font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
+.fit-list dd { margin: 0; color: var(--ink-2); font-size: 16px; }
+
+.themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; margin-top: 56px; }
+.theme { margin: 0; min-width: 0; }
+.mini { grid-auto-columns: 86%; gap: 8px; }
+.theme figcaption { margin-top: 14px; }
+.theme h3 { font-size: 20px; letter-spacing: -0.015em; }
+.theme p { font-size: 15px; color: var(--ink-2); margin-top: 4px; }
+.theme .sample-of { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+.own-design { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: 24px 56px; margin-top: 64px; padding: 36px; border-radius: var(--r-panel); background: var(--panel); }
+.own-design h3 { font-size: 28px; letter-spacing: -0.025em; }
+.own-design p { color: var(--ink-2); max-width: 54ch; }
+.own-design p + p { margin-top: 14px; }
+
+.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 56px; border-top: 2px solid var(--ink); }
+.plan { padding: 28px 28px 32px 0; }
+.plan + .plan { padding-left: 28px; border-left: 1px solid var(--rule); }
+.plan h3 { font-size: 20px; }
+.price { font-family: var(--display); font-size: 48px; font-weight: 600; letter-spacing: -0.04em; line-height: 1; margin-top: 18px; }
+.price small { font-family: var(--body); font-size: 15px; font-weight: 500; letter-spacing: 0; color: var(--muted); margin-left: 6px; }
+.plan .credits { margin-top: 16px; font-weight: 600; }
+.plan .buys { margin-top: 4px; font-size: 15px; color: var(--ink-2); }
+
+.costs { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 32px 56px; margin-top: 64px; align-items: start; }
+.costs h3 { font-size: 24px; letter-spacing: -0.02em; }
+.costs .costs-note { margin-top: 12px; color: var(--ink-2); font-size: 16px; }
+.cost-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+.cost-table th, .cost-table td { text-align: left; padding: 13px 0; border-bottom: 1px solid var(--rule); }
+.cost-table thead th { font-size: 13px; font-weight: 600; color: var(--muted); border-bottom-color: var(--ink); }
+.cost-table td:last-child, .cost-table th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.cost-table tbody th { font-weight: 400; }
+.cost-table td { font-weight: 600; }
+.plans-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 20px; margin-top: 48px; }
+
+.faq { margin-top: 48px; border-top: 1px solid var(--rule); max-width: 820px; }
+.faq details { border-bottom: 1px solid var(--rule); }
+.faq summary { list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: 24px; padding: 22px 0; font-family: var(--display); font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
+.faq summary::-webkit-details-marker { display: none; }
+.faq summary::after { content: "+"; font-family: var(--body); font-weight: 400; font-size: 24px; line-height: 1; color: var(--muted); transition: transform 200ms var(--ease-out); }
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq details p { padding: 0 0 24px; color: var(--ink-2); max-width: 64ch; }
+
+.closing { padding: 120px 0; border-top: 1px solid var(--rule); }
+.closing h2 { font-size: clamp(40px, 6vw, 80px); letter-spacing: -0.045em; line-height: 1; max-width: 14ch; }
+.closing .lede { margin-top: 24px; }
+.closing .cta { margin-top: 36px; }
+
+.foot { border-top: 1px solid var(--rule); padding: 28px 0 40px; font-size: 14px; color: var(--muted); }
+.foot-in { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
+.foot .wordmark { font-size: 20px; color: var(--ink); }
+.foot a:not(.wordmark) { color: var(--ink-2); }
+.foot .copyright { margin-left: auto; }
+
+/* ---------- Smaller screens ---------- */
+@media (max-width: 980px) {
+  .demo { grid-template-columns: 1fr; }
+  .transcript { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .split, .costs, .own-design { grid-template-columns: 1fr; gap: 40px; }
+  .themes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  :root { --gutter: 16px; }
+  .bar-nav { display: none; }
+  .bar-signin { margin-left: auto; }
+  .hero { padding: 48px 0 64px; }
+  .hero-sub { grid-template-columns: 1fr; }
+  .hero-sub > p { font-size: 18px; }
+  .demo { margin-top: 44px; }
+  .transcript, .idea { padding: 20px; }
+  .strip { grid-auto-columns: 62%; }
+  .section { padding: 72px 0; }
+  .steps, .plans { grid-template-columns: 1fr; }
+  .steps { gap: 36px; }
+  .plan, .plan + .plan { padding: 24px 0; border-left: 0; }
+  .plan + .plan { border-top: 1px solid var(--rule); }
+  .fit-list div { grid-template-columns: 1fr; gap: 4px; }
+  .own-design { padding: 24px; }
+  .closing { padding: 80px 0; }
+  .foot .copyright { margin-left: 0; }
+}
+@media (max-width: 560px) {
+  .bar .btn { display: none; }
+  .themes { grid-template-columns: 1fr; }
+  .mini { grid-auto-columns: 78%; }
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <a class="wordmark" href="#main" aria-label="Edos, top of the page">edos</a>
+    <nav class="bar-nav" aria-label="Page">
+      <a href="#how">How it works</a>
+      <a href="#themes">Themes</a>
+      <a href="#pricing">Pricing</a>
+    </nav>
+    <!-- The server sends this page at "/" and the app at "/app". -->
+    <a class="bar-signin" href="/app">Sign in</a>
+    <a class="btn btn-small" href="/app#/signup">Make your first carousel</a>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <p class="eyebrow">For your talks, sermons and videos</p>
+      <h1 id="hero-title">Transcripts in.<br>Carousels out.</h1>
+      <div class="hero-sub">
+        <p>Paste a transcript or a YouTube link. Edos finds each complete idea in it, with its timestamps. You approve the ideas you want, and Edos makes each one into a carousel in your brand's style.</p>
+        <div class="cta">
+          <a class="btn" href="/app#/signup">Make your first carousel</a>
+          <span class="micro">30 free credits. No card required.</span>
+        </div>
+      </div>
+
+      <div class="demo">
+        <figure class="transcript">
+          <figcaption>Sample talk on audience growth, 40 minutes</figcaption>
+          <ol class="lines">
+            <li class="outside"><time>11:58</time><p>So fix your bio first. That's the easy part.</p></li>
+            <li><time>12:24</time><p><mark style="--i:0">Here is the myth. Everyone says the algorithm rewards people who post every day.</mark></p></li>
+            <li><time>12:51</time><p><mark style="--i:1">It doesn't. It rewards posts that people finish.</mark></p></li>
+            <li><time>13:37</time><p><mark style="--i:2">Your audience sees a few of your posts a week. Post every day, and each post takes reach from the last one.</mark></p></li>
+            <li><time>14:20</time><p><mark style="--i:3">The posts that grew us were the ones people saved and sent to a friend.</mark></p></li>
+            <li><time>14:58</time><p><mark style="--i:4">So post three times a week. One clear idea, a first line that stops people, a reason to save it.</mark></p></li>
+            <li class="outside"><time>15:12</time><p>Now, first lines. Let me show you two.</p></li>
+          </ol>
+        </figure>
+
+        <div class="idea">
+          <div class="idea-head">
+            <div class="idea-meta">
+              <span>Idea 3</span>
+              <span>12:24 to 15:12</span>
+              <span class="approved"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Approved</span>
+            </div>
+            <p class="idea-title">Posting every day won't grow you</p>
+            <p class="idea-point">Main point: three posts a week with one clear idea each do more than daily filler.</p>
+          </div>
+
+          <div class="switch" role="group" aria-label="Show the carousel in a style">
+            <button type="button" data-edition="3d_flyer" aria-pressed="true">3D Flyer</button>
+            <button type="button" data-edition="2d_flyer" aria-pressed="false">2D Flyer</button>
+            <button type="button" data-edition="shapes_flyer" aria-pressed="false">Shapes</button>
+          </div>
+
+          <div class="strip" data-strip tabindex="0" role="region" aria-label="The 5 slides of the carousel. Scroll sideways to see all of them.">
+            <img style="--n:0" src="themes/revibe/3d_flyer/1.webp" width="540" height="675" alt="Slide 1: Posting every day won't grow you. The lesson of a 40-minute growth talk, in 5 slides.">
+            <img style="--n:1" src="themes/revibe/3d_flyer/2.webp" width="540" height="675" alt="Slide 2: Each post steals from the last one. Your audience sees only a few of your posts a week.">
+            <img style="--n:2" src="themes/revibe/3d_flyer/3.webp" width="540" height="675" alt="Slide 3: Good ideas travel. Filler stays home. The posts that grow you get saved and shared.">
+            <img style="--n:3" src="themes/revibe/3d_flyer/4.webp" width="540" height="675" alt="Slide 4: The myth everyone repeats: the algorithm rewards people who post every day. It rewards posts that people finish.">
+            <img style="--n:4" src="themes/revibe/3d_flyer/5.webp" width="540" height="675" alt="Slide 5: Post less, but post this. Three posts a week is enough when each has one clear idea, a first line that stops you and a reason to save it.">
+          </div>
+          <p class="strip-note">These are real renders from the Revibe theme. One idea makes a carousel in each style that you pick.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title">Three steps from your talk to carousels you can post.</h2>
+      <ol class="steps">
+        <li>
+          <h3>Paste your talk</h3>
+          <p>Paste a transcript, or paste a YouTube link and Edos gets the transcript for you. Edos reads the timestamps of SRT and WebVTT captions and of YouTube transcripts.</p>
+        </li>
+        <li>
+          <h3>Approve the ideas</h3>
+          <p>Edos shows each idea with its main point, its timestamps and the slides it plans. Approve it, skip it, or tell Edos what to change. Edos makes nothing until you approve an idea.</p>
+        </li>
+        <li>
+          <h3>Download the slides</h3>
+          <p>Each approved idea becomes a carousel in each style you picked. Change any slide by hand, then download the PNG slides in a .zip.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="added-title">
+    <div class="wrap split">
+      <div class="copy">
+        <p class="feature-name">Marked additions</p>
+        <h2 id="added-title">Edos writes from your words, and it marks anything it adds.</h2>
+        <p class="lede">Edos cuts your transcript into numbered pieces and picks each idea by those numbers. It does not retype your talk, so the text and the timestamps of an idea are exactly what you said.</p>
+        <p>Each carousel is written from the text of one idea. Sometimes a slide needs more than you said, such as the full verse when you only named the chapter. Edos can add it, and it marks that text box <span class="added-inline">Added by Edos</span> with a note that says why.</p>
+        <p>A check in code also marks a Bible reference or a quotation that is not in your transcript, even when the writer did not report it. Each version shows how many additions you still have to check. When you edit a marked text box, the mark goes away.</p>
+      </div>
+
+      <figure class="editor">
+        <div class="editor-panel">
+          <div class="editor-top"><b>Edit slide 2</b><span>2 additions to check</span></div>
+          <div class="field">
+            <div class="field-label">Reference <span class="tag">Added by Edos</span></div>
+            <div class="box">Matthew 16:3</div>
+            <p class="field-note">The speaker named Matthew 16 but did not read verse 3.</p>
+          </div>
+          <div class="field">
+            <div class="field-label">Verse <span class="tag">Added by Edos</span></div>
+            <div class="box">“O ye hypocrites, ye can discern the face of the sky; but can ye not discern the signs of the times?”</div>
+            <p class="field-note">Quoted from memory. Check the wording against your Bible.</p>
+          </div>
+          <div class="field">
+            <div class="field-label">Point <span class="tag tag-edited">Edited</span></div>
+            <div class="box">You can read the weather. Can you read the season you are in?</div>
+          </div>
+          <div class="editor-fit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>Fits · Verse shrunk to 44 px</div>
+        </div>
+        <figcaption>The slide editor shows each addition and its note before you post.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="fit-title">
+    <div class="wrap split">
+      <div>
+        <p class="feature-name">Text that fits</p>
+        <h2 id="fit-title">Your style sets the layout. Edos only writes the words.</h2>
+        <p class="lede">Each style has fixed text boxes, so every slide of every carousel keeps your brand's layout.</p>
+      </div>
+      <dl class="fit-list">
+        <div><dt>Auto-fit</dt><dd>Long text gets smaller to fit its box, down to the smallest size that the style allows.</dd></div>
+        <div><dt>One rewrite</dt><dd>If the text still does not fit, Edos rewrites that one box. If the rewrite does not fit, Edos marks that version as failed, and the other versions go on.</dd></div>
+        <div><dt>Hand edits</dt><dd>If your new text is too long, Edos keeps the old text and tells you how many characters fit.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="section" id="themes" aria-labelledby="themes-title">
+    <div class="wrap">
+      <h2 id="themes-title">No design yet? Start from a theme.</h2>
+      <p class="lede">A theme makes styles for your brand from its name, handle and colours. Each sample below is a real render from a sample talk. Swipe through the slides.</p>
+
+      <div class="themes">
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Revibe sample, 5 slides">
+            <img loading="lazy" src="themes/revibe/2d_flyer/1.webp" width="540" height="675" alt="Revibe 2D Flyer, slide 1: Posting every day won't grow you.">
+            <img loading="lazy" src="themes/revibe/2d_flyer/2.webp" width="540" height="675" alt="Slide 2: Each post steals from the last one.">
+            <img loading="lazy" src="themes/revibe/2d_flyer/3.webp" width="540" height="675" alt="Slide 3: Good ideas travel. Filler stays home.">
+            <img loading="lazy" src="themes/revibe/2d_flyer/4.webp" width="540" height="675" alt="Slide 4: The myth everyone repeats.">
+            <img loading="lazy" src="themes/revibe/2d_flyer/5.webp" width="540" height="675" alt="Slide 5: Post less, but post this.">
+          </div>
+          <figcaption>
+            <h3>Revibe</h3>
+            <p>Bright slides with a picture for each point: 3D objects, flat 2D illustrations or simple shapes.</p>
+            <p class="sample-of">Sample from a talk on audience growth</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Dark Editorial sample, 5 slides">
+            <img loading="lazy" src="themes/dark_editorial/dark_editorial/1.webp" width="540" height="675" alt="Dark Editorial, slide 1: Strategy is what you refuse to build.">
+            <img loading="lazy" src="themes/dark_editorial/dark_editorial/2.webp" width="540" height="675" alt="Slide 2: The three-filter rule.">
+            <img loading="lazy" src="themes/dark_editorial/dark_editorial/3.webp" width="540" height="675" alt="Slide 3: 1 bet per quarter that everyone can repeat.">
+            <img loading="lazy" src="themes/dark_editorial/dark_editorial/4.webp" width="540" height="675" alt="Slide 4: A roadmap with twelve top priorities is just a wishlist wearing a suit.">
+            <img loading="lazy" src="themes/dark_editorial/dark_editorial/5.webp" width="540" height="675" alt="Slide 5: Activity versus leverage.">
+          </div>
+          <figcaption>
+            <h3>Dark Editorial</h3>
+            <p>Serif headlines on a dark page, for frameworks and strong quotes.</p>
+            <p class="sample-of">Sample from a talk on strategy</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Editorial Paper sample, 5 slides">
+            <img loading="lazy" src="themes/editorial_paper/paper_editorial/1.webp" width="540" height="675" alt="Editorial Paper, slide 1: Quiet clarity outlasts loud volume.">
+            <img loading="lazy" src="themes/editorial_paper/paper_editorial/2.webp" width="540" height="675" alt="Slide 2: Say one thing well before saying ten.">
+            <img loading="lazy" src="themes/editorial_paper/paper_editorial/3.webp" width="540" height="675" alt="Slide 3: The sentence people underline is almost always the one you nearly cut for sounding too plain.">
+            <img loading="lazy" src="themes/editorial_paper/paper_editorial/4.webp" width="540" height="675" alt="Slide 4: Three checks before you publish.">
+            <img loading="lazy" src="themes/editorial_paper/paper_editorial/5.webp" width="540" height="675" alt="Slide 5: Daily filler versus editorial craft.">
+          </div>
+          <figcaption>
+            <h3>Editorial Paper</h3>
+            <p>Serif type on a paper page, for lessons and short essays.</p>
+            <p class="sample-of">Sample from a talk on writing</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Quote and Post Cards sample, 5 slides">
+            <img loading="lazy" src="themes/quote_cards/quote_cards/1.webp" width="540" height="675" alt="Quote / Post Cards, slide 1: Good advice sounds boring until the day it saves you.">
+            <img loading="lazy" src="themes/quote_cards/quote_cards/2.webp" width="540" height="675" alt="Slide 2: Most people do not have a motivation problem. They have an unclear next step disguised as a big goal.">
+            <img loading="lazy" src="themes/quote_cards/quote_cards/3.webp" width="540" height="675" alt="Slide 3: How do you find time to write every week when work is already full?">
+            <img loading="lazy" src="themes/quote_cards/quote_cards/4.webp" width="540" height="675" alt="Slide 4: Three signs a note is worth posting.">
+            <img loading="lazy" src="themes/quote_cards/quote_cards/5.webp" width="540" height="675" alt="Slide 5: Sounding smart versus being useful.">
+          </div>
+          <figcaption>
+            <h3>Quote / Post Cards</h3>
+            <p>White cards that look like a post, for quotes and questions.</p>
+            <p class="sample-of">Sample from a talk on habits</p>
+          </figcaption>
+        </figure>
+      </div>
+
+      <div class="own-design">
+        <h3>Already have slides that you like?</h3>
+        <div>
+          <p>Add 1 to 3 images of them, such as slides that you exported from Canva. Edos finds the text on each image, removes it, and rebuilds the design as a style with text boxes. Your next ideas fill those boxes.</p>
+          <p>Your handle, website and footer come from your brand settings. Edos does not write them, so they are the same on every carousel.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- The plans and costs come from src/credits/rates.ts. Change both together. -->
+  <section class="section" id="pricing" aria-labelledby="pricing-title">
+    <div class="wrap">
+      <h2 id="pricing-title">Pay with credits, only for what Edos makes.</h2>
+      <p class="lede">Every account starts with 30 free credits. A carousel in a standard style costs 1 credit.</p>
+
+      <div class="plans">
+        <div class="plan">
+          <h3>Starter</h3>
+          <p class="price">Free</p>
+          <p class="credits">30 credits, once, when you sign up</p>
+          <p class="buys">Up to 30 standard carousels, or 5 with 3D images</p>
+        </div>
+        <div class="plan">
+          <h3>Creator</h3>
+          <p class="price">$19<small>a month</small></p>
+          <p class="credits">200 credits every month</p>
+          <p class="buys">Up to 200 standard carousels, or 33 with 3D or 2D images</p>
+        </div>
+        <div class="plan">
+          <h3>Pro</h3>
+          <p class="price">$49<small>a month</small></p>
+          <p class="credits">650 credits every month</p>
+          <p class="buys">Up to 650 standard carousels, or 108 with 3D or 2D images</p>
+        </div>
+      </div>
+
+      <div class="costs">
+        <div>
+          <h3>What a credit pays for</h3>
+          <p class="costs-note">Each style and each version is one carousel. Two styles with two versions each make four carousels.</p>
+        </div>
+        <table class="cost-table">
+          <thead><tr><th scope="col">What Edos does</th><th scope="col">Credits</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Find the ideas in a talk</th><td>1</td></tr>
+            <tr><th scope="row">Rewrite an idea from your note</th><td>1</td></tr>
+            <tr><th scope="row">One carousel in a standard style</th><td>1</td></tr>
+            <tr><th scope="row">One carousel with 3D or 2D images</th><td>6</td></tr>
+            <tr><th scope="row">A new image for one slide</th><td>2</td></tr>
+            <tr><th scope="row">Your edits, your uploads and downloads</th><td>0</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="plans-cta">
+        <a class="btn" href="/app#/signup">Make your first carousel</a>
+        <span class="micro">Start on Starter. No card required.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="faq-title">
+    <div class="wrap">
+      <h2 id="faq-title">Before you paste your first talk</h2>
+      <div class="faq">
+        <details>
+          <summary>What can I paste?</summary>
+          <p>A transcript, a YouTube link or a short text. A text of 1,500 characters or more counts as a talk, and Edos finds the ideas in it. A shorter text makes one carousel. A talk needs at least 200 characters.</p>
+        </details>
+        <details>
+          <summary>How long is one idea?</summary>
+          <p>Usually 2 to 6 minutes of speech: one story or teaching with one main point. Before you approve an idea, you can move its start and its end.</p>
+        </details>
+        <details>
+          <summary>Will Edos change what I said?</summary>
+          <p>Edos writes short slide text from the words of one idea, so it shortens and rephrases. It does not change your transcript. Anything on a slide that you did not say gets the mark "Added by Edos".</p>
+        </details>
+        <details>
+          <summary>Do I need a design?</summary>
+          <p>No. Pick a theme, and Edos makes the styles from your brand name, handle and colours. If you have a design, add images of it instead.</p>
+        </details>
+        <details>
+          <summary>Can I change a slide after Edos makes it?</summary>
+          <p>Yes. Click a slide, change the text, and Edos makes that slide again. On 3D and 2D styles, you can also describe a new image or upload your own PNG.</p>
+        </details>
+        <details>
+          <summary>What do I download?</summary>
+          <p>A .zip of PNG slides for each version. The theme styles make portrait 4:5 slides.</p>
+        </details>
+        <details>
+          <summary>Does Edos post for me?</summary>
+          <p>No. You download the slides and post them yourself.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <section class="closing" aria-labelledby="closing-title">
+    <div class="wrap">
+      <h2 id="closing-title">Find the ideas in your last talk.</h2>
+      <p class="lede">Paste a transcript or a YouTube link. You see every idea before Edos makes a carousel.</p>
+      <div class="cta">
+        <a class="btn" href="/app#/signup">Make your first carousel</a>
+        <span class="micro">30 free credits. No card required.</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap foot-in">
+    <a class="wordmark" href="#main" aria-label="Edos, top of the page">edos</a>
+    <a href="/app">Sign in</a>
+    <span class="copyright">© 2026 Edos</span>
+  </div>
+</footer>
+
+<script>
+  // The style switch shows the same idea in another Revibe style. The slide copy is the same in each style, so the alt text stays.
+  (function () {
+    var strip = document.querySelector("[data-strip]");
+    var buttons = document.querySelectorAll("[data-edition]");
+    if (!strip || !buttons.length) return;
+    var slides = strip.querySelectorAll("img");
+    buttons.forEach(function (button) {
+      button.addEventListener("click", function () {
+        var edition = button.getAttribute("data-edition");
+        buttons.forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+        slides.forEach(function (img, i) { img.src = "themes/revibe/" + edition + "/" + (i + 1) + ".webp"; });
+      });
+    });
+  })();
+</script>
+</body>
+</html>

@@ -1,4 +1,7 @@
 import type { AppliesTo, PaletteSwatch, SlideContent, SlotDef, SlotSchema } from "../types.js";
+import { nextShapeId, renderShapeDataUri, resolveShapeId, SHAPE_IDS, type ShapeId } from "./shapes.js";
+
+export { nextShapeId, renderShapeDataUri, resolveShapeId, SHAPE_IDS, type ShapeId };
 
 export type SlideRole = "first" | "middle" | "last";
 
@@ -262,7 +265,9 @@ export function injectSlide(
       const rawStr = content[name] === undefined || content[name] === null ? "" : String(content[name]).trim();
       const uri = rawStr.startsWith("data:image/")
         ? rawStr
-        : placeholderArtDataUri(rawStr, schema.palette?.[paletteIndex]);
+        : schema.visuals?.mode === "shape_object"
+          ? renderShapeDataUri(rawStr, schema.palette?.[paletteIndex])
+          : placeholderArtDataUri(rawStr, schema.palette?.[paletteIndex]);
       values[name] = escapeHtml(uri);
       continue;
     }

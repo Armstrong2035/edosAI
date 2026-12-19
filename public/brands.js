@@ -5,16 +5,19 @@
    ====================================================================== */
 
 const MAX_COLORS = 6;
+const MAX_PHOTOS = 8;
+const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const NEW_COLOR = "#3345FF";
 
 export function createBrandsModule(deps) {
-  const { api, esc, ic, plural, toast, confirmDlg, templates, isTyped, ratioOf, onUseStyle, onStylesChanged } = deps;
+  const { api, esc, ic, plural, toast, confirmDlg, templates, tones, isTyped, ratioOf, shapeOf, onUseStyle, onStylesChanged } = deps;
 
   const ui = {
     brands: [],
     open: null, // the id of the brand in view
     form: null, // the brand form while it is open
     styleDraft: null, // { id, text, busy } while a person changes the writing style of a brand
+    photoBusy: false,
   };
 
   async function load() {
@@ -26,7 +29,7 @@ export function createBrandsModule(deps) {
     }
   }
 
-  /* ---------- Lookups that Create and the Library share ---------- */
+  /* ---------- Lookups that My Carousels shares ---------- */
 
   const byId = (id) => ui.brands.find((b) => b.id === Number(id)) || null;
   /** The brand of a style, or null when the style has no brand. */
@@ -91,7 +94,7 @@ export function createBrandsModule(deps) {
     const moveTo = [...ui.brands.map((b) => [b.id, b.name]), ["none", "No brand"]]
       .map(([k, n]) => `<option value="${k}" ${sameKey(k, brandKey) ? "selected" : ""}>${esc(n)}</option>`)
       .join("");
-    const facts = `${t.width}×${t.height} · ${isTyped(t) ? plural(t.slide_types.length, "slide type") : "cover, middle and last"}`;
+    const facts = `${shapeOf(t.width, t.height)} · ${isTyped(t) ? plural(t.slide_types.length, "slide type") : "cover, middle and last slides"}`;
     return `<li class="card style-card">
       <div class="style-prev" aria-hidden="true">${strip}</div>
       <div><h4>${esc(t.name)}</h4><p class="style-meta">${esc(facts)}</p>${t.description ? `<p class="style-desc">${esc(t.description)}</p>` : ""}</div>
@@ -124,29 +127,104 @@ export function createBrandsModule(deps) {
         <div class="fact"><p class="label">Fonts</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span>${typeNote}</div>
         ${mascot}
       </div>
+      ${photosHTML(b)}
       ${writingStyleHTML(b)}
       <div class="od-stack" style="--od-gap:12px">
         <h3 class="label">Styles · ${styles.length}</h3>
         <ul class="style-grid">${styles.map((t) => styleCard(t, b.id)).join("")}
-          <li><a class="add-style" href="#/design/new-style/${b.id}"><span class="plus" aria-hidden="true">+</span><b>Add a style to ${esc(b.name)}</b><span class="hint">From a theme, your existing slides, or a background image</span></a></li>
+          <li><a class="add-style" href="#/design/new-style/${b.id}"><span class="plus" aria-hidden="true">+</span><b>Add a style to ${esc(b.name)}</b><span class="hint">From a theme, or from a design you have</span></a></li>
         </ul>
       </div>
     </section>`;
   }
 
-  /** The writing style of a brand. The slide writer follows it. A person can save it from a Research report or type it. */
+  /** Reusable speaker, founder, or product photos owned by the brand. */
+  function photosHTML(b) {
+    const photos = b.photos || [];
+    const cards = photos
+      .map(
+        (p) => `<li class="brand-photo-card">
+          <div class="brand-photo-thumb"><img src="${esc(p.url)}" alt="${esc(p.label || "Brand photo")}" loading="lazy"></div>
+          <div class="brand-photo-foot">
+            <span class="xs muted brand-photo-label" title="${esc(p.label || "Photo")}">${esc(p.label || "Photo")}</span>
+            <button type="button" class="iconbtn" data-photo-del="${p.id}" data-brand-id="${b.id}" aria-label="Remove ${esc(p.label || "photo")}">${ic("x")}</button>
+          </div>
+        </li>`,
+      )
+      .join("");
+    const upload =
+      photos.length < MAX_PHOTOS
+        ? `<label class="btn btn-sm" style="cursor:pointer">
+            <input type="file" id="br-photo-upload" data-brand-id="${b.id}" accept="image/png,image/jpeg,image/webp" hidden ${ui.photoBusy ? "disabled" : ""}>
+            ${ui.photoBusy ? `${ic("spin", "ic-spin")} Uploading…` : `${ic("plus")}Add photo`}
+          </label>`
+        : `<span class="xs muted">Limit of ${MAX_PHOTOS} photos reached.</span>`;
+    return `<section class="od-stack brand-photos-sec" style="--od-gap:10px" aria-labelledby="br-photos-h">
+      <div class="od-cluster" style="justify-content:space-between;align-items:center">
+        <div class="od-stack" style="--od-gap:2px">
+          <h3 class="label" id="br-photos-h">Speaker &amp; brand photos · ${photos.length} / ${MAX_PHOTOS}</h3>
+          <p class="hint">Used on covers and post-card avatars. Upload once and reuse across styles for free.</p>
+        </div>
+        ${upload}
+      </div>
+      ${photos.length ? `<ul class="brand-photos">${cards}</ul>` : ""}
+    </section>`;
+  }
+
+  /** The writing tone and optional extra rules of a brand. */
   function writingStyleHTML(b) {
     const draft = ui.styleDraft && ui.styleDraft.id === b.id ? ui.styleDraft : null;
     const text = draft ? draft.text : b.writing_style;
     const changed = text !== b.writing_style;
     const source = b.writing_style_source ? `Started from ${esc(b.writing_style_source)}.` : "";
-    return `<form class="od-stack brand-style" id="bws" data-brand="${b.id}" novalidate aria-labelledby="bws-h" style="--od-gap:8px">
-        <h3 class="label" id="bws-h">Writing style</h3>
-        <p class="hint" id="bws-help">Edos writes the slides of ${esc(b.name)} in this style. Save a style from a Research report, or type one here. Leave it empty for no style.</p>
-        <textarea class="textarea" id="bws-text" rows="7" maxlength="2000" aria-labelledby="bws-h" aria-describedby="bws-help bws-src">${esc(text)}</textarea>
-        <p class="hint" id="bws-src">${source}</p>
-        <div><button class="btn btn-primary" type="submit" ${!changed || (draft && draft.busy) ? "disabled" : ""}>Save the writing style</button></div>
-      </form>`;
+    const activeKey = b.tone_key || (b.writing_style.trim() ? "" : tones?.ui.defaultToneId || "plain_simple");
+    const presets = tones?.ui.presets || [];
+    const custom = tones?.ui.custom || [];
+    const cardHTML = (t, isCustom) => {
+      const on = activeKey === t.key;
+      const sample = t.sampleLine || (t.sample_lines ? t.sample_lines.split("\n").find((l) => l.trim()) : "") || "";
+      return `<div class="tone-card${on ? " is-active" : ""}">
+        <button type="button" class="tone-card-pick" data-tone-pick="${esc(t.key)}" data-brand-id="${b.id}" aria-pressed="${on}">
+          <div class="tone-card-top">
+            <strong>${esc(t.name)}</strong>
+            ${isCustom ? `<span class="soon-pill">Custom</span>` : ""}
+            ${on ? `<span class="badge" data-tone="info">${ic("check")}Active</span>` : ""}
+          </div>
+          ${t.tagline ? `<span class="xs muted">${esc(t.tagline)}</span>` : ""}
+          ${sample ? `<span class="tone-sample">“${esc(sample)}”</span>` : ""}
+        </button>
+        ${isCustom ? `<button type="button" class="link xs tone-edit-btn" data-tone-edit="${t.id}">Edit</button>` : ""}
+      </div>`;
+    };
+    const tonePicker = tones
+      ? `<div class="od-stack" style="--od-gap:10px">
+          <div class="od-cluster" style="justify-content:space-between;align-items:center">
+            <div class="od-stack" style="--od-gap:2px">
+              <h3 class="label" id="bws-h">Writing tone · ${esc(b.tone_name || tones.labelFor(activeKey))}</h3>
+              <p class="hint" id="bws-help">Pick how ${esc(b.name)} sounds on slides. Edos keeps the speaker's own phrases while simplifying to match this tone.</p>
+            </div>
+            <button type="button" class="btn btn-sm" id="bws-new-tone">${ic("plus")}Create custom tone</button>
+          </div>
+          ${tones.ui.editor ? tones.builderHTML() : ""}
+          <div class="tone-grid" role="group" aria-labelledby="bws-h">
+            ${presets.map((p) => cardHTML(p, false)).join("")}
+            ${custom.map((c) => cardHTML(c, true)).join("")}
+          </div>
+        </div>`
+      : `<h3 class="label" id="bws-h">Writing style</h3><p class="hint" id="bws-help">Edos writes the slides of ${esc(b.name)} in this style.</p>`;
+
+    return `<section class="od-stack brand-style" style="--od-gap:12px" aria-labelledby="bws-h">
+      ${tonePicker}
+      <details class="disc" ${text.trim() || changed ? "open" : ""}>
+        <summary>Extra brand writing rules <span class="more-sum">${text.trim() ? "· custom rules saved" : "· optional"}</span></summary>
+        <form class="od-stack" id="bws" data-brand="${b.id}" novalidate style="--od-gap:8px;margin-top:8px">
+          <p class="hint">Add specific do's, don'ts, or Research-imported rules on top of the selected tone.</p>
+          <textarea class="textarea" id="bws-text" rows="5" maxlength="2000" aria-label="Extra brand writing rules" aria-describedby="bws-src">${esc(text)}</textarea>
+          <p class="hint" id="bws-src">${source}</p>
+          <div><button class="btn btn-primary btn-sm" type="submit" ${!changed || (draft && draft.busy) ? "disabled" : ""}>Save extra rules</button></div>
+        </form>
+      </details>
+    </section>`;
   }
 
   function brandRow(b) {
@@ -187,7 +265,7 @@ export function createBrandsModule(deps) {
       <div class="od-cluster"><button type="button" class="btn" id="br-new">${ic("plus")}New brand</button><a class="btn btn-primary" href="#/design/new-style">New style</a></div></div>`;
     const form = ui.form ? formHTML(ui.form) : "";
     if (!ui.brands.length && !loose.length) {
-      return `${bar}${form}<div class="empty"><h2>No brands yet</h2><p>Start with a theme, such as Revibe. It makes your first brand and its styles.</p><a class="btn btn-primary" href="#/design/new-style/direction">Start from a theme</a></div>`;
+      return `${bar}${form}<div class="empty"><h2>No brands yet</h2><p>Start with a theme, such as Editorial Paper or Revibe. It makes your first brand and its styles.</p><a class="btn btn-primary" href="#/design/new-style/direction">Start from a theme</a></div>`;
     }
     const others = ui.brands.filter((b) => b !== open);
     return `${bar}<div class="od-stack" style="--od-gap:20px">${form}
@@ -257,6 +335,70 @@ export function createBrandsModule(deps) {
     return "#bws-text";
   }
 
+  function replaceBrand(saved) {
+    const idx = ui.brands.findIndex((x) => x.id === saved.id);
+    if (idx >= 0) ui.brands[idx] = saved;
+    else ui.brands.push(saved);
+  }
+
+  function readFileAsDataUrl(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(reader.error || new Error("Could not read file."));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  async function uploadBrandPhoto(brandId, file, paint) {
+    if (file.size > MAX_PHOTO_BYTES) {
+      toast("Photo is too large. Keep uploads under 5 MB.");
+      return;
+    }
+    ui.photoBusy = true;
+    paint(null);
+    try {
+      const dataUrl = await readFileAsDataUrl(file);
+      const label = file.name.replace(/\.[^.]+$/, "").slice(0, 60);
+      const saved = await api(`/api/brands/${brandId}/photos`, {
+        method: "POST",
+        json: { image_data_url: dataUrl, label },
+      });
+      replaceBrand(saved);
+      toast(`Added photo to ${saved.name}.`);
+    } catch (err) {
+      toast(`Couldn't upload the photo. ${err.message}`);
+    } finally {
+      ui.photoBusy = false;
+      paint(null);
+    }
+  }
+
+  async function removeBrandPhoto(brandId, assetId, paint) {
+    try {
+      const saved = await api(`/api/brands/${brandId}/photos/${assetId}`, { method: "DELETE" });
+      replaceBrand(saved);
+      toast("Removed photo.");
+      paint(null);
+    } catch (err) {
+      toast(`Couldn't remove the photo. ${err.message}`);
+    }
+  }
+
+  async function setBrandTone(brandId, toneKey, paint) {
+    try {
+      const saved = await api(`/api/brands/${brandId}/writing-style`, {
+        method: "PUT",
+        json: { tone_key: toneKey },
+      });
+      replaceBrand(saved);
+      toast(`${saved.name} now uses "${saved.tone_name}".`);
+      paint(null);
+    } catch (err) {
+      toast(`Couldn't change tone. ${err.message}`);
+    }
+  }
+
   function bind(rerender) {
     const root = document.getElementById("main");
     if (!root) return;
@@ -284,7 +426,15 @@ export function createBrandsModule(deps) {
     };
 
     root.onchange = async (e) => {
-      const sel = e.target.closest("[data-move]");
+      const t = e.target;
+      if (t.id === "br-photo-upload" && t.files && t.files[0]) {
+        const brandId = Number(t.dataset.brandId);
+        const file = t.files[0];
+        t.value = "";
+        await uploadBrandPhoto(brandId, file, paint);
+        return;
+      }
+      const sel = t.closest("[data-move]");
       if (!sel) return;
       const slug = sel.dataset.move;
       await moveStyle(slug, sel.value);
@@ -292,6 +442,28 @@ export function createBrandsModule(deps) {
     };
 
     root.onclick = (e) => {
+      if (e.target.closest("#tf")) return;
+      const tonePick = e.target.closest("[data-tone-pick]");
+      if (tonePick) {
+        setBrandTone(Number(tonePick.dataset.brandId), tonePick.dataset.tonePick, paint);
+        return;
+      }
+      if (e.target.closest("#bws-new-tone") && tones) {
+        tones.openNew();
+        paint("#tf-name");
+        return;
+      }
+      const toneEdit = e.target.closest("[data-tone-edit]");
+      if (toneEdit && tones) {
+        tones.openEdit(Number(toneEdit.dataset.toneEdit));
+        paint("#tf-name");
+        return;
+      }
+      const photoDel = e.target.closest("[data-photo-del]");
+      if (photoDel) {
+        removeBrandPhoto(Number(photoDel.dataset.brandId), Number(photoDel.dataset.photoDel), paint);
+        return;
+      }
       const use = e.target.closest("[data-use-style]");
       if (use) {
         onUseStyle(Number(use.dataset.useStyle));
@@ -354,6 +526,24 @@ export function createBrandsModule(deps) {
         paint(null);
         paint(await saveWritingStyle());
       };
+    }
+
+    if (tones && tones.ui.editor) {
+      const openBrand = byId(ui.open) || ui.brands.find((b) => stylesFor(b.id).length) || ui.brands[0] || null;
+      tones.bindBuilder(rerender, {
+        onSaved: async (savedTone) => {
+          if (openBrand) {
+            const updated = await api(`/api/brands/${openBrand.id}/writing-style`, {
+              method: "PUT",
+              json: { tone_key: savedTone.key },
+            });
+            replaceBrand(updated);
+          }
+        },
+        onDeleted: async () => {
+          await load();
+        },
+      });
     }
 
     const form = document.getElementById("bf");

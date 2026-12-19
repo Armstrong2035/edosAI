@@ -5,9 +5,13 @@
  * that variable override the value here for one run or one deployment.
  */
 
-// The slide writer and the idea finder. DeepSeek produces slide content. It
-// never produces layout.
+// The slide writer and the idea finder. DeepSeek handles long transcript splits
+// (find_arcs / find_ideas / refine_idea). When OPENAI_API_KEY is set, slide
+// copy (write_slides / rewrite_slot) defaults to OpenAI for sharper, more
+// natural writing, and falls back to DeepSeek when only DEEPSEEK_API_KEY is set.
 export const DEEPSEEK_MODEL = "deepseek-chat";
+export const SLIDE_WRITER_PROVIDER: "auto" | "openai" | "deepseek" = "auto";
+export const SLIDE_WRITER_MODEL = "gpt-5.4-mini";
 
 // Sampling temperature for each DeepSeek tool. Higher values spread the
 // variants of one template further apart; lower values keep transcript splits
@@ -19,7 +23,7 @@ export const FIND_IDEAS_TEMPERATURE = 0.2;
 // at 0, so 0 has no gain here.
 export const FIND_ARCS_TEMPERATURE = 0.2;
 export const REFINE_IDEA_TEMPERATURE = 0.3;
-export const WRITE_SLIDES_TEMPERATURE = 1.1;
+export const WRITE_SLIDES_TEMPERATURE = 0.8;
 export const REWRITE_SLOT_TEMPERATURE = 0.3;
 
 // The carousel intelligence module: steady text-fallback deconstruction and
@@ -45,4 +49,4 @@ export const VISION_DETAIL: "auto" | "low" | "high" = "high";
 
 // 3D cutout visuals and brand mascot sheets for image slots (OpenAI GPT Image).
 export const IMAGE_MODEL = "gpt-image-2";
-export const IMAGE_QUALITY: "low" | "medium" | "high" = "medium";
+export const IMAGE_QUALITY: "low" | "medium" | "high" = "low";

@@ -1,0 +1,131 @@
+{
+  "about": "The sample carousels of the Revibe theme form: the lesson of a talk on audience growth. The 3D, 2D and Shapes styles use the same 5 illustrated slides with their own art. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "3d_flyer": [
+      {
+        "type": "purple_cow",
+        "headline": "Posting every day won't grow you.",
+        "twist": "The lesson of a 40-minute growth talk, in 5 slides.",
+        "art": "calendar.webp",
+        "art_brief": "A 3D desk calendar with its pages torn off and flying away, each page crossed out with a red X"
+      },
+      {
+        "type": "cast_point",
+        "headline": "Each post steals from the last one.",
+        "body": "Your audience sees only a few of your posts a week. Post daily and each one reaches fewer people.",
+        "art": "pie.webp",
+        "art_brief": "A 3D pie cut into many thin slices, with one thin slice lifted out above the rest"
+      },
+      {
+        "type": "cast_flip",
+        "headline": "Good ideas travel. Filler stays home.",
+        "body": "The posts that grow you get saved and shared. That takes one clear idea, not a daily slot.",
+        "art": "plane.webp",
+        "art_brief": "A 3D white paper plane flying upward at an angle, with a short curved motion trail"
+      },
+      {
+        "type": "speech_bubble",
+        "headline": "The myth everyone repeats.",
+        "quote": "“The algorithm rewards people who post every day.”",
+        "body": "It rewards posts that people finish. Daily posting helps only when each post earns the swipe.",
+        "art": "megaphone.webp",
+        "art_brief": "A 3D retro megaphone tilted upward, with three curved sound waves coming out of it"
+      },
+      {
+        "type": "checklist",
+        "headline": "Post less, but post this.",
+        "lead": "Three posts a week is enough when each has:",
+        "item_1": "✓ One clear idea",
+        "item_2": "✓ A first line that stops you",
+        "item_3": "✓ A reason to save it",
+        "item_4": "✗ Filler to fill a slot",
+        "art": "clipboard.webp",
+        "art_brief": "A 3D clipboard with a short checklist and one big green tick mark"
+      }
+    ],
+    "2d_flyer": [
+      {
+        "type": "purple_cow",
+        "headline": "Posting every day won't grow you.",
+        "twist": "The lesson of a 40-minute growth talk, in 5 slides.",
+        "art": "calendar-2d.webp",
+        "art_brief": "A flat desk calendar with its pages torn off and flying away, each page crossed out with a red X"
+      },
+      {
+        "type": "cast_point",
+        "headline": "Each post steals from the last one.",
+        "body": "Your audience sees only a few of your posts a week. Post daily and each one reaches fewer people.",
+        "art": "pie-2d.webp",
+        "art_brief": "A flat pie cut into many thin slices, with one thin slice lifted out above the rest"
+      },
+      {
+        "type": "cast_flip",
+        "headline": "Good ideas travel. Filler stays home.",
+        "body": "The posts that grow you get saved and shared. That takes one clear idea, not a daily slot.",
+        "art": "plane-2d.webp",
+        "art_brief": "A flat white paper plane flying upward at an angle, with a short curved motion trail"
+      },
+      {
+        "type": "speech_bubble",
+        "headline": "The myth everyone repeats.",
+        "quote": "“The algorithm rewards people who post every day.”",
+        "body": "It rewards posts that people finish. Daily posting helps only when each post earns the swipe.",
+        "art": "megaphone-2d.webp",
+        "art_brief": "A flat retro megaphone tilted upward, with three curved sound waves coming out of it"
+      },
+      {
+        "type": "checklist",
+        "headline": "Post less, but post this.",
+        "lead": "Three posts a week is enough when each has:",
+        "item_1": "✓ One clear idea",
+        "item_2": "✓ A first line that stops you",
+        "item_3": "✓ A reason to save it",
+        "item_4": "✗ Filler to fill a slot",
+        "art": "clipboard-2d.webp",
+        "art_brief": "A flat clipboard with a short checklist and one big green tick mark"
+      }
+    ],
+    "shapes_flyer": [
+      {
+        "type": "purple_cow",
+        "headline": "Posting every day won't grow you.",
+        "twist": "The lesson of a 40-minute growth talk, in 5 slides.",
+        "art": "calendar"
+      },
+      {
+        "type": "cast_point",
+        "headline": "Each post steals from the last one.",
+        "body": "Your audience sees only a few of your posts a week. Post daily and each one reaches fewer people.",
+        "art": "pie_chart"
+      },
+      {
+        "type": "cast_flip",
+        "headline": "Good ideas travel. Filler stays home.",
+        "body": "The posts that grow you get saved and shared. That takes one clear idea, not a daily slot.",
+        "art": "paper_plane"
+      },
+      {
+        "type": "speech_bubble",
+        "headline": "The myth everyone repeats.",
+        "quote": "“The algorithm rewards people who post every day.”",
+        "body": "It rewards posts that people finish. Daily posting helps only when each post earns the swipe.",
+        "art": "megaphone"
+      },
+      {
+        "type": "checklist",
+        "headline": "Post less, but post this.",
+        "lead": "Three posts a week is enough when each has:",
+        "item_1": "✓ One clear idea",
+        "item_2": "✓ A first line that stops you",
+        "item_3": "✓ A reason to save it",
+        "item_4": "✗ Filler to fill a slot",
+        "art": "clipboard"
+      }
+    ]
+  }
+}

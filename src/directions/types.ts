@@ -1,6 +1,12 @@
 import type { FontFace, PaletteSwatch, SlideContent, SlotSchema } from "../types.js";
 
-export type DirectionEditionKey = "3d_flyer" | "bold_type";
+export type DirectionEditionKey =
+  | "3d_flyer"
+  | "2d_flyer"
+  | "shapes_flyer"
+  | "paper_editorial"
+  | "dark_editorial"
+  | "quote_cards";
 
 export interface FontPairingOption {
   id: string;
@@ -21,12 +27,17 @@ export interface PalettePreset {
   grounds: readonly string[];
 }
 
+export type ThemeTier = "standard" | "premium";
+
+export type SurfaceTextureId = "none" | "paper_grain" | "dot_grid" | "editorial_grid";
+
 export interface DirectionEditionMeta {
   key: DirectionEditionKey;
   label: string;
   suffix: string;
   summary: string;
-  uses3dVisuals: boolean;
+  /** Whether generating carousels in this style consumes extra tokens (e.g. per-slide image generation). */
+  tokenTier?: ThemeTier;
 }
 
 export interface DesignDirectionMeta {
@@ -34,10 +45,28 @@ export interface DesignDirectionMeta {
   name: string;
   tagline: string;
   description: string;
-  rulesSummary: string[];
+  /** Standard text-only themes vs. premium image-generating themes that consume more tokens. */
+  tier?: ThemeTier;
+  /** Plain-language token-usage note shown in the theme form when the theme uses more tokens. */
+  usageNote?: string;
+  /** False when the theme is pure typography and needs no image model or mascot controls. */
+  usesImages?: boolean;
+  /** Short hint for Step 2 (Colours and fonts) in the theme form. */
+  colorHint?: string;
+  /** Default surface texture for this theme. */
+  defaultTexture?: SurfaceTextureId;
   fontPairings: FontPairingOption[];
   palettePresets: PalettePreset[];
   editions: DirectionEditionMeta[];
+}
+
+export interface UpcomingDirectionMeta {
+  id: string;
+  name: string;
+  tagline: string;
+  description: string;
+  /** Visual placeholder token rendered as a mini card preview in the theme picker. */
+  previewKind: "dark_editorial" | "quote_cards";
 }
 
 export interface BrandDirectionInput {
@@ -50,8 +79,13 @@ export interface BrandDirectionInput {
   palettePresetId?: string;
   fontPairingId?: string;
   roundedCorners: boolean;
+  /** Subtle surface texture overlay (paper grain, dot grid, print grid, or clean). */
+  surfaceTexture: SurfaceTextureId;
   logoDataUri?: string | null;
-  visualMode: "3d_mascot" | "3d_object" | "type_only";
+  /** Optional speaker / founder photo (data URI) used on covers and post-card avatars. */
+  coverPhotoDataUri?: string | null;
+  /** The art of the 3D Flyer. The 2D Flyer always gets flat 2D illustrations. */
+  visualMode: "3d_mascot" | "3d_object";
   characterBrief?: string;
   /** Optional base64 PNG for an approved 3D character sheet. */
   characterSheetBase64?: string | null;

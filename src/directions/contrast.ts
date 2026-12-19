@@ -96,6 +96,25 @@ export function solveAccessibleGround(rawHex: string): { ground: string; ink: st
 }
 
 /**
+ * Ensures an accent colour passes >= 4.55:1 against a fixed ground (such as warm paper),
+ * darkening or lightening minimally while preserving its hue.
+ */
+export function solveAccentOnGround(rawAccent: string, ground: string, minContrast = MIN_CONTRAST): string {
+  const accent = normalizeHex(rawAccent) ?? "#B84A27";
+  const bg = normalizeHex(ground) ?? "#F7F3EC";
+  if (contrastRatio(accent, bg) >= minContrast) return accent;
+
+  const bgLight = relativeLuminance(bg) > 0.45;
+  const target: [number, number, number] = bgLight ? [16, 14, 12] : [250, 248, 244];
+  const rgb = hexToRgb(accent);
+  for (let step = 1; step <= 24; step++) {
+    const candidate = mixRgb(rgb, target, step / 24);
+    if (contrastRatio(candidate, bg) >= minContrast) return candidate;
+  }
+  return bgLight ? "#181614" : "#FAF8F4";
+}
+
+/**
  * Builds a rotating list of WCAG-verified slide swatches from 1..8 brand colours.
  * When a user gives only 1 or 2 colours, complements them with vibrant neutral
  * anchors so adjacent slides still change ground cleanly.

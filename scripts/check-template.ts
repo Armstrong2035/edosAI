@@ -17,7 +17,6 @@
  */
 import { config } from "../src/config.js";
 import { closeDb } from "../src/db/index.js";
-import { listTemplates } from "../src/db/repo.js";
 import { withPage, shutdownBrowser } from "../src/render/browser.js";
 import { describeFontProblem, fontGuardSource, type FontProblem } from "../src/render/fontGuard.js";
 import { injectSlide, isTyped } from "../src/templates/inject.js";

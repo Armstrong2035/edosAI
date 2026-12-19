@@ -1,10 +1,11 @@
 import fs from "node:fs";
+import { ownerWorkspaceId } from "./accounts/workspaces.js";
 import { closeDb } from "./db/index.js";
-import { getRun, listTemplates, listVariantsForRun } from "./db/repo.js";
+import { getRun, listAllTemplates, listTemplates, listVariantsForRun } from "./db/repo.js";
 import { queue, startRun } from "./pipeline/runner.js";
 import { shutdownBrowser } from "./render/browser.js";
 import { bootstrap } from "./server/bootstrap.js";
-import { listArchetypes } from "./archetypes/store.js";
+import { listArchetypes, listUnownedOrStarterArchetypes } from "./archetypes/store.js";
 import { slideRangeText } from "./templates/archetype.js";
 import { toAbsolute } from "./storage/paths.js";
 
@@ -42,7 +43,11 @@ async function main(): Promise<void> {
 
   if (has("thumbnails-only")) return;
 
-  const templates = listTemplates();
+  const workspaceId = ownerWorkspaceId();
+  const templates =
+    workspaceId !== null
+      ? listTemplates(workspaceId)
+      : listAllTemplates().filter((t) => t.workspace_id === null);
 
   if (has("list")) {
     for (const t of templates) {
@@ -52,7 +57,8 @@ async function main(): Promise<void> {
       );
     }
     console.log("\nArchetypes (use with --archetype <key>):");
-    for (const a of listArchetypes()) {
+    const archetypes = workspaceId !== null ? listArchetypes(workspaceId) : listUnownedOrStarterArchetypes();
+    for (const a of archetypes) {
       console.log(`  ${a.key.padEnd(22)} ${a.name}, ${slideRangeText(a)} slides${a.steps ? ", locked order" : ""}`);
     }
     return;
@@ -80,6 +86,7 @@ async function main(): Promise<void> {
   const variants = Number(arg("variants") ?? 2);
 
   const run = startRun({
+    workspaceId,
     inputText: inputText.trim(),
     templateIds: selected.map((t) => t.id),
     variantsPerTemplate: variants,

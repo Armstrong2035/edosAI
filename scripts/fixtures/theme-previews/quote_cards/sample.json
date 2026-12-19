@@ -1,0 +1,42 @@
+{
+  "about": "The sample carousel of the Quote / Post Cards theme form: five crisp social-card slides from a talk on practical habits. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "quote_cards": [
+      {
+        "type": "hook_card",
+        "headline": "Good advice sounds boring until the day it saves you.",
+        "subtitle": "Five short post cards pulled from a 40-minute talk on habits that actually stick."
+      },
+      {
+        "type": "quote_card",
+        "body": "Most people do not have a motivation problem. They have an unclear next step disguised as a big goal.",
+        "punchline": "Make the next step small enough to finish before noon."
+      },
+      {
+        "type": "qa_card",
+        "question": "“How do you find time to write every week when work is already full?”",
+        "answer": "Stop inventing topics from scratch. Keep a note of the questions people already ask you and answer one plainly."
+      },
+      {
+        "type": "thread_list",
+        "headline": "Three signs a note is worth posting:",
+        "item_1": "You had to explain it twice in the same week.",
+        "item_2": "It took you years to learn, but fits in four clean lines.",
+        "item_3": "Someone would actually text it to a close friend."
+      },
+      {
+        "type": "split_take",
+        "headline": "Sounding smart vs. being useful.",
+        "left_title": "Sounding smart",
+        "left_body": "Long words, abstract claims and safe opinions nobody remembers five minutes later.",
+        "right_title": "Being useful",
+        "right_body": "Plain language, one real example and a takeaway someone can apply before dinner."
+      }
+    ]
+  }
+}

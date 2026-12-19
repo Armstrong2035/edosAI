@@ -23,6 +23,8 @@ const MODEL_PRICES: readonly ModelPrice[] = [
   { prefix: "gpt-5.4-mini", input: 0.75, cachedInput: 0.075, output: 4.5 },
   { prefix: "gpt-5.4", input: 2.5, cachedInput: 0.25, output: 15.0 },
   { prefix: "gpt-5-mini", input: 0.25, cachedInput: 0.025, output: 2.0 },
+  { prefix: "gpt-4.1-mini", input: 0.4, cachedInput: 0.1, output: 1.6 },
+  { prefix: "gpt-4.1", input: 2.0, cachedInput: 0.5, output: 8.0 },
   { prefix: "gpt-4o-mini", input: 0.15, cachedInput: 0.075, output: 0.6 },
   { prefix: "gpt-4o", input: 2.5, cachedInput: 1.25, output: 10.0 },
 ];

@@ -1,11 +1,13 @@
 /* ======================================================================
-   New style (#/design/new-style). A brand gets a new style in one of
-   three ways. The screen calls them "A theme" (a design direction in the
-   code), "Your existing slides" (images of finished slides), and "A
-   background image" (a clean background with text boxes). HTML import is
-   a terminal tool for the team, so it is not on this screen.
+   New style (#/design/new-style). The person answers one question: do
+   they have a design? "I don't have a design" opens the theme form (a
+   design direction in the code). "I have a design" takes 1 to 3 images
+   (the screenshot flow). Edos looks for text on them. When one image has
+   no text, it is a blank design, and the person goes on to the blank
+   design step to place the text boxes. HTML import is a terminal tool for
+   the team, so it is not on this screen.
 
-   The hash holds the brand and the way, so that a reload keeps them:
+   The hash holds the brand and the step, so that a reload keeps them:
    #/design/new-style[/<brand id>][/direction|screenshots|background]
    ====================================================================== */
 
@@ -16,38 +18,35 @@ export const STYLE_SLUG = /^[a-z0-9][a-z0-9-]{0,48}$/;
 export const slugFrom = (name) =>
   name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "my-style";
 
+/** The two answers to the question of Step 1. */
 const METHODS = [
   {
     key: "direction",
-    title: "A theme",
-    text: "Pick a theme, such as Revibe. Add your colours and logo, and Edos makes the styles.",
-    fit: "No design files needed",
-    step: "Set up the theme",
+    title: "I don't have a design",
+    text: "Pick a theme — Editorial Paper, Dark Editorial, Quote / Post Cards, or Revibe (Premium). Add your colours and logo, and Edos makes the styles for you.",
+    needs: "You need nothing else. It takes about two minutes.",
   },
   {
     key: "screenshots",
-    title: "Your existing slides",
-    text: "Upload one to three slides you've posted before. Edos copies the layout and turns the text into boxes you can fill.",
-    fit: "You have old carousels",
-    step: "Add your slides",
-  },
-  {
-    key: "background",
-    title: "A background image",
-    text: "Upload a background with no text on it. Then place the text boxes for the cover, middle and last slide.",
-    fit: "You have a file from a designer",
-    step: "Upload the background",
+    title: "I have a design",
+    text: "Slides you posted before, a template, or a background from a designer. Edos uses them as a template.",
+    needs: "You need 1 to 3 images, with or without text.",
   },
 ];
+
+/** The heading of Step 2 for each step key in the hash. The blank design step belongs to "I have a design". */
+const STEPS = { direction: "Set up the theme", screenshots: "Add your design", background: "Add your design" };
+const cardOf = (step) => (step === "background" ? "screenshots" : step);
 
 export function createNewStyleModule(deps) {
   const { api, esc, ic, brands, directions, viewScreenshots, bindScreenshots } = deps;
 
-  const blankBackground = () => ({ file: null, previewUrl: "", name: "", slug: "", busy: false, error: "" });
+  // foundNoText: the screenshot flow sent the image here because Edos found no text on it.
+  const blankBackground = () => ({ file: null, previewUrl: "", name: "", slug: "", busy: false, error: "", foundNoText: false });
 
   const ui = {
     brandId: null, // the brand that gets the new style, or null for a style with no brand
-    method: null, // a key of METHODS, or null before the person picks one
+    method: null, // a key of STEPS, or null before the person picks a card
     bg: blankBackground(),
   };
 
@@ -67,7 +66,7 @@ export function createNewStyleModule(deps) {
   async function open(parts) {
     const id = parts.find((x) => /^\d+$/.test(x));
     ui.brandId = id && brands.byId(id) ? Number(id) : null;
-    ui.method = parts.find((x) => METHODS.some((m) => m.key === x)) || null;
+    ui.method = parts.find((x) => x in STEPS) || null;
     await prepareMethod();
   }
 
@@ -96,32 +95,35 @@ export function createNewStyleModule(deps) {
   }
 
   function methodCard(m) {
-    return `<label class="ns-opt"><input type="radio" name="ns-method" value="${m.key}" ${ui.method === m.key ? "checked" : ""}><b>${esc(m.title)}</b><span>${esc(m.text)}</span><span class="ns-fit">${esc(m.fit)}</span></label>`;
+    const checked = ui.method !== null && cardOf(ui.method) === m.key;
+    return `<label class="ns-opt"><input type="radio" name="ns-method" value="${m.key}" ${checked ? "checked" : ""}><b>${esc(m.title)}</b><span>${esc(m.text)}</span><span class="ns-needs">${esc(m.needs)}</span></label>`;
   }
 
   function backgroundForm() {
     const bg = ui.bg;
+    const intro = bg.foundNoText
+      ? "Edos found no text on this image, so it is a blank design. You place the text boxes on it. If the image has text that Edos could not see, the text stays in the image."
+      : "Upload a design with no text on it. Your slides will be the same size as the image. Next, you'll place the text boxes.";
     return `<form class="ns-bg" id="ns-bg" novalidate>
-      <p class="muted">Your slides will be the same size as the image. Next, you'll place the text boxes.</p>
+      <p class="muted">${intro}</p>
       <div class="ns-bg-file">
-        <div class="field"><label class="label" for="ns-bg-file">Background image</label><input id="ns-bg-file" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="ns-bg-file-hint"><span class="hint" id="ns-bg-file-hint">PNG, JPG or WEBP, with no text on it.</span></div>
-        ${bg.previewUrl ? `<img class="ns-bg-prev" src="${esc(bg.previewUrl)}" alt="The chosen background">` : ""}
+        <div class="field"><label class="label" for="ns-bg-file">Your blank design</label><input id="ns-bg-file" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="ns-bg-file-hint"><span class="hint" id="ns-bg-file-hint">One image with no text on it: PNG, JPG or WEBP.</span></div>
+        ${bg.previewUrl ? `<img class="ns-bg-prev" src="${esc(bg.previewUrl)}" alt="The chosen design">` : ""}
       </div>
       <div class="ns-two">
         <div class="field"><label class="label" for="ns-bg-name">Name</label><input class="input" id="ns-bg-name" maxlength="80" value="${esc(bg.name)}" placeholder="Spring series"></div>
         <div class="field"><label class="label" for="ns-bg-slug">Short name</label><input class="input" id="ns-bg-slug" maxlength="49" value="${esc(bg.slug)}" placeholder="spring-series" aria-describedby="ns-bg-slug-hint"><span class="hint" id="ns-bg-slug-hint">Used in links. Lowercase letters, numbers and dashes.</span></div>
       </div>
       <p class="err" id="ns-bg-err" role="alert">${esc(bg.error)}</p>
-      <div class="formbar"><button class="btn btn-primary" type="submit" id="ns-bg-go" ${bg.busy ? "disabled" : ""}>${bg.busy ? `${ic("spin", "ic-spin")}Uploading` : "Upload and add text boxes"}</button></div>
+      <div class="formbar"><button class="btn btn-primary" type="submit" id="ns-bg-go" ${bg.busy ? "disabled" : ""}>${bg.busy ? `${ic("spin", "ic-spin")}Uploading` : "Upload and add text boxes"}</button><button class="link" type="button" id="ns-bg-back">Choose other images</button></div>
     </form>`;
   }
 
   function stepTwo() {
-    const m = METHODS.find((x) => x.key === ui.method);
-    if (!m) return "";
+    if (ui.method === null) return "";
     const body =
-      m.key === "direction" ? directions.view() : m.key === "screenshots" ? `<div id="rc-root">${viewScreenshots()}</div>` : backgroundForm();
-    return `<section class="card card-pad ns-step" aria-labelledby="ns-step2-h"><h2 class="label" id="ns-step2-h">Step 2 · ${esc(m.step)}</h2>${body}</section>`;
+      ui.method === "direction" ? directions.view() : ui.method === "screenshots" ? `<div id="rc-root">${viewScreenshots()}</div>` : backgroundForm();
+    return `<section class="card card-pad ns-step" aria-labelledby="ns-step2-h"><h2 class="label" id="ns-step2-h" tabindex="-1">Step 2 · ${esc(STEPS[ui.method])}</h2>${body}</section>`;
   }
 
   function view() {
@@ -133,15 +135,25 @@ export function createNewStyleModule(deps) {
         ${brandPicker()}
       </div>
       <section class="ns-choose" aria-labelledby="ns-q">
-        <p class="label">Step 1 · Start from</p>
-        <h2 id="ns-q">How do you want to make this style?</h2>
+        <p class="label">Step 1</p>
+        <h2 id="ns-q">What do you have to start from?</h2>
         <div class="ns-opts" role="radiogroup" aria-labelledby="ns-q">${METHODS.map(methodCard).join("")}</div>
       </section>
       ${stepTwo()}
     </div>`;
   }
 
-  /* ---------- Clean background ---------- */
+  /* ---------- Blank design ---------- */
+
+  /** Moves to the blank design step, with the image and the name from the screenshot flow. */
+  function useBlankDesign(file, name, repaint) {
+    chooseBackground(null);
+    ui.bg = { ...blankBackground(), name, slug: name ? slugFrom(name) : "", foundNoText: true };
+    chooseBackground(file);
+    ui.method = "background";
+    syncHash();
+    repaint("#ns-step2-h");
+  }
 
   function chooseBackground(file) {
     const bg = ui.bg;
@@ -168,7 +180,7 @@ export function createNewStyleModule(deps) {
     const bg = ui.bg;
     bg.error = "";
     if (!bg.file) {
-      bg.error = "Choose a background image.";
+      bg.error = "Choose the image of your blank design.";
       return repaint("#ns-bg-file");
     }
     if (!STYLE_SLUG.test(bg.slug)) {
@@ -203,7 +215,7 @@ export function createNewStyleModule(deps) {
     };
     // The direction form and the screenshot flow bind their own controls.
     if (ui.method === "direction") directions.bind(paint);
-    else if (ui.method === "screenshots") bindScreenshots();
+    else if (ui.method === "screenshots") bindScreenshots({ onBlankDesign: (file, name) => useBlankDesign(file, name, repaint) });
     // A repaint makes a new, empty file control. It gets the chosen file back, so it names it.
     const fileInput = document.getElementById("ns-bg-file");
     if (fileInput && ui.bg.file) {
@@ -211,6 +223,14 @@ export function createNewStyleModule(deps) {
       chosen.items.add(ui.bg.file);
       fileInput.files = chosen.files;
     }
+
+    document.getElementById("ns-bg-back")?.addEventListener("click", () => {
+      chooseBackground(null);
+      ui.bg = blankBackground();
+      ui.method = "screenshots";
+      syncHash();
+      repaint("#rc-files");
+    });
 
     root.addEventListener("change", async (e) => {
       const t = e.target;

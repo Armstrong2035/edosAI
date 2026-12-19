@@ -32,7 +32,11 @@ let dirty = false;
 const sentence = (s) => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 
 async function api(path, options) {
-  const res = await fetch(path, options);
+  const res = await fetch(path, { credentials: "same-origin", ...options });
+  if (res.status === 401) {
+    location.href = "/app";
+    throw new Error("Sign in to continue.");
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ? sentence(body.error) : `${res.status} ${res.statusText}`);
   return body;

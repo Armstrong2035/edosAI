@@ -1,8 +1,11 @@
 import OpenAI, { toFile } from "openai";
+import { LONG_MODEL_CALL_SECONDS, MODEL_ATTEMPTS, MODEL_CALL_SECONDS } from "../behaviour/limits.js";
 import { config } from "../config.js";
 import { messageOf } from "../tools/contract.js";
-import { stripChromaBackground } from "./cutout.js";
+import { stripChromaBackground, trimToSubject } from "./cutout.js";
+import type { ChatMessage, ChatOptions } from "./deepseek.js";
 import { promptFingerprint, reportModelCall, type ModelCallStatus, type ModelToolName, type TokenUsage } from "./gateway.js";
+import { parseJsonLoose, SchemaViolation } from "./json.js";
 
 /**
  * The OpenAI vision gateway client. DeepSeek has no vision model, so visual
@@ -34,7 +37,10 @@ let clientKey = "";
 function getClient(): OpenAI {
   if (!client || clientKey !== config.vision.apiKey) {
     clientKey = config.vision.apiKey;
-    client = new OpenAI({ apiKey: clientKey });
+    client = new OpenAI({
+      apiKey: clientKey,
+      fetch: (...args) => globalThis.fetch(...args),
+    });
   }
   return client;
 }
@@ -254,7 +260,7 @@ export async function generateTransparentImage(
     }
 
     const rawPng = Buffer.from(b64, "base64");
-    const cleanPng = stripChromaBackground(rawPng);
+    const cleanPng = trimToSubject(stripChromaBackground(rawPng));
     report("ok", durationMs, usage, null);
     return { ok: true, pngBuffer: cleanPng };
   } catch (err) {
@@ -268,4 +274,207 @@ export async function generateTransparentImage(
     );
     return { ok: false, code, message: text };
   }
+}
+
+/** True for OpenAI reasoning-family models that reject a custom `temperature`. */
+function isOpenAIReasoningModel(model: string): boolean {
+  return /^(gpt-5|o[134])(\b|-)/i.test(model.trim());
+}
+
+interface OpenAIRawReply {
+  content: string;
+  responseModel: string | null;
+  systemFingerprint: string | null;
+  usage: TokenUsage;
+  durationMs: number;
+}
+
+class OpenAIEmptyReplyError extends Error {
+  constructor(
+    message: string,
+    readonly meta: Omit<OpenAIRawReply, "content">,
+  ) {
+    super(message);
+  }
+}
+
+const NO_USAGE: TokenUsage = { inputTokens: null, cachedTokens: null, outputTokens: null };
+
+async function sendOpenAIChat(
+  messages: ChatMessage[],
+  jsonMode: boolean,
+  model: string,
+  options: ChatOptions,
+): Promise<OpenAIRawReply> {
+  const seconds = options.maxTokens ? LONG_MODEL_CALL_SECONDS : MODEL_CALL_SECONDS;
+  const sendTemp = !isOpenAIReasoningModel(model);
+  const started = performance.now();
+
+  const response = await getClient().chat.completions.create(
+    {
+      model,
+      messages,
+      ...(sendTemp ? { temperature: options.temperature } : {}),
+      ...(jsonMode ? { response_format: { type: "json_object" as const } } : {}),
+      ...(options.maxTokens ? { max_completion_tokens: options.maxTokens } : {}),
+    },
+    { timeout: seconds * 1000 },
+  );
+
+  const durationMs = Math.max(0, Math.round(performance.now() - started));
+  const responseModel = typeof response.model === "string" && response.model ? response.model : null;
+  const systemFingerprint =
+    typeof response.system_fingerprint === "string" && response.system_fingerprint
+      ? response.system_fingerprint
+      : null;
+  const usage = readUsage(response.usage);
+  const content = response.choices[0]?.message?.content;
+
+  if (typeof content !== "string" || content.trim() === "") {
+    throw new OpenAIEmptyReplyError("OpenAI returned no content.", {
+      responseModel,
+      systemFingerprint,
+      usage,
+      durationMs,
+    });
+  }
+
+  return { content, responseModel, systemFingerprint, usage, durationMs };
+}
+
+function recordOpenAIFailure(
+  model: string,
+  options: ChatOptions,
+  fingerprint: string,
+  attempt: number,
+  started: number,
+  err: unknown,
+): void {
+  const recordedTemp = isOpenAIReasoningModel(model) ? null : options.temperature;
+  if (err instanceof OpenAIEmptyReplyError) {
+    reportModelCall({
+      tool: options.tool,
+      provider: "openai",
+      requestedModel: model,
+      responseModel: err.meta.responseModel,
+      systemFingerprint: err.meta.systemFingerprint,
+      temperature: recordedTemp,
+      promptFingerprint: fingerprint,
+      attempt,
+      durationMs: err.meta.durationMs,
+      ...err.meta.usage,
+      status: "empty",
+      error: err.message,
+    });
+    return;
+  }
+  reportModelCall({
+    tool: options.tool,
+    provider: "openai",
+    requestedModel: model,
+    responseModel: null,
+    systemFingerprint: null,
+    temperature: recordedTemp,
+    promptFingerprint: fingerprint,
+    attempt,
+    durationMs: Math.max(0, Math.round(performance.now() - started)),
+    ...NO_USAGE,
+    status: "failed",
+    error: messageOf(err),
+  });
+}
+
+/** Sends a plain-text chat completion to OpenAI and records it through the gateway. */
+export async function openaiChat(messages: ChatMessage[], options: ChatOptions, model = config.writer.openaiModel): Promise<string> {
+  const fingerprint = promptFingerprint(messages);
+  const recordedTemp = isOpenAIReasoningModel(model) ? null : options.temperature;
+  const started = performance.now();
+  try {
+    const reply = await sendOpenAIChat(messages, false, model, options);
+    reportModelCall({
+      tool: options.tool,
+      provider: "openai",
+      requestedModel: model,
+      responseModel: reply.responseModel,
+      systemFingerprint: reply.systemFingerprint,
+      temperature: recordedTemp,
+      promptFingerprint: fingerprint,
+      attempt: 1,
+      durationMs: reply.durationMs,
+      ...reply.usage,
+      status: "ok",
+      error: null,
+    });
+    return reply.content;
+  } catch (err) {
+    recordOpenAIFailure(model, options, fingerprint, 1, started, err);
+    throw err;
+  }
+}
+
+/**
+ * Sends a JSON-mode chat completion to OpenAI, validates the parsed payload,
+ * and retries up to `MODEL_ATTEMPTS` times on malformed JSON or schema errors.
+ */
+export async function openaiChatJson<T>(
+  messages: ChatMessage[],
+  validate: (raw: unknown) => T,
+  options: ChatOptions,
+  model = config.writer.openaiModel,
+): Promise<T> {
+  const fingerprint = promptFingerprint(messages);
+  const recordedTemp = isOpenAIReasoningModel(model) ? null : options.temperature;
+  let lastError: unknown;
+
+  for (let attempt = 1; attempt <= MODEL_ATTEMPTS; attempt++) {
+    const started = performance.now();
+    let reply: OpenAIRawReply;
+    try {
+      reply = await sendOpenAIChat(messages, true, model, options);
+    } catch (err) {
+      recordOpenAIFailure(model, options, fingerprint, attempt, started, err);
+      throw err;
+    }
+
+    try {
+      const parsed = parseJsonLoose(reply.content);
+      const checked = validate(parsed);
+      reportModelCall({
+        tool: options.tool,
+        provider: "openai",
+        requestedModel: model,
+        responseModel: reply.responseModel,
+        systemFingerprint: reply.systemFingerprint,
+        temperature: recordedTemp,
+        promptFingerprint: fingerprint,
+        attempt,
+        durationMs: reply.durationMs,
+        ...reply.usage,
+        status: "ok",
+        error: null,
+      });
+      return checked;
+    } catch (err) {
+      lastError = err;
+      const bad = err instanceof SchemaViolation || err instanceof SyntaxError;
+      reportModelCall({
+        tool: options.tool,
+        provider: "openai",
+        requestedModel: model,
+        responseModel: reply.responseModel,
+        systemFingerprint: reply.systemFingerprint,
+        temperature: recordedTemp,
+        promptFingerprint: fingerprint,
+        attempt,
+        durationMs: reply.durationMs,
+        ...reply.usage,
+        status: bad ? "bad_reply" : "failed",
+        error: messageOf(err),
+      });
+      if (!bad || attempt >= MODEL_ATTEMPTS) throw err;
+      console.warn(`[${options.tool}] unusable reply on attempt ${attempt}, calling again: ${messageOf(err)}`);
+    }
+  }
+
+  throw lastError;
 }

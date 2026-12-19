@@ -43,14 +43,14 @@ const toWatchlist = (r: WatchlistRow): IntelWatchlistItem => ({
   active: r.active === 1,
 });
 
-export function listWatchlist(): IntelWatchlistItem[] {
+export function listWatchlist(workspaceId: number): IntelWatchlistItem[] {
   const rows = db()
-    .prepare(`SELECT * FROM intel_watchlist ORDER BY active DESC, platform, handle`)
-    .all() as WatchlistRow[];
+    .prepare(`SELECT * FROM intel_watchlist WHERE workspace_id = ? ORDER BY active DESC, platform, handle`)
+    .all(workspaceId) as WatchlistRow[];
   return rows.map(toWatchlist);
 }
 
-export function addWatchlistItem(input: {
+export function addWatchlistItem(workspaceId: number, input: {
   platform: unknown;
   handle: unknown;
   label?: unknown;
@@ -66,25 +66,28 @@ export function addWatchlistItem(input: {
 
   db()
     .prepare(
-      `INSERT INTO intel_watchlist (platform, handle, label, active)
-       VALUES (?, ?, ?, 1)
-       ON CONFLICT(platform, handle) DO UPDATE SET
+      `INSERT INTO intel_watchlist (workspace_id, platform, handle, label, active)
+       VALUES (?, ?, ?, ?, 1)
+       ON CONFLICT(workspace_id, platform, handle) DO UPDATE SET
          label = CASE WHEN excluded.label != '' THEN excluded.label ELSE intel_watchlist.label END,
          active = 1`,
     )
-    .run(input.platform, handle, label);
+    .run(workspaceId, input.platform, handle, label);
 
   const row = db()
-    .prepare(`SELECT * FROM intel_watchlist WHERE platform = ? AND handle = ?`)
-    .get(input.platform, handle) as WatchlistRow;
+    .prepare(`SELECT * FROM intel_watchlist WHERE workspace_id = ? AND platform = ? AND handle = ?`)
+    .get(workspaceId, input.platform, handle) as WatchlistRow;
   return toWatchlist(row);
 }
 
 export function updateWatchlistItem(
+  workspaceId: number,
   id: number,
   patch: { active?: boolean; label?: string },
 ): IntelWatchlistItem | null {
-  const current = db().prepare(`SELECT * FROM intel_watchlist WHERE id = ?`).get(id) as WatchlistRow | undefined;
+  const current = db()
+    .prepare(`SELECT * FROM intel_watchlist WHERE id = ? AND workspace_id = ?`)
+    .get(id, workspaceId) as WatchlistRow | undefined;
   if (!current) return null;
   const active = patch.active !== undefined ? (patch.active ? 1 : 0) : current.active;
   const label = patch.label !== undefined ? patch.label.trim().slice(0, 80) : current.label;
@@ -92,14 +95,15 @@ export function updateWatchlistItem(
   return toWatchlist(db().prepare(`SELECT * FROM intel_watchlist WHERE id = ?`).get(id) as WatchlistRow);
 }
 
-export function deleteWatchlistItem(id: number): boolean {
-  return db().prepare(`DELETE FROM intel_watchlist WHERE id = ?`).run(id).changes > 0;
+export function deleteWatchlistItem(workspaceId: number, id: number): boolean {
+  return db().prepare(`DELETE FROM intel_watchlist WHERE id = ? AND workspace_id = ?`).run(id, workspaceId).changes > 0;
 }
 
 /* ------------------------------------------------------------------ studies */
 
 interface StudyRow {
   id: number;
+  workspace_id: number | null;
   title: string;
   status: IntelStudyStatus;
   step: string;
@@ -117,6 +121,7 @@ interface StudyRow {
 
 const toStudy = (r: StudyRow): IntelStudyRecord => ({
   id: r.id,
+  workspace_id: r.workspace_id,
   title: r.title,
   status: r.status,
   step: r.step,
@@ -132,10 +137,12 @@ const toStudy = (r: StudyRow): IntelStudyRecord => ({
   completed_at: r.completed_at,
 });
 
-export function createStudy(title: string, studyConfig: IntelStudyConfig): IntelStudyRecord {
+export function createStudy(workspaceId: number | null, title: string, studyConfig: IntelStudyConfig): IntelStudyRecord {
   const info = db()
-    .prepare(`INSERT INTO intel_studies (title, status, step, config_json) VALUES (?, 'pending', 'Queued', ?)`)
-    .run(title, JSON.stringify(studyConfig));
+    .prepare(
+      `INSERT INTO intel_studies (workspace_id, title, status, step, config_json) VALUES (?, ?, 'pending', 'Queued', ?)`,
+    )
+    .run(workspaceId, title, JSON.stringify(studyConfig));
   return getStudy(Number(info.lastInsertRowid))!;
 }
 
@@ -144,10 +151,10 @@ export function getStudy(id: number): IntelStudyRecord | null {
   return row ? toStudy(row) : null;
 }
 
-export function listStudies(limit = 30): IntelStudyRecord[] {
+export function listStudies(workspaceId: number, limit = 30): IntelStudyRecord[] {
   const rows = db()
-    .prepare(`SELECT * FROM intel_studies ORDER BY id DESC LIMIT ?`)
-    .all(limit) as StudyRow[];
+    .prepare(`SELECT * FROM intel_studies WHERE workspace_id = ? ORDER BY id DESC LIMIT ?`)
+    .all(workspaceId, limit) as StudyRow[];
   return rows.map(toStudy);
 }
 

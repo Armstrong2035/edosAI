@@ -1,0 +1,43 @@
+{
+  "about": "The sample carousel of the Dark Editorial theme form: five slides from a strategy talk. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "dark_editorial": [
+      {
+        "type": "hook_cover",
+        "headline": "Strategy is what you refuse to build.",
+        "subtitle": "A five-slide operating framework from a 40-minute leadership talk on cutting noise."
+      },
+      {
+        "type": "framework_pillars",
+        "headline": "The three-filter rule.",
+        "pillar_1": "Name the single bottleneck that actually moves the week.",
+        "pillar_2": "Cut every nice-to-have task competing for that same hour.",
+        "pillar_3": "Review real outcomes on Friday instead of counting activity."
+      },
+      {
+        "type": "metric_proof",
+        "stat": "1 bet",
+        "headline": "Per quarter that everyone can repeat.",
+        "body": "If your team cannot name the main priority without opening a slide deck, you do not have a strategy yet."
+      },
+      {
+        "type": "pull_quote",
+        "quote": "A roadmap with twelve top priorities is just a wishlist wearing a suit.",
+        "note": "From the Q&A — why cutting half the backlog ships twice the results."
+      },
+      {
+        "type": "before_after",
+        "headline": "Activity vs. leverage.",
+        "left_title": "THE OLD HABIT",
+        "left_body": "Say yes to every reasonable request, celebrate packed calendars and wonder why nothing compounds.",
+        "right_title": "THE OPERATING RULE",
+        "right_body": "Protect two deep blocks a day for the one bottleneck that makes the next ten tasks easier."
+      }
+    ]
+  }
+}

@@ -5,6 +5,7 @@
  *   npm run study -- --handles "instagram:@thegodprotocol,tiktok:@creator,youtube:@bibleproject"
  */
 import fs from "node:fs";
+import { ownerWorkspaceId } from "../src/accounts/workspaces.js";
 import { INTEL_POSTS_PER_TARGET_DEFAULT, INTEL_TOP_OUTLIERS_DEFAULT } from "../src/behaviour/limits.js";
 import { closeDb } from "../src/db/index.js";
 import { installModelCallRecorder } from "../src/db/repo.js";
@@ -51,12 +52,14 @@ async function main(): Promise<void> {
   const rawPlats = arg("platforms")?.split(",").map((s) => s.trim().toLowerCase()).filter(isSocialPlatform);
   const platforms: SocialPlatform[] = rawPlats?.length ? [...new Set(rawPlats)] : ["tiktok", "instagram", "youtube"];
 
+  const workspaceId = ownerWorkspaceId();
   const useWatchlist = !has("no-watchlist");
-  const wlTargets = useWatchlist
-    ? listWatchlist()
-        .filter((w) => w.active && platforms.includes(w.platform))
-        .map((w) => ({ platform: w.platform, handle: w.handle }))
-    : [];
+  const wlTargets =
+    useWatchlist && workspaceId !== null
+      ? listWatchlist(workspaceId)
+          .filter((w) => w.active && platforms.includes(w.platform))
+          .map((w) => ({ platform: w.platform, handle: w.handle }))
+      : [];
   const extra = parseExtraTargets(arg("handles") ?? "", platforms);
   const targets = [...wlTargets, ...extra];
   const queries = (arg("queries") ?? "")
@@ -74,7 +77,7 @@ async function main(): Promise<void> {
   const fallbackTargets = targets.length === 0 && queries.length === 0 ? [{ platform: "instagram" as const, handle: "thegodprotocol" }] : targets;
   const title = arg("title") || (queries.length ? `Carousel study: ${queries.join(", ")}` : "Carousel Intelligence Study");
 
-  const study = createStudy(title, {
+  const study = createStudy(workspaceId, title, {
     platforms,
     useWatchlist,
     targets: fallbackTargets,

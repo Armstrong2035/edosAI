@@ -1,6 +1,7 @@
 import fs from "node:fs";
+import { ownerWorkspaceId } from "../accounts/workspaces.js";
 import { adoptStyleGroups } from "../brands/service.js";
-import { installModelCallRecorder, listTemplates, setTemplateThumbnail } from "../db/repo.js";
+import { assignUnownedTemplates, installModelCallRecorder, listAllTemplates, setTemplateThumbnail } from "../db/repo.js";
 import { syncTemplates } from "../templates/registry.js";
 import { previewsStale, renderPreviews } from "../render/previews.js";
 import { ensureStorage, thumbnailPath, toStorageRelative } from "../storage/paths.js";
@@ -30,10 +31,15 @@ export async function bootstrap({ force = false } = {}): Promise<void> {
   ensureStorage();
   installModelCallRecorder();
   syncTemplates();
+  const owner = ownerWorkspaceId();
+  if (owner !== null) {
+    const claimed = assignUnownedTemplates(owner);
+    if (claimed > 0) console.log(`[templates] assigned ${claimed} style(s) from templates/ to workspace ${owner}`);
+  }
   // A style group with no brand record, such as one from a copied template folder, becomes a brand.
   for (const name of adoptStyleGroups()) console.log(`[brands] added the brand "${name}" for its styles`);
 
-  for (const template of listTemplates()) {
+  for (const template of listAllTemplates()) {
     const fresh =
       template.thumbnail_path && fs.existsSync(thumbnailPath(template.slug)) && !previewsStale(template);
     if (!force && fresh) continue;

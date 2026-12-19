@@ -5,8 +5,8 @@ import { db } from "../db/index.js";
 import type { Archetype, ArchetypeStep } from "../types.js";
 
 /**
- * The shared archetypes, in the archetypes table. The Archetypes screen
- * edits them, and every style can use them.
+ * The archetypes of each workspace, in the archetypes table. The Formats
+ * screen edits them, and every style of the workspace can use them.
  */
 
 export class ArchetypeInputError extends Error {}
@@ -31,97 +31,124 @@ const fromRow = (r: Row): Archetype => ({
   steps: r.steps ? (JSON.parse(r.steps) as ArchetypeStep[]) : null,
 });
 
-export function listArchetypes(): Archetype[] {
-  return (db().prepare(`SELECT * FROM archetypes ORDER BY position, key`).all() as Row[]).map(fromRow);
+export function listArchetypes(workspaceId: number): Archetype[] {
+  return (
+    db().prepare(`SELECT * FROM archetypes WHERE workspace_id = ? ORDER BY position, key`).all(workspaceId) as Row[]
+  ).map(fromRow);
 }
 
-export function getArchetype(key: string): Archetype | null {
-  const row = db().prepare(`SELECT * FROM archetypes WHERE key = ?`).get(key) as Row | undefined;
+export function getArchetype(workspaceId: number, key: string): Archetype | null {
+  const row = db().prepare(`SELECT * FROM archetypes WHERE workspace_id = ? AND key = ?`).get(workspaceId, key) as
+    | Row
+    | undefined;
   return row ? fromRow(row) : null;
 }
 
 /** Adds an archetype at the end of the list. Its key comes from its name. */
-export function createArchetype(fields: Omit<Archetype, "key">): Archetype {
-  const key = newKey(fields.name);
-  const position = (db().prepare(`SELECT COALESCE(MAX(position), 0) + 1 AS p FROM archetypes`).get() as { p: number }).p;
+export function createArchetype(workspaceId: number, fields: Omit<Archetype, "key">): Archetype {
+  const key = newKey(workspaceId, fields.name);
+  const position = nextPosition(db(), workspaceId);
   db()
     .prepare(
-      `INSERT INTO archetypes (key, name, description, instruction, min_slides, max_slides, steps, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO archetypes (workspace_id, key, name, description, instruction, min_slides, max_slides, steps, position)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(key, ...columns(fields), position);
-  return getArchetype(key)!;
+    .run(workspaceId, key, ...columns(fields), position);
+  return getArchetype(workspaceId, key)!;
 }
 
 /** Changes an archetype. The key stays, so past runs keep their link. */
-export function updateArchetype(key: string, fields: Omit<Archetype, "key">): Archetype | null {
+export function updateArchetype(workspaceId: number, key: string, fields: Omit<Archetype, "key">): Archetype | null {
   const result = db()
     .prepare(
       `UPDATE archetypes SET name = ?, description = ?, instruction = ?, min_slides = ?, max_slides = ?,
-       steps = ?, updated_at = datetime('now') WHERE key = ?`,
+       steps = ?, updated_at = datetime('now') WHERE workspace_id = ? AND key = ?`,
     )
-    .run(...columns(fields), key);
-  return result.changes ? getArchetype(key) : null;
+    .run(...columns(fields), workspaceId, key);
+  return result.changes ? getArchetype(workspaceId, key) : null;
 }
 
-export function deleteArchetype(key: string): boolean {
-  return db().prepare(`DELETE FROM archetypes WHERE key = ?`).run(key).changes > 0;
+export function deleteArchetype(workspaceId: number, key: string): boolean {
+  return db().prepare(`DELETE FROM archetypes WHERE workspace_id = ? AND key = ?`).run(workspaceId, key).changes > 0;
 }
 
 function columns(f: Omit<Archetype, "key">) {
   return [f.name, f.description, f.instruction, f.min_slides, f.max_slides, f.steps ? JSON.stringify(f.steps) : null] as const;
 }
 
-/** "Verse study" → "verse_study". A key that is in use gets "_2", "_3" and so on. */
-function newKey(name: string): string {
+/** The position after the last archetype of the workspace. */
+function nextPosition(handle: ReturnType<typeof db>, workspaceId: number): number {
+  const row = handle
+    .prepare(`SELECT COALESCE(MAX(position), 0) + 1 AS p FROM archetypes WHERE workspace_id = ?`)
+    .get(workspaceId) as { p: number };
+  return row.p;
+}
+
+/** "Verse study" → "verse_study". A key that the workspace uses gets "_2", "_3" and so on. */
+function newKey(workspaceId: number, name: string): string {
   let base = name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "archetype";
   if (!/^[a-z]/.test(base)) base = `a_${base}`;
   let key = base;
-  for (let n = 2; getArchetype(key); n++) key = `${base}_${n}`;
+  for (let n = 2; getArchetype(workspaceId, key); n++) key = `${base}_${n}`;
   return key;
 }
 
-/** The starters of the first version. A database from that time has had them. */
-const FIRST_STARTERS = ["verse_study", "myth_buster", "quote_card", "full_set"];
+/**
+ * Formats available to terminal tools before a claim assigns an owner workspace:
+ * any unowned rows in `archetypes`, or the built-in starters from `archetypes/starters.json`.
+ */
+export function listUnownedOrStarterArchetypes(): Archetype[] {
+  const unowned = (
+    db().prepare(`SELECT * FROM archetypes WHERE workspace_id IS NULL ORDER BY position, key`).all() as Row[]
+  ).map(fromRow);
+  if (unowned.length > 0) return unowned;
+
+  const file = path.join(config.root, "archetypes", "starters.json");
+  if (!fs.existsSync(file)) return [];
+  const list = (JSON.parse(fs.readFileSync(file, "utf8")) as { archetypes?: unknown[] }).archetypes ?? [];
+  const starters: Archetype[] = [];
+  for (const raw of list) {
+    const key = (raw as { key?: unknown }).key;
+    if (typeof key !== "string" || !/^[a-z][a-z0-9_]*$/.test(key)) continue;
+    try {
+      starters.push({ key, ...parseArchetypeInput(raw) });
+    } catch {
+      // Ignore malformed entries.
+    }
+  }
+  return starters;
+}
 
 /**
- * Adds each starter in archetypes/starters.json that this database has not
- * had yet. The archetype_seeds table records each starter that the database
- * got, so a deleted starter does not come back, and a new starter in a later
- * version reaches an old database once.
- *
- * `hadTable` is true when the archetypes table was there before this start.
+ * Adds each starter in archetypes/starters.json that the workspace has not had
+ * yet. The archetype_seeds table records each starter that a workspace got, so
+ * a deleted starter does not come back, and a new starter in a later version
+ * reaches the workspace once. It returns the number of starters that it added.
  */
-export function seedArchetypes(handle: ReturnType<typeof db>, hadTable: boolean): number {
+export function seedArchetypes(handle: ReturnType<typeof db>, workspaceId: number): number {
   const file = path.join(config.root, "archetypes", "starters.json");
   if (!fs.existsSync(file)) return 0;
   const list = (JSON.parse(fs.readFileSync(file, "utf8")) as { archetypes?: unknown[] }).archetypes ?? [];
 
-  const hadSeeds = !!handle
-    .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'archetype_seeds'`)
-    .get();
-  handle.exec(`CREATE TABLE IF NOT EXISTS archetype_seeds (key TEXT PRIMARY KEY)`);
-  const mark = handle.prepare(`INSERT OR IGNORE INTO archetype_seeds (key) VALUES (?)`);
-  // A database from before archetype_seeds has had the first starters, also
-  // the ones that the person deleted.
-  if (hadTable && !hadSeeds) for (const key of FIRST_STARTERS) mark.run(key);
-
   const seeded = new Set(
-    (handle.prepare(`SELECT key FROM archetype_seeds`).all() as Array<{ key: string }>).map((r) => r.key),
+    (handle.prepare(`SELECT key FROM archetype_seeds WHERE workspace_id = ?`).all(workspaceId) as Array<{ key: string }>).map(
+      (r) => r.key,
+    ),
   );
+  const mark = handle.prepare(`INSERT OR IGNORE INTO archetype_seeds (workspace_id, key) VALUES (?, ?)`);
   const insert = handle.prepare(
-    `INSERT OR IGNORE INTO archetypes (key, name, description, instruction, min_slides, max_slides, steps, position)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT OR IGNORE INTO archetypes (workspace_id, key, name, description, instruction, min_slides, max_slides, steps, position)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
-  let position = (handle.prepare(`SELECT COALESCE(MAX(position), 0) AS p FROM archetypes`).get() as { p: number }).p;
+  let position = nextPosition(handle, workspaceId) - 1;
   let n = 0;
   for (const raw of list) {
     const key = (raw as { key?: unknown }).key;
     if (typeof key !== "string" || !/^[a-z][a-z0-9_]*$/.test(key) || seeded.has(key)) continue;
     try {
       const f = parseArchetypeInput(raw);
-      if (insert.run(key, ...columns(f), ++position).changes) n++;
-      mark.run(key);
+      if (insert.run(workspaceId, key, ...columns(f), ++position).changes) n++;
+      mark.run(workspaceId, key);
     } catch (err) {
       console.warn(`[archetypes] starter "${key}" skipped: ${(err as Error).message}`);
     }

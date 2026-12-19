@@ -52,23 +52,29 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
   setModelCallRecorder((call) => reports.push(call));
 
   let deepseekReplies: Array<{ content: string; model?: string; fp?: string }> = [];
+  let openaiReplies: Array<{ content: string; model?: string; fp?: string }> = [];
   globalThis.fetch = (async (input: unknown, init?: { body?: unknown }) => {
     const url = typeof input === "string" ? input : String((input as { url?: string }).url ?? input);
     const parsedBody = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
     sentBodies.push({ url, body: parsedBody });
 
     if (url.includes("openai")) {
+      const next = openaiReplies.shift() ?? {
+        content: '{"verdict":"pass","issues":[],"note":""}',
+        model: "gpt-5.4-mini-2026-03-01",
+        fp: "fp_openai_1",
+      };
       return new Response(
         JSON.stringify({
           id: "chatcmpl-v1",
           object: "chat.completion",
           created: 0,
-          model: "gpt-5.4-mini-2026-03-01",
-          system_fingerprint: "fp_openai_1",
+          model: next.model ?? "gpt-5.4-mini-2026-03-01",
+          system_fingerprint: next.fp ?? "fp_openai_1",
           choices: [
             {
               index: 0,
-              message: { role: "assistant", content: '{"verdict":"pass","issues":[],"note":""}', refusal: null },
+              message: { role: "assistant", content: next.content, refusal: null },
               finish_reason: "stop",
             },
           ],
@@ -122,8 +128,8 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
   assert.equal(refined.ok, true);
   assert.equal(sentBodies.at(-1)!.body.temperature, 0.3);
 
-  // 3. write_slides with one schema retry (temperature 1.1; records attempt 1 bad_reply + attempt 2 ok)
-  deepseekReplies = [
+  // 3. write_slides via OpenAI gpt-5.4-mini with one schema retry (omits temperature for gpt-5* models)
+  openaiReplies = [
     { content: JSON.stringify({ slide_count: 99, slides: [] }), fp: "fp_try_1" },
     {
       content: JSON.stringify({
@@ -144,10 +150,10 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
     archetype: null,
   });
   assert.equal(slides.ok, true);
-  assert.equal(sentBodies.at(-1)!.body.temperature, 1.1);
+  assert.equal("temperature" in sentBodies.at(-1)!.body, false);
 
-  // 4. rewrite_slot (temperature 0.3)
-  deepseekReplies = [{ content: "Shorter line" }];
+  // 4. rewrite_slot via OpenAI gpt-5.4-mini (omits temperature for gpt-5* models)
+  openaiReplies = [{ content: "Shorter line", fp: "fp_rewrite_1" }];
   const rewritten = await TOOLS.rewrite_slot({
     inputText: "Faith grows while you wait.",
     schema: role.slot_schema,
@@ -158,7 +164,7 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
     targetChars: 14,
   });
   assert.equal(rewritten.ok, true);
-  assert.equal(sentBodies.at(-1)!.body.temperature, 0.3);
+  assert.equal("temperature" in sentBodies.at(-1)!.body, false);
 
   // 5. check_slide (OpenAI reasoning model: omits temperature by default)
   const checked = await TOOLS.check_slide({ imagePath: slideImage, slideIndex: 1 });
@@ -181,18 +187,21 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
   assert.equal(rRefine!.temperature, 0.3);
 
   assert.equal(rTry1!.tool, "write_slides");
+  assert.equal(rTry1!.provider, "openai");
   assert.equal(rTry1!.attempt, 1);
   assert.equal(rTry1!.status, "bad_reply");
   assert.equal(rTry1!.systemFingerprint, "fp_try_1");
   assert.match(rTry1!.error ?? "", /outside allowed range/);
   assert.equal(rTry2!.tool, "write_slides");
+  assert.equal(rTry2!.provider, "openai");
   assert.equal(rTry2!.attempt, 2);
   assert.equal(rTry2!.status, "ok");
   assert.equal(rTry2!.systemFingerprint, "fp_try_2");
   assert.equal(rTry1!.promptFingerprint, rTry2!.promptFingerprint);
 
   assert.equal(rRewrite!.tool, "rewrite_slot");
-  assert.equal(rRewrite!.temperature, 0.3);
+  assert.equal(rRewrite!.provider, "openai");
+  assert.equal(rRewrite!.temperature, null);
 
   assert.equal(rVision!.tool, "check_slide");
   assert.equal(rVision!.provider, "openai");
@@ -208,10 +217,18 @@ test("installModelCallRecorder persists calls into the model_calls table", async
   globalThis.fetch = (async () =>
     new Response(
       JSON.stringify({
-        model: "deepseek-flash",
+        id: "chatcmpl-db-1",
+        object: "chat.completion",
+        created: 0,
+        model: "gpt-5.4-mini-2026-03-01",
         system_fingerprint: "fp_db_1",
-        choices: [{ message: { content: "Trimmed slot" } }],
-        usage: { prompt_tokens: 500, completion_tokens: 20, prompt_cache_hit_tokens: 400 },
+        choices: [{ index: 0, message: { role: "assistant", content: "Trimmed slot", refusal: null }, finish_reason: "stop" }],
+        usage: {
+          prompt_tokens: 500,
+          completion_tokens: 20,
+          total_tokens: 520,
+          prompt_tokens_details: { cached_tokens: 400 },
+        },
       }),
       { status: 200, headers: { "content-type": "application/json" } },
     )) as typeof fetch;
@@ -232,11 +249,11 @@ test("installModelCallRecorder persists calls into the model_calls table", async
   assert.equal(rows.length, 1);
   const row = rows[0]!;
   assert.equal(row.tool, "rewrite_slot");
-  assert.equal(row.provider, "deepseek");
-  assert.equal(row.requested_model, "deepseek-chat");
-  assert.equal(row.response_model, "deepseek-flash");
+  assert.equal(row.provider, "openai");
+  assert.equal(row.requested_model, "gpt-5.4-mini");
+  assert.equal(row.response_model, "gpt-5.4-mini-2026-03-01");
   assert.equal(row.system_fingerprint, "fp_db_1");
-  assert.equal(row.temperature, 0.3);
+  assert.equal(row.temperature, null);
   assert.equal(row.attempt, 1);
   assert.equal(row.input_tokens, 500);
   assert.equal(row.cached_tokens, 400);

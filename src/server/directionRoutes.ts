@@ -1,25 +1,34 @@
 import express from "express";
-import { directionBrandName, saveDirectionBrand } from "../brands/service.js";
+import { directionBrandName, getBrandPhotoDataUri, saveDirectionBrand } from "../brands/service.js";
+import { findBrandByName } from "../brands/store.js";
 import { BrandError } from "../brands/types.js";
 import { config, imagesEnabled } from "../config.js";
-import { getTemplateBySlug } from "../db/repo.js";
+import { CREDIT_RATES } from "../credits/rates.js";
+import { chargeCredits, InsufficientCreditsError, refundCharge } from "../credits/store.js";
+import { getTemplateBySlug, setTemplateWorkspace } from "../db/repo.js";
 import {
   listDirections,
+  listUpcomingDirections,
   parseBrandDirectionInput,
+  SURFACE_TEXTURES,
   writeDirectionTemplates,
 } from "../directions/registry.js";
+import { themePreviewUrls } from "../directions/previews.js";
 import { DirectionInputError } from "../directions/types.js";
 import { syncTemplates } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
 import { refreshThumbnail } from "./bootstrap.js";
 import { readBrandId, sendBrandError } from "./brandRoutes.js";
+import { workspaceOf } from "./workspace.js";
 
 export const directionApi = express.Router();
 
-/** Lists available Design Directions (Revibe and future commissioned kits). */
+/** Lists available themes and any coming-soon themes, each with its sample slides. */
 directionApi.get("/", (_req, res) => {
   res.json({
-    directions: listDirections(),
+    directions: listDirections().map((direction) => ({ ...direction, previews: themePreviewUrls(direction) })),
+    upcoming: listUpcomingDirections(),
+    textures: SURFACE_TEXTURES,
     imagesMode: imagesEnabled ? config.images.model : "mock",
   });
 });
@@ -35,6 +44,22 @@ directionApi.post("/character-sheet", async (req, res) => {
     return;
   }
 
+  const ws = workspaceOf(res);
+  let chargeId = 0;
+  try {
+    chargeId = chargeCredits(ws, {
+      amount: CREDIT_RATES.slide_image,
+      action: "slide_image",
+      note: `3D mascot preview (${brandName || "Brand"})`,
+    }).ledgerId;
+  } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
+    throw err;
+  }
+
   const out = await TOOLS.generate_slide_art({
     kind: "character_sheet",
     mode: "3d_mascot",
@@ -44,6 +69,7 @@ directionApi.post("/character-sheet", async (req, res) => {
   });
 
   if (!out.ok) {
+    refundCharge(ws, chargeId, "Auto-refund: 3D mascot preview failed");
     res.status(502).json({ error: `3D character sheet generation failed: ${out.error.message}` });
     return;
   }
@@ -61,13 +87,34 @@ directionApi.post("/character-sheet", async (req, res) => {
  */
 directionApi.post("/compile", async (req, res) => {
   try {
+    const ws = workspaceOf(res);
     const typed = parseBrandDirectionInput(req.body);
-    const brandIdRaw = (req.body as { brand_id?: unknown }).brand_id;
+    const body = (req.body ?? {}) as {
+      brand_id?: unknown;
+      cover_photo_id?: unknown;
+      cover_photo_label?: unknown;
+      tone_key?: unknown;
+    };
+    const brandIdRaw = body.brand_id;
     const brandId = brandIdRaw === undefined ? null : readBrandId(brandIdRaw);
-    const brandName = directionBrandName(typed.brandName, brandId);
+    const brandName = directionBrandName(ws, typed.brandName, brandId);
     // Parse again with the name of the brand, so that the slugs and the default handle come from it.
     const input =
       brandName === typed.brandName ? typed : parseBrandDirectionInput({ ...(req.body as object), brand_name: brandName });
+
+    // Resolve an existing brand photo by id when chosen from the brand's photo library.
+    let usedStoredPhoto = false;
+    const coverPhotoId = body.cover_photo_id !== undefined && body.cover_photo_id !== null ? Number(body.cover_photo_id) : null;
+    if (coverPhotoId && Number.isInteger(coverPhotoId) && coverPhotoId > 0) {
+      const targetBrandId = brandId ?? findBrandByName(ws, brandName)?.id ?? null;
+      if (targetBrandId !== null) {
+        const photoUri = getBrandPhotoDataUri(ws, targetBrandId, coverPhotoId);
+        if (photoUri) {
+          input.coverPhotoDataUri = photoUri;
+          usedStoredPhoto = true;
+        }
+      }
+    }
 
     // If the user picked 3D mascot mode with a character brief and hasn't generated
     // a character sheet yet, generate one automatically so the template ships complete.
@@ -77,6 +124,11 @@ directionApi.post("/compile", async (req, res) => {
       input.characterBrief &&
       !input.characterSheetBase64
     ) {
+      const sheetCharge = chargeCredits(ws, {
+        amount: CREDIT_RATES.slide_image,
+        action: "slide_image",
+        note: `3D mascot sheet (${input.brandName})`,
+      });
       const sheet = await TOOLS.generate_slide_art({
         kind: "character_sheet",
         mode: "3d_mascot",
@@ -86,13 +138,23 @@ directionApi.post("/compile", async (req, res) => {
       });
       if (sheet.ok) {
         input.characterSheetBase64 = sheet.pngBuffer.toString("base64");
+      } else {
+        refundCharge(ws, sheetCharge.ledgerId, "Auto-refund: 3D mascot sheet failed");
       }
     }
 
-    const bundles = writeDirectionTemplates(input);
+    const bundles = writeDirectionTemplates(input, {
+      slugTaken: (slug) => getTemplateBySlug(slug) !== null,
+    });
     syncTemplates();
+    // A new folder syncs with no workspace. The styles go to the workspace that compiled them.
+    for (const bundle of bundles) setTemplateWorkspace(bundle.slug, ws);
     const sheet = bundles.find((b) => b.characterSheetBuffer)?.characterSheetBuffer ?? null;
-    const brand = saveDirectionBrand(input, sheet);
+    const brand = saveDirectionBrand(ws, input, sheet, {
+      saveUploadedCoverPhoto: Boolean(input.coverPhotoDataUri) && !usedStoredPhoto,
+      coverPhotoLabel: typeof body.cover_photo_label === "string" ? body.cover_photo_label : undefined,
+      toneKey: body.tone_key,
+    });
 
     const created: Array<{ id: number; slug: string; name: string; group: string | null; edition: string }> = [];
     for (const bundle of bundles) {
@@ -115,6 +177,10 @@ directionApi.post("/compile", async (req, res) => {
       templates: created,
     });
   } catch (err) {
+    if (err instanceof InsufficientCreditsError) {
+      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
+      return;
+    }
     if (err instanceof BrandError) {
       sendBrandError(res, err);
       return;

@@ -2,8 +2,38 @@
 PRAGMA journal_mode = WAL;
 PRAGMA foreign_keys = ON;
 
+-- A workspace owns brands, styles, transcripts, carousels, formats and
+-- reports. Each user has one workspace now. The members table lets a team
+-- share one workspace later, with no move of data.
+--
+-- In each table that a workspace owns, workspace_id is NULL for data from
+-- before workspaces. `npm run claim` gives that data to one workspace.
+CREATE TABLE IF NOT EXISTS workspaces (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  name       TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS workspace_members (
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id),
+  user_id      TEXT NOT NULL,            -- the id of a Better Auth user
+  role         TEXT NOT NULL DEFAULT 'owner',
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  PRIMARY KEY (workspace_id, user_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_members_user ON workspace_members(user_id);
+
+-- Settings of this install, such as the workspace that owns the styles that
+-- arrive in the templates folder.
+CREATE TABLE IF NOT EXISTS app_settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS templates (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id   INTEGER REFERENCES workspaces(id),
   slug           TEXT NOT NULL UNIQUE,
   name           TEXT NOT NULL,
   html_path      TEXT NOT NULL,
@@ -21,7 +51,8 @@ CREATE TABLE IF NOT EXISTS templates (
 -- This row keeps the details that the templates do not keep.
 CREATE TABLE IF NOT EXISTS brands (
   id                 INTEGER PRIMARY KEY AUTOINCREMENT,
-  name               TEXT NOT NULL UNIQUE COLLATE NOCASE,  -- the group name in schema.json
+  workspace_id       INTEGER REFERENCES workspaces(id),
+  name               TEXT NOT NULL COLLATE NOCASE,  -- the group name in schema.json, unique in a workspace
   handle             TEXT NOT NULL DEFAULT '',
   website            TEXT NOT NULL DEFAULT '',
   brief              TEXT NOT NULL DEFAULT '',
@@ -31,20 +62,24 @@ CREATE TABLE IF NOT EXISTS brands (
   direction_settings TEXT NOT NULL DEFAULT '{}',   -- JSON choices of the direction form for its next style
   writing_style      TEXT NOT NULL DEFAULT '',     -- the rules that the slide writer follows for the styles of this brand
   writing_style_source TEXT NOT NULL DEFAULT '',   -- where the writing style came from, such as a Research report
+  tone_key           TEXT NOT NULL DEFAULT '',     -- preset tone id (e.g. 'plain_simple') or 'custom:<id>'
   created_at         TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at         TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at         TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (workspace_id, name)
 );
 
 -- A transcript that the arc finder (or, before arcs, the idea finder) split.
 CREATE TABLE IF NOT EXISTS sources (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER REFERENCES workspaces(id),
   text        TEXT NOT NULL,
   title       TEXT,
   timed       INTEGER NOT NULL DEFAULT 0,  -- 1 when the transcript has timestamps
   segments    TEXT,                        -- JSON [{start, end, text}]
   sections    TEXT,                        -- JSON map from the arc finder [{first, last, teaching, label}]; NULL for ideas
   template_ids TEXT,                       -- JSON [template id, ...]: the styles for the runs of its arcs
-  variants    INTEGER NOT NULL DEFAULT 2,
+  variants    INTEGER NOT NULL DEFAULT 1,
+  tone_key    TEXT,                        -- optional per-transcript writing tone override
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -74,12 +109,15 @@ CREATE TABLE IF NOT EXISTS ideas (
 
 CREATE TABLE IF NOT EXISTS generation_runs (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id          INTEGER REFERENCES workspaces(id),
   input_text            TEXT NOT NULL,
   title                 TEXT,            -- the idea name, or NULL
   source_id             INTEGER REFERENCES sources(id),  -- the long text, or NULL
   selected_template_ids TEXT NOT NULL,   -- JSON array
   variants_per_template INTEGER NOT NULL,
+  tone_key              TEXT,            -- optional per-run writing tone override
   status                TEXT NOT NULL DEFAULT 'pending',
+  posted_at             TEXT,            -- when the person marked the carousel as posted, or NULL
   created_at            TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -119,9 +157,10 @@ CREATE TABLE IF NOT EXISTS vision_checks (
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- Shared narrative archetypes. Every style can use every archetype.
+-- The narrative archetypes of a workspace. Every style can use every archetype.
 CREATE TABLE IF NOT EXISTS archetypes (
-  key         TEXT PRIMARY KEY,          -- runs store it, so it never changes
+  workspace_id INTEGER REFERENCES workspaces(id),
+  key         TEXT NOT NULL,             -- runs store it, so it never changes
   name        TEXT NOT NULL,
   description TEXT NOT NULL DEFAULT '',
   instruction TEXT NOT NULL,             -- for the model
@@ -130,7 +169,16 @@ CREATE TABLE IF NOT EXISTS archetypes (
   steps       TEXT,                      -- JSON locked order, or NULL
   position    INTEGER NOT NULL DEFAULT 0,
   created_at  TEXT NOT NULL DEFAULT (datetime('now')),
-  updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  updated_at  TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (workspace_id, key)
+);
+
+-- Each starter archetype that a workspace got, so that a deleted starter does
+-- not come back and a new starter reaches the workspace once.
+CREATE TABLE IF NOT EXISTS archetype_seeds (
+  workspace_id INTEGER REFERENCES workspaces(id),
+  key          TEXT NOT NULL,
+  UNIQUE (workspace_id, key)
 );
 
 CREATE INDEX IF NOT EXISTS idx_variants_run ON carousel_variants(run_id);
@@ -164,17 +212,19 @@ CREATE INDEX IF NOT EXISTS idx_model_calls_created ON model_calls(created_at);
 -- Tracked accounts and channels for the Carousel Intelligence scanner.
 CREATE TABLE IF NOT EXISTS intel_watchlist (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER REFERENCES workspaces(id),
   platform   TEXT NOT NULL,               -- tiktok, instagram or youtube
   handle     TEXT NOT NULL,
   label      TEXT NOT NULL DEFAULT '',
   active     INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
-  UNIQUE (platform, handle)
+  UNIQUE (workspace_id, platform, handle)
 );
 
 -- One cross-platform carousel intelligence scan and synthesized study.
 CREATE TABLE IF NOT EXISTS intel_studies (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id   INTEGER REFERENCES workspaces(id),
   title          TEXT NOT NULL,
   status         TEXT NOT NULL DEFAULT 'pending',  -- pending, running, complete, failed
   step           TEXT NOT NULL DEFAULT 'Queued',
@@ -214,3 +264,63 @@ CREATE TABLE IF NOT EXISTS intel_posts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_intel_posts_study ON intel_posts(study_id, outlier_score DESC);
+
+-- Current credit balance and plan of each workspace.
+CREATE TABLE IF NOT EXISTS workspace_credits (
+  workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  plan         TEXT NOT NULL DEFAULT 'free',  -- free, creator, pro
+  balance      INTEGER NOT NULL DEFAULT 0,
+  updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Append-only ledger of every credit grant, spend and auto-refund.
+CREATE TABLE IF NOT EXISTS credit_ledger (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  delta         INTEGER NOT NULL,             -- negative for spend, positive for grant/refund/topup
+  balance_after INTEGER NOT NULL,
+  kind          TEXT NOT NULL,                -- starter_grant, spend, refund, topup, plan_grant
+  action        TEXT NOT NULL,                -- starter, extract_ideas, refine_idea, standard_carousel, premium_carousel, slide_image, adjustment
+  note          TEXT NOT NULL DEFAULT '',
+  ref_type      TEXT,                         -- variant, transcript, idea, charge, character_sheet
+  ref_id        INTEGER,
+  created_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_credit_ledger_ws ON credit_ledger(workspace_id, id DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_credit_refund_once
+  ON credit_ledger(workspace_id, kind, ref_type, ref_id)
+  WHERE kind = 'refund' AND ref_type IS NOT NULL AND ref_id IS NOT NULL;
+
+-- Reusable visual assets owned by a brand (speaker/founder photos, saved cutouts).
+CREATE TABLE IF NOT EXISTS brand_assets (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  brand_id     INTEGER NOT NULL REFERENCES brands(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL DEFAULT 'photo',  -- photo or cutout
+  label        TEXT NOT NULL DEFAULT '',
+  file_name    TEXT NOT NULL,                  -- stored under storage/brands/<brand_id>/<file_name>
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_brand_assets_brand ON brand_assets(brand_id, id DESC);
+
+-- Custom writing tones created by a workspace (reusable across brands and runs).
+CREATE TABLE IF NOT EXISTS custom_tones (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL COLLATE NOCASE,
+  tagline       TEXT NOT NULL DEFAULT '',
+  reading_level TEXT NOT NULL DEFAULT 'ultra_simple',
+  rhythm        TEXT NOT NULL DEFAULT 'short_punchy',
+  traits_json   TEXT NOT NULL DEFAULT '[]',
+  always_use    TEXT NOT NULL DEFAULT '',
+  avoid_words   TEXT NOT NULL DEFAULT '',
+  rules         TEXT NOT NULL DEFAULT '',
+  sample_lines  TEXT NOT NULL DEFAULT '',
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  updated_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (workspace_id, name)
+);
+
+CREATE INDEX IF NOT EXISTS idx_custom_tones_ws ON custom_tones(workspace_id, name COLLATE NOCASE);

@@ -18,12 +18,14 @@ import {
   IMAGE_QUALITY,
   REFINE_IDEA_TEMPERATURE,
   REWRITE_SLOT_TEMPERATURE,
+  SLIDE_WRITER_MODEL,
+  SLIDE_WRITER_PROVIDER,
   VISION_DETAIL,
   VISION_MODEL,
   WRITE_SLIDES_TEMPERATURE,
   WRITE_STUDY_TEMPERATURE,
 } from "./behaviour/models.js";
-import { ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
+import { ENABLE_RESEARCH, ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
 
 // Node 22 loads .env natively; no dotenv dependency is needed.
 try {
@@ -95,12 +97,18 @@ export const config = {
   renderConcurrency: Math.max(1, num("RENDER_CONCURRENCY", appConfig.pipeline.renderConcurrency)),
   deviceScaleFactor: Math.max(1, num("DEVICE_SCALE_FACTOR", appConfig.render.deviceScaleFactor)),
   enableRetry: bool("ENABLE_RETRY", ENABLE_RETRY),
+  enableResearch: bool("ENABLE_RESEARCH", ENABLE_RESEARCH),
 
   deepseek: {
     // Secret. The environment is the only source.
     apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
     baseUrl: str("DEEPSEEK_BASE_URL", appConfig.content.baseUrl).replace(/\/+$/, ""),
     model: str("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+  },
+
+  writer: {
+    provider: str("SLIDE_WRITER_PROVIDER", SLIDE_WRITER_PROVIDER) as "auto" | "openai" | "deepseek",
+    openaiModel: str("SLIDE_WRITER_MODEL", SLIDE_WRITER_MODEL),
   },
 
   temperatures: {
@@ -152,13 +160,45 @@ export const config = {
     model: str("IMAGE_MODEL", IMAGE_MODEL),
     quality: str("IMAGE_QUALITY", IMAGE_QUALITY) as "low" | "medium" | "high",
   },
+
+  auth: {
+    // Secret for signing session cookies. Required in production; falls back to a local dev secret otherwise.
+    secret: process.env.BETTER_AUTH_SECRET?.trim() ?? "",
+    baseUrl: process.env.BETTER_AUTH_URL?.trim() ?? "",
+    google: {
+      clientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
+    },
+  },
 } as const;
 
 /** Mock mode keeps render, validation, and zip testable with no API key. */
 export const usingMockLLM = config.deepseek.apiKey === "";
+
+/** Resolved backend for slide copywriting (`write_slides` and `rewrite_slot`). */
+export const slideWriter: { provider: "openai" | "deepseek" | "mock"; model: string } = (() => {
+  const want = config.writer.provider;
+  if (want === "openai") {
+    return config.vision.apiKey
+      ? { provider: "openai", model: config.writer.openaiModel }
+      : { provider: "mock", model: "mock" };
+  }
+  if (want === "deepseek") {
+    return config.deepseek.apiKey
+      ? { provider: "deepseek", model: config.deepseek.model }
+      : { provider: "mock", model: "mock" };
+  }
+  if (config.vision.apiKey) return { provider: "openai", model: config.writer.openaiModel };
+  if (config.deepseek.apiKey) return { provider: "deepseek", model: config.deepseek.model };
+  return { provider: "mock", model: "mock" };
+})();
 
 /** The vision pass needs a key and a non-zero sample rate. */
 export const visionEnabled = config.vision.apiKey !== "" && config.vision.sampleRate > 0;
 
 /** 3D visual generation runs on OpenAI GPT Image when OPENAI_API_KEY is set. */
 export const imagesEnabled = config.images.apiKey !== "";
+
+/** Google OAuth sign-in is available when both OAuth client credentials are set. */
+export const googleAuthEnabled =
+  config.auth.google.clientId !== "" && config.auth.google.clientSecret !== "";

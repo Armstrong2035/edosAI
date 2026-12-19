@@ -1,6 +1,6 @@
 import { clampToLimit } from "../../llm/text.js";
 import { effectiveRange, planTypes } from "../../templates/archetype.js";
-import { isTyped, slotsForSlide, softLimitFor } from "../../templates/inject.js";
+import { isTyped, SHAPE_IDS, slotsForSlide, softLimitFor } from "../../templates/inject.js";
 import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../../types.js";
 
 /**
@@ -89,7 +89,10 @@ export function generateMockContent(
       if (def.type === "paragraph") {
         slide[name] = packSentences(pool, cursor, limit);
       } else if (def.type === "image") {
-        slide[name] = clampToLimit(`3D studio visual: ${pool[cursor]!}`, limit);
+        slide[name] =
+          schema.visuals?.mode === "shape_object"
+            ? SHAPE_IDS[(slideIndex - 1 + variantIndex * 3) % SHAPE_IDS.length]!
+            : clampToLimit(`3D studio visual: ${pool[cursor]!}`, limit);
       } else if (name === "cta") {
         const ctas = ["Save this for later", "Share it forward", "Start here", "Try it today"];
         slide[name] = clampToLimit(ctas[variantIndex % ctas.length]!, limit);

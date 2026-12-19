@@ -154,8 +154,8 @@ export async function executeStudy(studyId: number, options: { mock?: boolean } 
   }
 }
 
-export function startStudy(title: string, studyConfig: IntelStudyConfig): IntelStudyRecord {
-  const study = createStudy(title, studyConfig);
+export function startStudy(workspaceId: number, title: string, studyConfig: IntelStudyConfig): IntelStudyRecord {
+  const study = createStudy(workspaceId, title, studyConfig);
   void executeStudy(study.id);
   return study;
 }

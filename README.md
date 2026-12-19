@@ -34,12 +34,16 @@ npm install
 npx playwright install chromium     # once
 cp .env.example .env                # optional — runs without it
 
-npm start                           # dashboard on http://localhost:3000
+npm start                           # landing page on http://localhost:3000, app on http://localhost:3000/app
 ```
 
 With no `DEEPSEEK_API_KEY` the app runs in **mock mode**: content is derived from your input
 text locally, so render / auto-fit / overflow / retry / zip are all exercisable offline. Add a
 key to `.env` and it switches to DeepSeek automatically — nothing else changes.
+
+Sign in with email and password (or Google when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`
+are set in `.env`). Each account gets its own workspace. To move pre-existing data and the
+built-in repo templates into your account after signing up, run `npm run claim`.
 
 ### Without the dashboard
 
@@ -59,6 +63,7 @@ npm run study -- --queries "faith"  # scan TikTok, Instagram & YouTube carousels
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails and style previews
+npm run claim                       # move unowned data and built-in templates into your account
 ```
 
 ---
@@ -86,19 +91,48 @@ template logs an error and the others still load.
 
 In the dashboard, a new style always starts on the **New style** screen. Open Design →
 Brands, and click "Add a style" on a brand, or "New style" at the top. Pick the brand in the
-"Brand" list. Then pick one of the three ways:
+"Brand" list. Then answer the question "What do you have to start from?":
 
-| Way | Use it when | What happens |
+| Answer | What you need | What happens |
 |---|---|---|
-| A theme | You have no design files | The theme form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
-| Your existing slides | You have old carousels | Edos rebuilds the design. See the next section. |
-| A background image | You have a file from a designer | Edos makes a starter style. The box editor opens on it. |
+| I don't have a design | Nothing | The theme form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
+| I have a design | 1 to 3 images, with or without text | Edos looks for text on the images. See the two cases below. |
+
+When you pick "I have a design", the text on the images decides the next step:
+
+- **The images have text.** Edos rebuilds the design. See the next section.
+- **One image has no text.** It is a blank design, such as a background from a designer. Edos
+  goes on to the blank design step with that image. You give the style a name, and Edos makes
+  a starter style. The box editor opens on it, and you place the text boxes. The address of
+  this step is `#/design/new-style/background`.
+
+Two or three images with no text do not make a style. Each image needs at least one text box.
+For a blank design, add one image.
 
 The code calls a theme a design direction (`src/directions/`).
 
-Each way puts the new style into the brand that the list shows. With "No brand", a theme
-makes a new brand from the name that you give it. The other two ways make a style with no
-brand, and you can move it into a brand later. The address keeps the brand and the way, for
+The theme form shows a sample carousel of the theme, one for each style that it makes. The
+samples come from the real theme code, so they show what the styles will look like. To make
+the samples again after a change to the layout of a theme, run this:
+
+```bash
+npm run theme-previews
+```
+
+The script reads `scripts/fixtures/theme-previews/<theme>/sample.json`: a sample brand and the
+copy of each slide, from a talk on audience growth. It compiles the theme with the sample brand
+and writes small WebP images to `public/themes/<theme>/<style>/`. A slide with text that does
+not fit stops the script. The art of the 3D and 2D styles is in the `art/` folder beside
+`sample.json`. To make a missing art file with OpenAI, add `-- --make-art`. Each slide has an
+`art_brief` for this, and the script uses the art mode of the style.
+
+Revibe makes two styles: the 3D Flyer and the 2D Flyer. They have the same 8 slide types. The
+3D Flyer gets 3D objects or the 3D mascot of the brand. The 2D Flyer gets flat 2D
+illustrations, with the same cut-out steps.
+
+Each answer puts the new style into the brand that the list shows. With "No brand", a theme
+makes a new brand from the name that you give it. A design makes a style with no brand, and
+you can move it into a brand later. The address keeps the brand and the step, for
 example `#/design/new-style/4/screenshots`.
 
 The screen does not import HTML slides. That stays a terminal tool for the team:
@@ -109,7 +143,7 @@ The screen does not import HTML slides. That stays a terminal tool for the team:
 Use this when you have images of a design with its text still on them, such as exported
 slides from Canva. Edos rebuilds the design as an image template.
 
-1. Open the New style screen of the brand, and pick "Your existing slides".
+1. Open the New style screen of the brand, and pick "I have a design".
 2. Add one to three images of the same size. For a set, add the cover, a middle slide and the
    last slide.
 3. Set what each image is for: every slide, the cover, every slide after the cover, the middle
@@ -122,7 +156,7 @@ slides from Canva. Edos rebuilds the design as an image template.
 6. Give the style a name and a short name (the slug), and click "Create the style".
 
 Edos then shows each original image next to a render with sample text in the new boxes. "Make
-carousels with it" selects the style on Create. "Adjust in the box editor" opens the box editor
+carousels with it" selects the style on My Carousels. "Adjust in the box editor" opens the box editor
 on the new style.
 
 How it works:
@@ -151,7 +185,7 @@ Then use either the editor or the terminal. Both call the same code, so they can
 #### In the browser (easiest)
 
 ```bash
-npm start          # then open http://localhost:3000/#/design/new-style/background
+npm start          # then open http://localhost:3000/app#/design/new-style/background
 ```
 
 1. Pick the brand. Upload the export, give it a name and a short name (the slug), and click
@@ -492,7 +526,7 @@ past runs. They show it as "(deleted)".
 
 ### Picking a format
 
-For a single text, open the settings line under the text box on Create. The "Format" list
+For a single text, open "More options" in the "Brand and styles" card on My Carousels. The "Format" list
 shows every format. A format that the selected style cannot use is disabled. The default is
 "Let Edos pick". For a transcript, each idea gets its own format in the review. In the
 terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
@@ -500,25 +534,34 @@ start when a template cannot use the format. `npm run generate -- --list` shows 
 
 ## The dashboard
 
-The dashboard has four sections in the top bar:
+The dashboard has three sections in the top bar:
 
-- **Create.** Paste a transcript, a YouTube link or a short text.
-- **Library.** Every transcript and every single-text run, newest first. A count on the tab
-  shows how many ideas wait for review. Search, filter by state (to review, in progress, done
-  or failed) and filter by brand.
+- **My Carousels.** At the top, paste a transcript, a YouTube link or a short text. Below it,
+  the list "Your carousels" shows every transcript and every single-text run, newest first.
+  Search, filter by state (to review, in progress, done or failed) and filter by brand. A
+  count on the tab shows how many ideas wait for review. "Go to your carousels" at the top
+  scrolls to the list. The old `#/create` and `#/library` links open this page.
+- **Design.** The brands and their styles, and the formats. "New style" adds a style to a
+  brand from a theme, from your existing slides, or from a background image.
 - **Research.** Track TikTok, Instagram and YouTube creators, or search keywords and
   hashtags. Edos ranks the carousels that do better than the usual posts of their creator. It
   studies the top posts and writes a report. One click saves a suggested format, and another
   loads the slides of a top post into the New style screen. The report also gives the writing
   style of the top posts. "Save to brand" gives that style to a brand. The code calls this
-  section Intelligence (`src/intel/`).
-- **Design.** The brands and their styles, and the formats. "New style" adds a style to a
-  brand from a theme, from your existing slides, or from a background image.
+  section Intelligence (`src/intel/`). Research is locked by default, because each scan uses
+  Apify credits. Set `ENABLE_RESEARCH=1` on the server to open it.
 
-The status chips in the top bar show the live services: writing, 3D images, the design check
-and research. The gear button at the right of the top bar shows the same services and the
-number of carousels that Edos makes at once. It also sets the appearance: light, dark or the
-system setting.
+The owner workspace sees the status chips in the top bar. They show the live services:
+writing, 3D images and the design check. When Research is open, a chip also shows the
+research service. For the owner, the gear button at the right of the top bar shows the same
+services, the keys that turn them on, and the number of carousels that Edos makes at once.
+`npm run claim` makes a workspace the owner. Other users see no chips. When the writing
+service is off, they see a note under the top bar, because their slides get sample text.
+
+For each user, the gear button sets the appearance: light, dark or the system setting.
+
+A new workspace has no styles. Its My Carousels page shows two steps in place of the form: set up
+a brand from a theme, then paste a talk.
 
 ### Brands
 
@@ -534,8 +577,8 @@ colours, the logo, the mascot sheet and the choices of the last theme.
   that brand. A theme gets the details of the brand. A theme compile with the name of a brand
   also adds its styles to that brand.
 - **Edit layout** on an image style opens the box editor on that style.
-- **Create** makes each run with the styles of one brand. Pick the brand in the "Your
-  carousels" card, and then check one or more of its styles.
+- **My Carousels** makes each run with the styles of one brand. Pick the brand in the "Brand
+  and styles" card, and then check one or more of its styles.
 - A rename writes the new name into the `schema.json` of each style of the brand. A delete
   takes the `group` out of each style. The styles stay.
 - A style group with no brand record gets one when the server starts, for example the group of
@@ -579,13 +622,17 @@ not change them into arcs. The app calls both kinds an idea.
 
 ### 1. Paste the text
 
-1. Open Create.
-2. Paste the text. With the mode "Auto", Edos decides from the length: 1,500 characters or
-   more finds the ideas, and a shorter text makes one run. "Find ideas" and "Use as is" set the
-   mode by hand.
-3. In the "Your carousels" card, pick the brand. Then check its styles, and set the versions.
-   Each approved idea makes one carousel for each style and each version.
-4. Click "Find ideas", or "Make carousels" for one run.
+1. Open My Carousels.
+2. Paste the text, or paste a YouTube link. Edos gets the transcript of a pasted link and puts
+   it in the field.
+3. Read the line under the text. A text of 1,500 characters or more is a talk, so Edos finds
+   the ideas in it. A shorter text makes one run. The button on that line changes the choice.
+4. In the "Brand and styles" card, pick the brand. Then check its styles. Each approved idea
+   makes one carousel for each style and each version.
+5. Optional: open "More options" to set the versions and, for one run, the format.
+6. Click "Find ideas", or "Make carousels" for one run.
+
+A transcript with no YouTube title takes the title of its first idea.
 
 A transcript needs at least 200 characters. The review opens when the ideas are ready.
 
@@ -686,7 +733,7 @@ same:
   overflow is gone passes and gets a new zip.
 - When the design check is on, it checks the new image.
 
-An image box of a 3D style has its own controls: "Describe the 3D image" with "Make a new
+An image box of a 3D or 2D style has its own controls: "Describe the image" with "Make a new
 image", or "Upload PNG". They follow the same rules. "Try again" removes the hand edits, so it
 asks first.
 
@@ -799,11 +846,12 @@ src/
     templateRoutes.ts      create / edit / preview / delete templates
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 public/
-  index.html + app.js      dashboard: Create, Library and Design (hash routes)
+  index.html + app.js      dashboard: My Carousels, Design and Research (hash routes)
   app.css                  dashboard styles, from the v2 design export
-  brands.js                the Brands screen and the brand lookups of Create and Library
+  brands.js                the Brands screen and the brand lookups of My Carousels
   newStyle.js              the New style screen: a direction, images of slides, or a clean background
   fonts/                   Inter, Space Grotesk and JetBrains Mono for the dashboard UI, with their OFL licences
+  themes/<theme>/<style>/  the sample slides of the theme form (npm run theme-previews)
   editor.html + editor.js  box editor: drag the text boxes of an image style, save (?slug= opens one)
   styles.css + editor.css  box editor styles (the old look, until stage 2+)
 scripts/
@@ -815,7 +863,9 @@ scripts/
   match-template.ts        npm run match
   eval.ts                  npm run eval
   eval-review.ts           npm run eval:review
+  render-theme-previews.ts npm run theme-previews: the sample carousels of the theme form
   fixtures/typed-test-v1/  the typed test template that verify uses
+  fixtures/theme-previews/ the sample copy, brand and art of each theme
 tests/                     npm test: the guards of src/behaviour/ and of the tools, the parser, the score
 evals/                     the reference arcs and the score; evals/README.md has the rubric
 ```
