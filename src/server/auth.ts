@@ -18,12 +18,32 @@ import { db } from "../db/index.js";
  *   attaching `res.locals.workspaceId` so `workspaceOf(res)` succeeds.
  */
 
+// The repo is public, so this secret is public too. A deployed server must never use it.
 const LOCAL_DEV_SECRET = "edos-local-dev-secret-do-not-use-in-production";
 
-function resolveAuthSecret(): string {
-  if (config.auth.secret) return config.auth.secret;
-  if (process.env.NODE_ENV === "production") {
-    throw new Error("BETTER_AUTH_SECRET must be set in production.");
+/** The hosts of this computer. A BETTER_AUTH_URL with a different host means a deployed server. */
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+
+function namesPublicHost(baseUrl: string): boolean {
+  if (baseUrl === "") return false;
+  try {
+    return !LOCAL_HOSTS.has(new URL(baseUrl).hostname);
+  } catch {
+    // An address that does not parse is not a local address. The check treats it as public and stays strict.
+    return true;
+  }
+}
+
+/**
+ * Returns the secret that signs the session cookies.
+ * The server counts as deployed when NODE_ENV is "production" or when BETTER_AUTH_URL names a public host.
+ * Some hosts do not set NODE_ENV, so the check also looks at BETTER_AUTH_URL.
+ * A deployed server with no BETTER_AUTH_SECRET does not start.
+ */
+export function resolveAuthSecret(auth: { secret: string; baseUrl: string }, nodeEnv: string | undefined): string {
+  if (auth.secret) return auth.secret;
+  if (nodeEnv === "production" || namesPublicHost(auth.baseUrl)) {
+    throw new Error("BETTER_AUTH_SECRET must be set on a deployed server. Make one with: openssl rand -base64 32");
   }
   return LOCAL_DEV_SECRET;
 }
@@ -33,7 +53,7 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
   return {
     appName: "Edos",
     database: handle,
-    secret: resolveAuthSecret(),
+    secret: resolveAuthSecret(config.auth, process.env.NODE_ENV),
     baseURL: explicitBaseUrl || {
       allowedHosts: ["localhost:*", "localhost", "127.0.0.1:*", "127.0.0.1"],
       fallback: `http://localhost:${config.port}`,

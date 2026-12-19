@@ -162,7 +162,7 @@ export const config = {
   },
 
   auth: {
-    // Secret for signing session cookies. Required in production; falls back to a local dev secret otherwise.
+    // The secret that signs the session cookies. resolveAuthSecret in src/server/auth.ts says when it is required.
     secret: process.env.BETTER_AUTH_SECRET?.trim() ?? "",
     baseUrl: process.env.BETTER_AUTH_URL?.trim() ?? "",
     google: {
