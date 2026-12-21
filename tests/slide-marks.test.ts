@@ -16,7 +16,7 @@ import {
   usableGuidance,
   withFixedText,
 } from "../src/templates/inject.js";
-import { checkAgainstInput, markAdditions, readAdditions } from "../src/tools/write_slides/additions.js";
+import { checkAgainstInput, markAdditions, readAdditions } from "../src/llm/additions.js";
 import { buildSlidesPrompt } from "../src/llm/slidePrompt.js";
 import type { LLMSlideResponse, SlotSchema } from "../src/types.js";
 
@@ -101,6 +101,15 @@ test("the prompt gives the writing style of the brand only when the brand has on
   const style = "- Story: Give each middle slide one point.";
   assert.match(buildSlidesPrompt(INPUT, schema(), 0, undefined, { writingStyle: style }), /WRITING STYLE:[\s\S]*Give each middle slide one point\./);
   assert.doesNotMatch(buildSlidesPrompt(INPUT, schema(), 0, undefined, { writingStyle: "  " }), /WRITING STYLE:/);
+});
+
+test("the prompt gives the feel of the run only when the run has one", () => {
+  assert.match(
+    buildSlidesPrompt(INPUT, schema(), 0, undefined, { feel: "calm and hopeful" }),
+    /FEEL:\nThe person wants this carousel to feel like this: calm and hopeful\n/,
+  );
+  assert.doesNotMatch(buildSlidesPrompt(INPUT, schema(), 0, undefined, { feel: " " }), /FEEL:/);
+  assert.doesNotMatch(buildSlidesPrompt(INPUT, schema(), 0), /FEEL:/);
 });
 
 test("the schema check refuses bad fixed text and a bad quote flag", () => {

@@ -89,6 +89,14 @@ export interface SlotDef {
    */
   quote?: boolean;
 
+  /**
+   * An image slot of a cover that shows the art of a later slide, such as a
+   * card on a list cover. Edos fills it in from the other slides of the
+   * carousel (src/templates/collage.ts). The writer never writes it, and an
+   * empty one renders as nothing.
+   */
+  collage?: boolean;
+
   /** Image templates only. Required for every slot that renders. */
   box?: SlotBox;
   /** Image templates only. Required for every slot that renders. */
@@ -120,6 +128,8 @@ export interface SlideTypeDef {
    * than one type with a box of a different size.
    */
   soft_char_limits?: Record<string, number>;
+  /** A type for slide 1 only, such as a cover. The writer must not use it on a later slide. */
+  first_only?: boolean;
 }
 
 /** One locked step of an archetype: a slide type that repeats from `min` to `max` times. */
@@ -158,8 +168,12 @@ export interface PaletteSwatch {
   accent: string;
 }
 
-/** How an image slot gets its art: OpenAI raster art (3D/2D) or built-in flat shapes. */
-export type ArtMode = "3d_mascot" | "3d_object" | "2d_object" | "shape_object";
+/**
+ * How an image slot gets its art: OpenAI raster art (3D, 2D or a photo) or built-in flat shapes.
+ * A template may declare only these modes in `visuals.mode`.
+ */
+export const ART_MODES = ["3d_mascot", "3d_object", "2d_object", "shape_object", "photo"] as const;
+export type ArtMode = (typeof ART_MODES)[number];
 
 /**
  * What the art of one slide shows. The writer starts each art brief with a kind and a colon,
@@ -255,6 +269,8 @@ export interface GenerationRun {
   variants_per_template: number;
   /** Optional per-run writing tone override (`plain_simple` or `custom:<id>`). Null uses brand default. */
   tone_key: string | null;
+  /** How the person wants the carousel to feel, such as "calm and hopeful". Null for no wish. */
+  feel: string | null;
   status: RunStatus;
   /** When the person marked the carousel as posted. Null until then. Edos does not post. */
   posted_at: string | null;
@@ -331,6 +347,19 @@ export interface SlideAddition {
   slot: string;
   note: string;
   by: "writer" | "check";
+}
+
+/** One other cover for slide 1 of a finished variant (src/pipeline/covers.ts). */
+export interface CoverOptionRecord {
+  id: number;
+  slide_id: number;
+  /** 0-based: the order of the angles of the writer. */
+  option_index: number;
+  /** The written slots of slide 1: the texts and the art briefs. */
+  slots: Record<string, string>;
+  additions: SlideAddition[];
+  /** The preview: the option on the cover, with the art that the cover has now. */
+  image_path: string;
 }
 
 /** How one text slot fits its box after auto-fit. */

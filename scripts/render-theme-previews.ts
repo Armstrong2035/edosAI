@@ -9,7 +9,7 @@
  * and art, and writes small WebP images to public/themes/<theme>/<edition>/.
  *
  * With --make-art, the script first makes each art file that is missing, with the slide
- * art tool, the art_brief of its slide and the art mode of its style (3D or 2D). This needs
+ * art tool, the art_brief of its slide and the art mode of its style (3D, 2D or photo). This needs
  * images on (OPENAI_API_KEY).
  *
  * Run it again after a change to the layout of a theme. A slide with text that does not
@@ -25,6 +25,7 @@ import { listDirections, parseBrandDirectionInput, writeDirectionTemplates } fro
 import type { DesignDirectionMeta, DirectionEditionKey } from "../src/directions/types.js";
 import { shutdownBrowser, withPage } from "../src/render/browser.js";
 import { renderSlide } from "../src/render/renderer.js";
+import { imageMimeOf } from "../src/llm/imageType.js";
 import { readTemplateHtml, templateRecordFromDir } from "../src/templates/registry.js";
 import { TOOLS } from "../src/tools/registry.js";
 import type { ArtMode, SlideContent } from "../src/types.js";
@@ -91,7 +92,8 @@ async function makeMissingArt(themeId: string, brandName: string, slides: Sample
     if (made.mocked) {
       throw new Error("Images are off, so the art would be a placeholder. Set OPENAI_API_KEY and run again.");
     }
-    fs.writeFileSync(path.join(artDir, slide.art), await encodeWebp(made.pngBuffer, "image/png", ART_MAX_SIDE));
+    // A photo comes as a JPEG, and the other art as a PNG.
+    fs.writeFileSync(path.join(artDir, slide.art), await encodeWebp(made.imageBuffer, imageMimeOf(made.imageBuffer), ART_MAX_SIDE));
   }
 }
 

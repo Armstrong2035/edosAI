@@ -402,8 +402,19 @@ test("workspaces isolate brands, style slug collisions, transcripts, runs, studi
     input_text: talk,
     template_ids: [aliceStyle.data.id],
     variants: 1,
+    feel: "  calm and   hopeful ",
   });
   assert.equal(aliceTranscript.status, 201);
+  // The feel of a transcript goes to the runs of its ideas, so the transcript keeps it.
+  const keptFeel = await alice.json<{ feel: string | null }>("GET", `/api/transcripts/${aliceTranscript.data.id}`);
+  assert.equal(keptFeel.data.feel, "calm and hopeful");
+  const longFeel = await alice.request("POST", "/api/runs", {
+    input_text: "A run with a feel that is longer than the limit of one line allows.",
+    template_ids: [aliceStyle.data.id],
+    variants_per_template: 1,
+    feel: "x".repeat(161),
+  });
+  assert.equal(longFeel.status, 400);
   assert.equal((await bob.request("GET", `/api/transcripts/${aliceTranscript.data.id}`)).status, 404);
   assert.equal((await bob.request("DELETE", `/api/transcripts/${aliceTranscript.data.id}`)).status, 404);
 

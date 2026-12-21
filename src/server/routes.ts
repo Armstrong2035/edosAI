@@ -12,7 +12,7 @@ import {
   updateArchetype,
 } from "../archetypes/store.js";
 import { renderShapeDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import type { Archetype, SlotSchema, TemplateRecord } from "../types.js";
+import type { Archetype, CoverOptionRecord, SlotSchema, TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, imagesEnabled, slideWriter, usingMockLLM, visionEnabled } from "../config.js";
 import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
@@ -28,15 +28,15 @@ import {
   listVariantsForRun,
   listVisionChecksForVariant,
 } from "../db/repo.js";
+import { coverOptionsOf, makeCoverOptions, useCoverOption, type CoverErrorCode } from "../pipeline/covers.js";
 import { rerunVariant, startRun } from "../pipeline/runner.js";
 import {
-  type TouchupErrorCode,
   type TouchupResult,
   editSlideText,
   readSlotTexts,
   replaceSlideArt,
 } from "../pipeline/touchup.js";
-import { IDEA_REASON_CHARS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
+import { IDEA_REASON_CHARS, MAX_FEEL_CHARS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
 import { TOOLS } from "../tools/registry.js";
 import type { YoutubeErrorCode } from "../tools/fetch_youtube_transcript/tool.js";
 import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
@@ -356,6 +356,7 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
     template_ids: t.template_ids,
     variants: t.variants,
     tone_key: t.tone_key,
+    feel: t.feel,
     counts: { draft: count("draft"), approved: count("approved"), rejected: count("rejected"), total: ideas.length },
     // True while the run of an approved idea is at work.
     running: ideas.some((i) => {
@@ -381,6 +382,18 @@ function clearUnfitArchetype(workspaceId: number, t: Transcript, idea: IdeaRecor
   const archetype = getArchetype(workspaceId, idea.archetype);
   if (archetype && fitsEveryStyle(archetype, stylesOf(stylesOfIdea(t, idea)))) return;
   updateIdea(idea.id, { archetype: null });
+}
+
+/**
+ * Reads the feel of a run: one line about how the carousel must feel, or null
+ * for no wish. It returns the message that says what is wrong.
+ */
+function readFeel(raw: unknown): { feel: string | null } | string {
+  if (raw === undefined || raw === null) return { feel: null };
+  if (typeof raw !== "string") return "feel must be a string";
+  const feel = raw.replace(/\s+/g, " ").trim();
+  if (feel.length > MAX_FEEL_CHARS) return `the feel must have at most ${MAX_FEEL_CHARS} characters`;
+  return { feel: feel || null };
 }
 
 /** Reads a style list of the workspace and a variant count, as the run settings send them. */
@@ -418,12 +431,18 @@ api.post("/transcripts", async (req, res) => {
     variants?: unknown;
     title?: unknown;
     tone_key?: unknown;
+    feel?: unknown;
   };
   let toneKey: string | null = null;
   try {
     toneKey = normalizeToneKey(ws, body.tone_key) || null;
   } catch (err) {
     res.status(400).json({ error: err instanceof ToneError ? err.message : (err as Error).message });
+    return;
+  }
+  const feel = readFeel(body.feel);
+  if (typeof feel === "string") {
+    res.status(400).json({ error: feel });
     return;
   }
   const text = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -479,6 +498,7 @@ api.post("/transcripts", async (req, res) => {
       templateIds: settings.templateIds ?? [],
       variants: settings.variants ?? 1,
       toneKey,
+      feel: feel.feel,
     });
     addArcs(id, found.arcs, parsed.segments);
     res.status(201).json({ id });
@@ -721,6 +741,7 @@ api.post("/ideas/:id/approve", (req, res) => {
       title: idea.title,
       sourceId: t.id,
       toneKey: t.tone_key,
+      feel: t.feel,
     });
     updateIdea(idea.id, { status: "approved", run_id: run.id });
     res.status(201).json(ideaOut(t, getIdea(idea.id)!));
@@ -739,6 +760,7 @@ api.post("/runs", (req, res) => {
     title?: unknown;
     source_id?: unknown;
     tone_key?: unknown;
+    feel?: unknown;
   };
 
   const inputText = typeof body.input_text === "string" ? body.input_text.trim() : "";
@@ -786,6 +808,12 @@ api.post("/runs", (req, res) => {
     return;
   }
 
+  const feel = readFeel(body.feel);
+  if (typeof feel === "string") {
+    res.status(400).json({ error: feel });
+    return;
+  }
+
   try {
     const run = startRun({
       workspaceId: ws,
@@ -796,6 +824,7 @@ api.post("/runs", (req, res) => {
       title,
       sourceId,
       toneKey,
+      feel: feel.feel,
     });
     res.status(201).json({ id: run.id });
   } catch (err) {
@@ -829,6 +858,7 @@ api.get("/runs/:id", (req, res) => {
     created_at: run.created_at,
     input_text: run.input_text,
     title: run.title,
+    feel: run.feel,
     // The other runs from the same transcript, for the links between them.
     source: run.source_id
       ? {
@@ -926,8 +956,8 @@ function buildVariant(
   };
 }
 
-/** The HTTP status of each touch-up error. */
-const TOUCHUP_STATUS: Record<TouchupErrorCode, number> = {
+/** The HTTP status of each touch-up error, and of each cover option error. */
+const TOUCHUP_STATUS: Record<CoverErrorCode, number> = {
   not_found: 404,
   busy: 409,
   invalid: 400,
@@ -935,6 +965,7 @@ const TOUCHUP_STATUS: Record<TouchupErrorCode, number> = {
   art_failed: 502,
   render_failed: 500,
   no_credits: 402,
+  write_failed: 502,
 };
 
 /** Sends the result of a touch-up: the variant again, with its new slide, or the error. */
@@ -982,6 +1013,55 @@ api.post("/variants/:id/slides/:slideIndex/visual", async (req, res) => {
     upload,
   });
   sendTouchup(res, variantId, result);
+});
+
+/** The cover options of a variant, for the slide 1 editor. */
+function coverOptionsOut(options: CoverOptionRecord[]) {
+  return {
+    options: options.map((o) => ({
+      id: o.id,
+      option_index: o.option_index,
+      slots: o.slots,
+      additions: o.additions,
+      image_url: versioned(`/storage/${o.image_path}`, toAbsolute(o.image_path)),
+    })),
+  };
+}
+
+/** The current cover options of a finished variant. */
+api.get("/variants/:id/covers", (req, res) => {
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  res.json(coverOptionsOut(coverOptionsOf(variant.id)));
+});
+
+/** Writes a new set of cover options for slide 1 of a finished variant. It replaces the old set. */
+api.post("/variants/:id/covers", async (req, res) => {
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  const made = await makeCoverOptions(variant.id);
+  if (!made.ok) {
+    res.status(TOUCHUP_STATUS[made.code]).json({ error: made.message, code: made.code });
+    return;
+  }
+  res.status(201).json(coverOptionsOut(made.options));
+});
+
+/**
+ * Puts one cover option on slide 1: { with_art: true } also makes new art from its brief.
+ * It sends the variant again. art_error says why the new art was not made, when the text is in.
+ */
+api.post("/variants/:id/covers/:optionId/use", async (req, res) => {
+  const variant = ownedVariant(res, Number(req.params.id));
+  if (!variant) return;
+  const withArt = (req.body as { with_art?: unknown } | undefined)?.with_art === true;
+  const used = await useCoverOption(variant.id, Number(req.params.optionId), withArt);
+  if (!used.ok) {
+    res.status(TOUCHUP_STATUS[used.code]).json({ error: used.message, code: used.code });
+    return;
+  }
+  const fresh = getVariant(variant.id)!;
+  res.json({ ...buildVariant(fresh, getTemplate(fresh.template_id)), art_error: used.artError });
 });
 
 /** Runs one finished variant again. The model writes new wording. */

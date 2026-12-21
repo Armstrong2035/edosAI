@@ -23,7 +23,7 @@ import {
   validateSchema,
 } from "../src/templates/registry.js";
 import { injectSlide, slotsForSlide, withFixedText } from "../src/templates/inject.js";
-import { checkAgainstInput } from "../src/tools/write_slides/additions.js";
+import { checkAgainstInput } from "../src/llm/additions.js";
 import { buildWritingStylePrompt, run as findWritingStyle, type StudiedPost } from "../src/tools/find_writing_style/tool.js";
 import { generateMockContent } from "../src/tools/write_slides/mock.js";
 import { buildSlidesPrompt } from "../src/llm/slidePrompt.js";

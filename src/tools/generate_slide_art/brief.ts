@@ -23,6 +23,8 @@ export function readArtBrief(brief: string, mode: ArtMode, characterBrief: strin
   const label = ART_KINDS.find((kind) => kind === match?.[1]?.toLowerCase());
   if (!match || !label) return { kind: fallback, subject: brief.trim() };
 
-  const kind: ArtKind = label === "mascot" && !hasMascot ? "symbol" : label;
+  // A photo has no drawn diagram, so a diagram brief becomes a still life.
+  const drawable = (label === "mascot" && !hasMascot) || (label === "diagram" && mode === "photo");
+  const kind: ArtKind = drawable ? "symbol" : label;
   return { kind, subject: brief.slice(match[0].length).trim() };
 }

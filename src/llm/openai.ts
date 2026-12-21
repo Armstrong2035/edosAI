@@ -1,8 +1,10 @@
 import OpenAI, { toFile } from "openai";
 import { LONG_MODEL_CALL_SECONDS, MODEL_ATTEMPTS, MODEL_CALL_SECONDS } from "../behaviour/limits.js";
+import { PHOTO_IMAGE_SIZE } from "../behaviour/models.js";
 import { config } from "../config.js";
 import { messageOf } from "../tools/contract.js";
 import { stripChromaBackground, trimToSubject } from "./cutout.js";
+import { imageMimeOf } from "./imageType.js";
 import type { ChatMessage, ChatOptions } from "./deepseek.js";
 import { promptFingerprint, reportModelCall, type ModelCallStatus, type ModelToolName, type TokenUsage } from "./gateway.js";
 import { parseJsonLoose, SchemaViolation } from "./json.js";
@@ -49,19 +51,7 @@ function getClient(): OpenAI {
 export function toImageDataUrl(rawBase64OrDataUrl: string): string {
   const trimmed = rawBase64OrDataUrl.trim();
   if (trimmed.startsWith("data:image/")) return trimmed;
-  const head = Buffer.from(trimmed.slice(0, 24), "base64");
-  let mime = "image/png";
-  if (head[0] === 0xff && head[1] === 0xd8) mime = "image/jpeg";
-  else if (
-    head.length >= 12 &&
-    head.subarray(0, 4).toString("ascii") === "RIFF" &&
-    head.subarray(8, 12).toString("ascii") === "WEBP"
-  ) {
-    mime = "image/webp";
-  } else if (head.subarray(0, 3).toString("ascii") === "GIF") {
-    mime = "image/gif";
-  }
-  return `data:${mime};base64,${trimmed}`;
+  return `data:${imageMimeOf(Buffer.from(trimmed.slice(0, 24), "base64"))};base64,${trimmed}`;
 }
 
 function readUsage(usage?: OpenAI.Completions.CompletionUsage): TokenUsage {
@@ -178,34 +168,47 @@ export async function visionJson<T>(options: VisionJsonOptions): Promise<VisionJ
   }
 }
 
+type ImageSize = "1024x1024" | "1024x1536" | "1536x1024";
+type ImageQuality = "low" | "medium" | "high";
+
 export interface GenerateTransparentImageOptions {
   tool: ModelToolName;
   prompt: string;
   /** Optional 3D character sheet PNG buffer to preserve mascot consistency across slides. */
   referencePng?: Buffer | null;
-  size?: "1024x1024" | "1024x1536" | "1536x1024";
+  size?: ImageSize;
 }
 
 export type ImageGenResult =
-  | { ok: true; pngBuffer: Buffer }
+  | { ok: true; imageBuffer: Buffer }
   | { ok: false; code: "refused" | "empty" | "failed"; message: string };
 
-export async function generateTransparentImage(
-  options: GenerateTransparentImageOptions,
-): Promise<ImageGenResult> {
-  const size = options.size ?? "1024x1024";
+/**
+ * One call to the image model, with the record of the call. `send` makes the
+ * request. `finish` changes the returned bytes: a cutout loses its screen, and
+ * a photo stays as it is.
+ */
+async function callImageModel(call: {
+  tool: ModelToolName;
+  prompt: string;
+  quality: ImageQuality;
+  size: ImageSize;
+  reference: Buffer | null;
+  send: () => Promise<OpenAI.ImagesResponse>;
+  finish: (raw: Buffer) => Buffer;
+}): Promise<ImageGenResult> {
   const fingerprint = promptFingerprint({
     model: config.images.model,
-    quality: config.images.quality,
-    size,
-    prompt: options.prompt,
-    ref: options.referencePng ? promptFingerprint(options.referencePng.toString("base64").slice(0, 512)) : null,
+    quality: call.quality,
+    size: call.size,
+    prompt: call.prompt,
+    ref: call.reference ? promptFingerprint(call.reference.toString("base64").slice(0, 512)) : null,
   });
   const started = performance.now();
 
   const report = (status: ModelCallStatus, durationMs: number, usage: TokenUsage, error: string | null) => {
     reportModelCall({
-      tool: options.tool,
+      tool: call.tool,
       provider: "openai",
       requestedModel: config.images.model,
       responseModel: config.images.model,
@@ -221,28 +224,7 @@ export async function generateTransparentImage(
   };
 
   try {
-    const supportsNativeAlpha = /^gpt-image-1(\b|-)/.test(config.images.model);
-    const background = supportsNativeAlpha ? ("transparent" as const) : ("opaque" as const);
-
-    const response = options.referencePng
-      ? await getClient().images.edit({
-          model: config.images.model,
-          image: await toFile(options.referencePng, "character-sheet.png", { type: "image/png" }),
-          prompt: options.prompt,
-          size,
-          quality: config.images.quality,
-          background,
-          output_format: "png",
-        })
-      : await getClient().images.generate({
-          model: config.images.model,
-          prompt: options.prompt,
-          size,
-          quality: config.images.quality,
-          background,
-          output_format: "png",
-        });
-
+    const response = await call.send();
     const durationMs = Math.max(0, Math.round(performance.now() - started));
     const usage: TokenUsage = response.usage
       ? {
@@ -259,10 +241,9 @@ export async function generateTransparentImage(
       return { ok: false, code: "empty", message: text };
     }
 
-    const rawPng = Buffer.from(b64, "base64");
-    const cleanPng = trimToSubject(stripChromaBackground(rawPng));
+    const imageBuffer = call.finish(Buffer.from(b64, "base64"));
     report("ok", durationMs, usage, null);
-    return { ok: true, pngBuffer: cleanPng };
+    return { ok: true, imageBuffer };
   } catch (err) {
     const text = messageOf(err);
     const code = /safety|policy|moderation|refus/i.test(text) ? "refused" : "failed";
@@ -274,6 +255,71 @@ export async function generateTransparentImage(
     );
     return { ok: false, code, message: text };
   }
+}
+
+/** A cutout PNG: the model paints the subject on a chroma screen, and the screen is cut out. */
+export async function generateTransparentImage(
+  options: GenerateTransparentImageOptions,
+): Promise<ImageGenResult> {
+  const size = options.size ?? "1024x1024";
+  const quality = config.images.quality;
+  const reference = options.referencePng ?? null;
+  const supportsNativeAlpha = /^gpt-image-1(\b|-)/.test(config.images.model);
+  const background = supportsNativeAlpha ? ("transparent" as const) : ("opaque" as const);
+
+  return callImageModel({
+    tool: options.tool,
+    prompt: options.prompt,
+    quality,
+    size,
+    reference,
+    send: async () =>
+      reference
+        ? getClient().images.edit({
+            model: config.images.model,
+            image: await toFile(reference, "character-sheet.png", { type: "image/png" }),
+            prompt: options.prompt,
+            size,
+            quality,
+            background,
+            output_format: "png",
+          })
+        : getClient().images.generate({
+            model: config.images.model,
+            prompt: options.prompt,
+            size,
+            quality,
+            background,
+            output_format: "png",
+          }),
+    finish: (raw) => trimToSubject(stripChromaBackground(raw)),
+  });
+}
+
+/** The JPEG quality of a photo. A photo PNG is about ten times larger and looks the same in a slide. */
+const PHOTO_JPEG_COMPRESSION = 90;
+
+/** A full photo for Revibe Photo: opaque, portrait, at the photo quality, as a JPEG. */
+export async function generatePhotoImage(options: { tool: ModelToolName; prompt: string }): Promise<ImageGenResult> {
+  const quality = config.images.photoQuality;
+  return callImageModel({
+    tool: options.tool,
+    prompt: options.prompt,
+    quality,
+    size: PHOTO_IMAGE_SIZE,
+    reference: null,
+    send: () =>
+      getClient().images.generate({
+        model: config.images.model,
+        prompt: options.prompt,
+        size: PHOTO_IMAGE_SIZE,
+        quality,
+        background: "opaque",
+        output_format: "jpeg",
+        output_compression: PHOTO_JPEG_COMPRESSION,
+      }),
+    finish: (raw) => raw,
+  });
 }
 
 /** True for OpenAI reasoning-family models that reject a custom `temperature`. */

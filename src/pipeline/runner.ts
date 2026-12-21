@@ -24,7 +24,7 @@ import type { CarouselVariant, GenerationRun, TemplateRecord } from "../types.js
 export const queue = new JobQueue(config.jobConcurrency);
 
 /** The ledger actions of a carousel charge. A touch-up of the same variant uses other actions. */
-const CAROUSEL_ACTIONS: readonly CreditAction[] = ["standard_carousel", "premium_carousel"];
+const CAROUSEL_ACTIONS: readonly CreditAction[] = ["standard_carousel", "premium_carousel", "photo_carousel"];
 
 /** The charge of one variant, so that a refund finds the variant's own charge. */
 function chargeOfVariant(variant: CarouselVariant, template: TemplateRecord, note: string) {
@@ -46,6 +46,8 @@ export interface StartRunInput {
   sourceId?: number | null;
   /** Optional writing tone override (`plain_simple` or `custom:<id>`). */
   toneKey?: string | null;
+  /** How the person wants the carousel to feel, or null for no wish. */
+  feel?: string | null;
 }
 
 /**
@@ -88,7 +90,7 @@ export function startRun(input: StartRunInput): GenerationRun {
       input.inputText,
       templates.map((t) => t.id),
       input.variantsPerTemplate,
-      { title: input.title || null, sourceId: input.sourceId ?? null, toneKey },
+      { title: input.title || null, sourceId: input.sourceId ?? null, toneKey, feel: input.feel || null },
     );
     for (const template of templates) {
       for (let i = 0; i < input.variantsPerTemplate; i++) {

@@ -9,15 +9,20 @@ This folder holds everything that shapes how the AI behaves. There is one file f
   - `slides.ts`: the slide writer (DeepSeek). It writes the slides and rewrites a slot that overflows.
     It lists each addition that the transcript does not say, and it follows the writing style of
     the brand when the brand has one.
+  - `covers.ts`: the cover options (the slide writer). After a carousel is done, the writer
+    writes other covers for slide 1, each from its own angle.
   - `ideas.ts`: the idea finder and the refiner (DeepSeek). The refiner changes one arc or one
     idea. Only `npm run eval` uses the idea finder, as the baseline for the arc finder.
   - `arcs.ts`: the arc finder (DeepSeek). It maps a transcript and finds its narrative arcs.
     The app uses it for each new transcript. Its rules follow the rubric in `evals/README.md`.
   - `vision.ts`: the layout checker (OpenAI). It reads one rendered slide.
+  - `pictureStyle.ts`: the picture reader (OpenAI). It reads a picture that a person likes and
+    chooses the fonts, the texture and the corners of a style. The code reads the colours.
   - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
     It also finds the writing style of the top posts, as rules that the slide writer can follow.
-  - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot or flat 2D illustrations) and the
-    character-sheet generator (OpenAI GPT Image).
+  - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot, flat 2D illustrations or the
+    photographs of Revibe Photo) and the character-sheet generator (OpenAI GPT Image). The feel
+    of a run reaches each slide image as its mood.
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
 `import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.

@@ -104,3 +104,38 @@ export function generateMockArtPng(seedText: string, isMascot: boolean): Buffer 
 
   return PNG.sync.write(png);
 }
+
+/**
+ * Offline stand-in for a Revibe Photo photograph: an opaque 4:5 PNG with a sky that
+ * fades to the ground and one soft subject in the middle band, where a real photo
+ * keeps its subject. The colours come from the brief, so each slide looks different.
+ */
+export function generateMockPhotoPng(seedText: string): Buffer {
+  const width = 400;
+  const height = 500;
+  const png = new PNG({ width, height });
+  const seed = hashText(seedText || "revibe-photo");
+  const colors = PALETTES[seed % PALETTES.length]!;
+  const sky: [number, number, number] = [196, 214, 232];
+  const ground: [number, number, number] = [92, 84, 74];
+
+  for (let y = 0; y < height; y++) {
+    const t = y / (height - 1);
+    for (let x = 0; x < width; x++) {
+      const idx = (width * y + x) << 2;
+      let rgb = sky.map((c, i) => c + (ground[i]! - c) * t) as [number, number, number];
+      const dx = (x - width / 2) / 120;
+      const dy = (y - height * 0.5) / 110;
+      const d2 = dx * dx + dy * dy;
+      if (d2 < 1) {
+        const lit = 0.55 + 0.45 * Math.sqrt(1 - d2);
+        rgb = colors.base.map((c) => c * lit) as [number, number, number];
+      }
+      png.data[idx] = clampByte(rgb[0]);
+      png.data[idx + 1] = clampByte(rgb[1]);
+      png.data[idx + 2] = clampByte(rgb[2]);
+      png.data[idx + 3] = 255;
+    }
+  }
+  return PNG.sync.write(png);
+}

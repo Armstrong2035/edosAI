@@ -23,6 +23,8 @@ export function createDirectionsModule(deps) {
   ];
 
   const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
+  // The long side of the picture that the browser sends to read its style (PICTURE_MAX_SIDE on the server).
+  const PICTURE_MAX_SIDE = 256;
 
   const blankForm = () => ({
     brandId: null, // the brand that gets the new styles, or null for a new brand
@@ -55,9 +57,13 @@ export function createDirectionsModule(deps) {
     characterSheetDataUrl: null,
     characterSheetMocked: false,
     sheetBusy: false,
+    pictureBusy: false,
+    pictureNote: "",
+    pictureError: "",
     editions: {
       "3d_flyer": true,
       "2d_flyer": false,
+      "photo_flyer": false,
       "shapes_flyer": false,
       paper_editorial: true,
       dark_editorial: true,
@@ -230,7 +236,7 @@ export function createDirectionsModule(deps) {
             <span class="xs muted">${esc(d.tagline)}</span>
             ${
               isPremium
-                ? `<span class="xs dir-token-hint">6 AI credits / carousel (Shapes included)</span>`
+                ? `<span class="xs dir-token-hint">${esc(creditRangeLabel(d))} / carousel (Shapes included)</span>`
                 : `<span class="xs muted">Included · 0 AI credits</span>`
             }
           </div>
@@ -263,7 +269,7 @@ export function createDirectionsModule(deps) {
   function modeNote(dir) {
     if (dir && dir.usesImages === false) return "";
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D and 2D images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D and photo images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
     }
     return "";
   }
@@ -354,6 +360,86 @@ export function createDirectionsModule(deps) {
         <p class="small muted">Optional: <a href="#/design/brands/${made.brand_id}">add a writing style to ${esc(made.brand_name)}</a>, so that the slides sound like you.</p>
       </section>
     </div>`;
+  }
+
+  /** The AI credits of one carousel in the styles of a theme that make images, such as "6–10 AI credits". */
+  function creditRangeLabel(dir) {
+    const costs = dir.editions.map((ed) => ed.credits || 0).filter((n) => n > 0);
+    if (!costs.length) return "0 AI credits";
+    const low = Math.min(...costs);
+    const high = Math.max(...costs);
+    return low === high ? plural(low, "AI credit") : `${low}–${high} AI credits`;
+  }
+
+  /** Takes the colours, the fonts, the texture and the corners from a picture that the person likes. */
+  function pictureField(f) {
+    const busy = f.pictureBusy;
+    return `<div class="field">
+      <span class="label">Start from a picture (optional)</span>
+      <div class="od-cluster" style="--od-gap:12px">
+        <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
+          <input type="file" id="dir-picture" accept="image/png,image/jpeg,image/webp" hidden ${busy ? "disabled" : ""}>
+          ${busy ? `${ic("spin", "ic-spin")} Reading the picture…` : f.pictureNote ? "Use another picture" : "Choose a picture"}
+        </label>
+      </div>
+      <span class="hint">${
+        f.pictureNote
+          ? esc(f.pictureNote)
+          : "Edos takes the colours, the fonts and the texture from a poster or a photo that you like. Included in your plan."
+      }</span>
+      ${f.pictureError ? `<p class="err" role="alert">${esc(f.pictureError)}</p>` : ""}
+    </div>`;
+  }
+
+  /** The picture as a small PNG data URL, so the request stays small. */
+  async function smallPng(file) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const scale = Math.min(1, PICTURE_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/png");
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  /** Reads the style of a picture and puts it into the form. Each field stays open to change. */
+  async function readPicture(file, rerender) {
+    const f = ui.form;
+    const dirId = f.directionId;
+    f.pictureBusy = true;
+    f.pictureError = "";
+    rerender();
+    try {
+      const res = await api("/api/directions/read-picture", {
+        method: "POST",
+        json: { direction_id: dirId, image_base64: await smallPng(file) },
+      });
+      if (TWO_COLOR_META[dirId]) {
+        const ground = dirId === "dark_editorial" ? res.colors.dark : res.colors.light;
+        f.themeColors[dirId] = [ground, res.colors.accent];
+      } else {
+        f.customColors = [...res.colors.palette, ...f.customColors].slice(0, f.customColors.length);
+      }
+      f.useCustomColors = true;
+      f.fontPairingId = res.font_pairing_id;
+      f.surfaceTexture = res.surface_texture;
+      f.textureTouched = true;
+      f.roundedCorners = res.rounded_corners;
+      f.pictureNote = res.note;
+      toast("The colours, fonts and texture now follow the picture. Change any of them.");
+    } catch (err) {
+      f.pictureError = `Couldn't read the picture. ${err.message}`;
+    } finally {
+      f.pictureBusy = false;
+      rerender();
+    }
   }
 
   function coverPhotoHint(dirId) {
@@ -509,6 +595,7 @@ export function createDirectionsModule(deps) {
           <div class="dir-card">
             <h3>2. Colours and fonts</h3>
             <p class="small muted">${esc(dir.colorHint || "Each slide uses a different colour from the set. Edos keeps the text easy to read.")}</p>
+            ${pictureField(f)}
             <div class="field">
               <span class="label">Colour set</span>
               <div class="dir-presets" role="group" aria-label="Colour sets">
@@ -580,7 +667,7 @@ export function createDirectionsModule(deps) {
                     <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D objects</button>
                     <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D mascot</button>
                   </div>
-                  <span class="hint">This choice is for the 3D Flyer. The 2D Flyer gets flat 2D illustrations, and Revibe Shapes draws flat shapes in your colours with no image key.</span>
+                  <span class="hint">This choice is for the 3D Flyer. The 2D Flyer gets flat 2D illustrations, Revibe Photo gets AI photos, and Revibe Shapes draws flat shapes in your colours with no image key.</span>
                 </div>`
               : ""
           }
@@ -623,8 +710,8 @@ export function createDirectionsModule(deps) {
                         <strong>${esc(ed.label)}</strong>
                         ${
                           isPremium
-                            ? ed.tokenTier === "premium"
-                              ? `<span class="premium-pill">6 AI credits</span>`
+                            ? ed.credits
+                              ? `<span class="premium-pill">${plural(ed.credits, "AI credit")}</span>`
                               : `<span class="soon-pill">Included · 0 AI credits</span>`
                             : ""
                         }
@@ -716,6 +803,8 @@ export function createDirectionsModule(deps) {
         f.roundedCorners = t.checked;
       } else if (t.dataset && t.dataset.edition) {
         f.editions[t.dataset.edition] = t.checked;
+      } else if (t.id === "dir-picture" && t.files && t.files[0]) {
+        readPicture(t.files[0], rerender);
       } else if (t.id === "dir-logo" && t.files && t.files[0]) {
         const file = t.files[0];
         const reader = new FileReader();

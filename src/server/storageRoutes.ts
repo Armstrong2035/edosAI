@@ -54,14 +54,24 @@ function sendOwnedImage(res: express.Response, relativeSegments: string[]): void
   res.sendFile(target);
 }
 
-/** Rendered slide images and 3D cutout media of one generation run. */
-storageApi.get("/runs/:runId/:variant/:file", (req, res) => {
-  const runId = positiveId(req.params.runId);
+/** Sends one file under `runs/<runId>/` when the caller's workspace owns the run. */
+function sendRunImage(res: express.Response, rawRunId: string, segments: string[]): void {
+  const runId = positiveId(rawRunId);
   if (!runId || getRun(runId)?.workspace_id !== workspaceOf(res)) {
     res.status(404).end();
     return;
   }
-  sendOwnedImage(res, ["runs", String(runId), req.params.variant, req.params.file]);
+  sendOwnedImage(res, ["runs", String(runId), ...segments]);
+}
+
+/** Rendered slide images and 3D cutout media of one generation run. */
+storageApi.get("/runs/:runId/:variant/:file", (req, res) => {
+  sendRunImage(res, req.params.runId, [req.params.variant, req.params.file]);
+});
+
+/** The previews of the cover options of one variant (src/pipeline/covers.ts). */
+storageApi.get("/runs/:runId/:variant/covers/:file", (req, res) => {
+  sendRunImage(res, req.params.runId, [req.params.variant, "covers", req.params.file]);
 });
 
 /** Mascot character sheet of one brand. */

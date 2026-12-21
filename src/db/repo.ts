@@ -2,6 +2,7 @@ import { db } from "./index.js";
 import { setModelCallRecorder, type ModelCallReport } from "../llm/gateway.js";
 import type {
   CarouselVariant,
+  CoverOptionRecord,
   GenerationRun,
   ModelCallRecord,
   RunStatus,
@@ -131,6 +132,7 @@ interface RunRow {
   selected_template_ids: string;
   variants_per_template: number;
   tone_key: string | null;
+  feel: string | null;
   status: RunStatus;
   posted_at: string | null;
   created_at: string;
@@ -145,12 +147,15 @@ export function createRun(
   inputText: string,
   templateIds: number[],
   variantsPerTemplate: number,
-  idea: { title: string | null; sourceId: number | null; toneKey?: string | null } = { title: null, sourceId: null },
+  idea: { title: string | null; sourceId: number | null; toneKey?: string | null; feel?: string | null } = {
+    title: null,
+    sourceId: null,
+  },
 ): GenerationRun {
   const info = db()
     .prepare(
-      `INSERT INTO generation_runs (workspace_id, input_text, selected_template_ids, variants_per_template, tone_key, status, title, source_id)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO generation_runs (workspace_id, input_text, selected_template_ids, variants_per_template, tone_key, feel, status, title, source_id)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
     )
     .run(
       workspaceId,
@@ -158,6 +163,7 @@ export function createRun(
       JSON.stringify(templateIds),
       variantsPerTemplate,
       idea.toneKey || null,
+      idea.feel || null,
       idea.title,
       idea.sourceId,
     );
@@ -384,6 +390,52 @@ export function listSlidesForVariant(variantId: number): SlideRecord[] {
     .prepare(`SELECT * FROM slides WHERE variant_id = ? ORDER BY slide_index`)
     .all(variantId) as SlideRow[];
   return rows.map(toSlide);
+}
+
+/* -------------------------------------------------------------- cover options */
+
+interface CoverOptionRow {
+  id: number;
+  slide_id: number;
+  option_index: number;
+  slots_json: string;
+  additions: string | null;
+  image_path: string;
+}
+
+function toCoverOption(row: CoverOptionRow): CoverOptionRecord {
+  return {
+    id: row.id,
+    slide_id: row.slide_id,
+    option_index: row.option_index,
+    slots: JSON.parse(row.slots_json) as Record<string, string>,
+    additions: row.additions ? (JSON.parse(row.additions) as SlideAddition[]) : [],
+    image_path: row.image_path,
+  };
+}
+
+/** Replaces the cover options of a slide with a new set, in one transaction. */
+export function replaceCoverOptions(
+  slideId: number,
+  options: Array<{ slots: Record<string, string>; additions: SlideAddition[]; image_path: string }>,
+): CoverOptionRecord[] {
+  const insert = db().prepare(
+    `INSERT INTO cover_options (slide_id, option_index, slots_json, additions, image_path) VALUES (?, ?, ?, ?, ?)`,
+  );
+  db().transaction(() => {
+    db().prepare(`DELETE FROM cover_options WHERE slide_id = ?`).run(slideId);
+    options.forEach((option, i) => {
+      insert.run(slideId, i, JSON.stringify(option.slots), option.additions.length ? JSON.stringify(option.additions) : null, option.image_path);
+    });
+  }).immediate();
+  return listCoverOptions(slideId);
+}
+
+export function listCoverOptions(slideId: number): CoverOptionRecord[] {
+  const rows = db()
+    .prepare(`SELECT * FROM cover_options WHERE slide_id = ? ORDER BY option_index`)
+    .all(slideId) as CoverOptionRow[];
+  return rows.map(toCoverOption);
 }
 
 /* -------------------------------------------------------------- vision checks */

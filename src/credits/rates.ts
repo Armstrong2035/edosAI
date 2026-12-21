@@ -1,4 +1,4 @@
-import type { TemplateRecord } from "../types.js";
+import type { ArtMode, TemplateRecord } from "../types.js";
 
 /**
  * Pricing & credit rates for Edos:
@@ -6,12 +6,14 @@ import type { TemplateRecord } from "../types.js";
  * - There is no free plan and no free trial. Every AI step needs a paid plan (Solo, Creator or Pro),
  *   or staff access (src/accounts/staff.ts).
  * - Standard carousels (Editorial Paper, Dark Editorial, Quote / Post Cards,
- *   Revibe Shapes), splitting talks into ideas, and idea rewrites cost 0 AI
+ *   Revibe Shapes), splitting talks into ideas, idea rewrites, cover options and
+ *   styles read from a picture cost 0 AI
  *   art credits and are included with every plan (Unlimited* with fair-use
  *   ceilings).
  * - AI Art Credits meter only OpenAI image-generation actions: Revibe 3D/2D
- *   carousels (6 credits) and single AI slide image / mascot generations
- *   (2 credits).
+ *   carousels (6 credits), Revibe Photo carousels (10 credits), single AI
+ *   slide image / mascot generations (2 credits) and single AI photos (3 credits).
+ *   A photo is made at a higher quality and costs about 4x a cutout.
  * - Manual text edits, brand photo uploads, Revibe Shapes vector re-rolls, and
  *   ZIP downloads are always Free.
  */
@@ -24,9 +26,13 @@ export type CreditAction =
   | "starter"
   | "extract_ideas"
   | "refine_idea"
+  | "cover_options"
+  | "picture_style"
   | "standard_carousel"
   | "premium_carousel"
+  | "photo_carousel"
   | "slide_image"
+  | "slide_photo"
   | "adjustment";
 
 /**
@@ -39,9 +45,13 @@ export const PLAN_CREDITS_COMEBACK_DAYS = 30;
 export const CREDIT_RATES = {
   extract_ideas: 0,
   refine_idea: 0,
+  cover_options: 0,
+  picture_style: 0,
   standard_carousel: 0,
   premium_carousel: 6,
+  photo_carousel: 10,
   slide_image: 2,
+  slide_photo: 3,
 } as const;
 
 export interface CreditPlanInfo {
@@ -147,18 +157,28 @@ export function topupInfoFor(id: string): CreditTopupPack | null {
 /** True when a template generates per-slide AI raster images via OpenAI. */
 export function isPremiumImageTemplate(template: Pick<TemplateRecord, "slot_schema">): boolean {
   const mode = template.slot_schema.visuals?.mode;
-  return mode === "3d_object" || mode === "3d_mascot" || mode === "2d_object";
+  return mode === "3d_object" || mode === "3d_mascot" || mode === "2d_object" || mode === "photo";
 }
 
 /** Credit cost to generate one carousel variant of a template. */
 export function carouselCreditCost(template: Pick<TemplateRecord, "slot_schema">): {
-  action: "standard_carousel" | "premium_carousel";
+  action: "standard_carousel" | "premium_carousel" | "photo_carousel";
   credits: number;
 } {
+  if (template.slot_schema.visuals?.mode === "photo") {
+    return { action: "photo_carousel", credits: CREDIT_RATES.photo_carousel };
+  }
   if (isPremiumImageTemplate(template)) {
     return { action: "premium_carousel", credits: CREDIT_RATES.premium_carousel };
   }
   return { action: "standard_carousel", credits: CREDIT_RATES.standard_carousel };
+}
+
+/** Credit cost of one new AI image for a slide: a photo costs more than a cutout. */
+export function slideImageCreditCost(mode: ArtMode | undefined): { action: "slide_image" | "slide_photo"; credits: number } {
+  return mode === "photo"
+    ? { action: "slide_photo", credits: CREDIT_RATES.slide_photo }
+    : { action: "slide_image", credits: CREDIT_RATES.slide_image };
 }
 
 /** Total AI art credit cost for a run across selected templates and variants per template. */

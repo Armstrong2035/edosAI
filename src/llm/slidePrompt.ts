@@ -2,6 +2,7 @@ import { effectiveRange } from "../templates/archetype.js";
 import { isTyped, isWritten, softLimitFor, usableGuidance } from "../templates/inject.js";
 import {
   SLIDES_ARCHETYPE_BLOCK,
+  SLIDES_FEEL_BLOCK,
   SLIDES_FILL_RULE_LOCKED,
   SLIDES_FILL_RULE_ROLES,
   SLIDES_FILL_RULE_TYPED,
@@ -120,6 +121,8 @@ function writerView(schema: SlotSchema): Record<string, unknown> {
 export interface SlidesPromptOptions {
   /** The writing style of the brand, or "" for none. */
   writingStyle?: string;
+  /** How the person wants the carousel to feel, or "" for no wish. */
+  feel?: string;
 }
 
 /**
@@ -141,6 +144,7 @@ export function buildSlidesPrompt(
       : SLIDES_FILL_RULE_ROLES;
 
   const writingStyle = options.writingStyle?.trim() ?? "";
+  const feel = options.feel?.trim() ?? "";
 
   const base = fillPrompt(SLIDES_USER_PROMPT, {
     input_text: inputText,
@@ -149,6 +153,7 @@ export function buildSlidesPrompt(
     archetype_block: archetype ? archetypeBlock(schema, archetype) : "",
     guidance_block: guidanceBlock(schema),
     writing_style_block: writingStyle ? fillPrompt(SLIDES_WRITING_STYLE_BLOCK, { writing_style: writingStyle }) : "",
+    feel_block: feel ? fillPrompt(SLIDES_FEEL_BLOCK, { feel }) : "",
     fill_rule: fillRule,
     reply_shape: typed ? typedShape(schema) : SLIDES_ROLE_REPLY_SHAPE,
   });

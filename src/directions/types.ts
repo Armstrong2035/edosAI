@@ -4,6 +4,7 @@ export type DirectionEditionKey =
   | "3d_flyer"
   | "2d_flyer"
   | "shapes_flyer"
+  | "photo_flyer"
   | "paper_editorial"
   | "dark_editorial"
   | "quote_cards";
@@ -38,6 +39,8 @@ export interface DirectionEditionMeta {
   summary: string;
   /** Whether generating carousels in this style consumes extra tokens (e.g. per-slide image generation). */
   tokenTier?: ThemeTier;
+  /** The AI art credits of one carousel in this style. Missing means 0. */
+  credits?: number;
 }
 
 export interface DesignDirectionMeta {

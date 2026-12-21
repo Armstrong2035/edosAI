@@ -5,9 +5,11 @@ import * as findArcs from "./find_arcs/tool.js";
 import * as findIdeas from "./find_ideas/tool.js";
 import * as findWritingStyle from "./find_writing_style/tool.js";
 import * as generateSlideArt from "./generate_slide_art/tool.js";
+import * as readPictureStyle from "./read_picture_style/tool.js";
 import * as refineIdea from "./refine_idea/tool.js";
 import * as rewriteSlot from "./rewrite_slot/tool.js";
 import * as scanSocialCarousels from "./scan_social_carousels/tool.js";
+import * as writeCoverOptions from "./write_cover_options/tool.js";
 import * as writeCarouselStudy from "./write_carousel_study/tool.js";
 import * as writeSlides from "./write_slides/tool.js";
 
@@ -31,8 +33,12 @@ export const TOOLS = {
   // From an idea to the slides of one variant.
   write_slides: writeSlides.run,
   rewrite_slot: rewriteSlot.run,
+  // Other covers for slide 1 of a finished variant.
+  write_cover_options: writeCoverOptions.run,
   generate_slide_art: generateSlideArt.run,
   check_slide: checkSlide.run,
+  // The look of a picture, for the style form.
+  read_picture_style: readPictureStyle.run,
   // Cross-platform carousel intelligence and study synthesis.
   scan_social_carousels: scanSocialCarousels.run,
   analyze_carousel: analyzeCarousel.run,

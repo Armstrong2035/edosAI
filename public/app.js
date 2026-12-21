@@ -83,6 +83,8 @@ function fmtTime(s) {
 
 /* ---------- State ---------- */
 const SPLIT_AT = 1500; // a text of this length or more goes to the arc finder
+// The longest feel of a run. The server refuses a longer one (MAX_FEEL_CHARS in src/behaviour/limits.ts).
+const MAX_FEEL_CHARS = 160;
 const state = {
   auth: {
     signedIn: false,
@@ -104,7 +106,7 @@ const state = {
   archetypes: [],
   transcripts: [],
   // brandId is a brand id, "none" for the styles with no brand, or null until the form picks one.
-  create: { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", route: null, ytTitle: "", moreOpen: false },
+  create: { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false },
   focus: {}, // transcript id → index of the arc or idea in view
   done: {}, // transcript id → true after the last decision
   editing: false,
@@ -455,6 +457,7 @@ function setlineHTML(c, list) {
   const choices = [`${plural(c.variants, "version")}${split ? " per idea" : ""}`];
   if (!split) choices.push(arch ? arch.name : "Edos picks the format");
   if (c.toneKey) choices.push(tones.labelFor(c.toneKey));
+  if (c.feel.trim()) choices.push(`Feel: ${c.feel.trim()}`);
   const archField = split
     ? ""
     : `<div class="field"><label class="label" for="cf-arch">Format</label><select class="select" id="cf-arch" ${chosen.length ? "" : "disabled"}>${archOptions(chosen, c.archetype)}</select></div>`;
@@ -466,6 +469,7 @@ function setlineHTML(c, list) {
         ${archField || toneField}
       </div>
       ${archField ? `<div style="margin-top:10px">${toneField}</div>` : ""}
+      <div class="field" style="margin-top:10px"><label class="label" for="cf-feel">Feel (optional)</label><input class="input" id="cf-feel" type="text" maxlength="${MAX_FEEL_CHARS}" placeholder="e.g. calm and hopeful, like a quiet Sunday morning" value="${esc(c.feel)}"><span class="hint">Say how the carousel must feel. Edos uses it for the words and the art.</span></div>
     </details>`;
 }
 
@@ -628,6 +632,7 @@ function bindCreate() {
     } else if (id === "cf-var") c.variants = clamp(Math.round(+e.target.value || 1), 1, 10);
     else if (id === "cf-arch") c.archetype = e.target.value;
     else if (id === "cf-tone") c.toneKey = e.target.value;
+    else if (id === "cf-feel") c.feel = e.target.value;
     paint(true);
   });
   // The toggle event does not bubble, so the listener catches it on the way down.
@@ -694,6 +699,7 @@ async function startSplit() {
         variants: c.variants,
         title: c.ytTitle || undefined,
         tone_key: c.toneKey || undefined,
+        feel: c.feel.trim() || undefined,
       },
     });
     clearInterval(timer);
@@ -733,6 +739,7 @@ async function startSingle(err) {
         archetype: arch,
         title: c.ytTitle || undefined,
         tone_key: c.toneKey || undefined,
+        feel: c.feel.trim() || undefined,
       },
     });
     c.text = "";
@@ -1594,6 +1601,97 @@ function lbTextForm(v, s, slots) {
     <p class="hint">${isDone(v) ? "Long text shrinks to fit. The other slides stay the same." : "This version is still being made. You can edit it when it is done."}</p></form>`;
 }
 
+/**
+ * The other covers of slide 1. Edos writes them, and each preview shows the
+ * option with the image that the cover has now. A person uses the text of one,
+ * or its text and a new image from its brief.
+ */
+function lbCovers(v, imageSlots, artCost) {
+  if (!isDone(v)) return "";
+  const covers = lbCoverState(v.id);
+  const busy = lb.busy;
+  const making = busy === "covers";
+  const hasArt = (o) => imageSlots.some((sl) => typeof o.slots[sl.name] === "string");
+  const cards = covers.options
+    .map((o, i) => {
+      const headline = Object.values(o.slots)[0] || "";
+      const using = busy === `cover:${o.id}`;
+      const usingArt = busy === `cover-art:${o.id}`;
+      return `<figure class="lb-cover">
+        <img src="${esc(o.image_url)}" alt="Cover option ${i + 1}: ${esc(headline)}" loading="lazy">
+        <figcaption>
+          ${o.additions.length ? `<span class="xs muted">${ADDED_TAG} ${esc(o.additions.map((a) => a.note).join(" · "))}</span>` : ""}
+          <button type="button" class="btn btn-sm btn-primary" data-cover-use="${o.id}" ${busy ? "disabled" : ""}>${using ? `${ic("spin", "ic-spin")} Updating` : "Use this text"}</button>
+          ${hasArt(o) ? `<button type="button" class="btn btn-sm" data-cover-art="${o.id}" ${busy ? "disabled" : ""}>${usingArt ? `${ic("spin", "ic-spin")} Making…` : `Use with its image · ${artCost}`}</button>` : ""}
+        </figcaption>
+      </figure>`;
+    })
+    .join("");
+  return `<section class="lb-covers" aria-labelledby="lb-covers-h">
+    <span class="sect-label" id="lb-covers-h">Other covers</span>
+    <p class="xs muted">Edos writes 3 other covers for this carousel, each from its own angle. The previews show the image that the cover has now.</p>
+    ${covers.error ? `<p class="err" role="alert">${esc(covers.error)}</p>` : ""}
+    <button type="button" class="btn btn-sm" data-covers="make" ${busy ? "disabled" : ""}>${making ? `${ic("spin", "ic-spin")} Writing covers…` : covers.options.length ? "Write 3 new covers · Included" : "Write 3 other covers · Included"}</button>
+    ${cards ? `<div class="lb-cover-grid">${cards}</div>` : ""}
+  </section>`;
+}
+
+/** The cover options of a variant in the large view. The first paint of slide 1 loads them. */
+function lbCoverState(vid) {
+  lb.covers ||= {};
+  if (!lb.covers[vid]) {
+    lb.covers[vid] = { options: [], error: "" };
+    api(`/api/variants/${vid}/covers`)
+      .then((res) => {
+        if (!lb || !lb.covers?.[vid]) return;
+        lb.covers[vid].options = res.options || [];
+        if (lb.vid === vid && lb.k === 1) paintLb();
+      })
+      .catch(() => {});
+  }
+  return lb.covers[vid];
+}
+
+/** Asks Edos for a new set of cover options. */
+async function makeCovers() {
+  if (!lb || lb.busy) return;
+  const { v } = lbData();
+  const covers = lbCoverState(v.id);
+  lb.busy = "covers";
+  covers.error = "";
+  paintLb();
+  try {
+    const res = await api(`/api/variants/${v.id}/covers`, { method: "POST" });
+    covers.options = res.options || [];
+    lb.busy = null;
+    void loadCredits();
+    paintLb();
+    $("[data-cover-use]", $("#lightbox"))?.focus();
+  } catch (err) {
+    lb.busy = null;
+    covers.error = `Couldn't write the covers. ${err.message}`;
+    paintLb();
+  }
+}
+
+/** Puts one cover option on slide 1: its text, or its text and a new image. */
+async function useCover(optionId, withArt) {
+  if (!lb || lb.busy) return;
+  const { v } = lbData();
+  lb.busy = withArt ? `cover-art:${optionId}` : `cover:${optionId}`;
+  paintLb();
+  try {
+    const fresh = await api(`/api/variants/${v.id}/covers/${optionId}/use`, { method: "POST", json: { with_art: withArt } });
+    delete lb.drafts[`${v.id}:1`];
+    lb.busy = null;
+    await afterTouchup(fresh, fresh.art_error ? `The text is on the cover. The new image was not made: ${fresh.art_error}` : "The cover is updated.");
+  } catch (err) {
+    lb.busy = null;
+    paintLb();
+    toast(`Couldn't use this cover. ${err.message}`);
+  }
+}
+
 function paintLb() {
   const { g, v, slides } = lbData();
   const pos = Math.max(0, slides.findIndex((s) => s.slide_index === lb.k));
@@ -1608,8 +1706,12 @@ function paintLb() {
   const imageSlots = s.slots.filter((sl) => sl.kind === "image");
   const tpl = state.templates.find((x) => x.id === g.template_id);
   const artIsShape = tpl?.visuals?.mode === "shape_object";
-  const imgCost = state.credits?.rates?.slide_image ?? 2;
+  const artIsPhoto = tpl?.visuals?.mode === "photo";
+  const imgCost = artIsPhoto ? state.credits?.rates?.slide_photo ?? 3 : state.credits?.rates?.slide_image ?? 2;
   const artBtnLabel = artIsShape ? "Make a new image · Free" : `Make a new image · ${creditTag(imgCost)}`;
+  const artHint = artIsPhoto
+    ? "Describe the photo and make a new one, or upload a PNG or JPEG."
+    : "Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.";
   const busy = lb.busy || null;
   $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Edit slide</span><h2 id="lb-title">Version ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
     <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
@@ -1623,7 +1725,7 @@ function paintLb() {
                 (sl) => `<div class="lb-art" data-art-slot="${esc(sl.name)}">
                   <div class="od-row" style="--od-gap:10px">
                     ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="The image of the slide"></div>` : ""}
-                    <div class="xs muted">Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.</div>
+                    <div class="xs muted">${artHint}</div>
                   </div>
                   <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="Describe the image">${esc(sl.text)}</textarea>
                   <div class="od-cluster" style="--od-gap:8px">
@@ -1631,8 +1733,8 @@ function paintLb() {
                       ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Making…` : artBtnLabel}
                     </button>
                     <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
-                      <input type="file" accept="image/png" data-art-upload="${esc(sl.name)}" hidden ${busy ? "disabled" : ""}>
-                      Upload PNG
+                      <input type="file" accept="${artIsPhoto ? "image/png,image/jpeg" : "image/png"}" data-art-upload="${esc(sl.name)}" hidden ${busy ? "disabled" : ""}>
+                      ${artIsPhoto ? "Upload a photo" : "Upload PNG"}
                     </label>
                   </div>
                 </div>`,
@@ -1640,7 +1742,8 @@ function paintLb() {
               .join("")}</div>`
           : ""
       }
-      ${lbTextForm(v, s, textSlots)}</aside></div>
+      ${lbTextForm(v, s, textSlots)}
+      ${s.slide_index === 1 ? lbCovers(v, imageSlots, artIsShape ? "Free" : creditTag(imgCost)) : ""}</aside></div>
     <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="xs muted">Arrow keys move. Escape closes.</span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
 }
 
@@ -1746,6 +1849,20 @@ async function updateSlideVisual(slotName, imageBase64) {
     const reroll = e.target.closest("[data-art-reroll]");
     if (reroll) {
       updateSlideVisual(reroll.dataset.artReroll, null);
+      return;
+    }
+    if (e.target.closest('[data-covers="make"]')) {
+      makeCovers();
+      return;
+    }
+    const coverUse = e.target.closest("[data-cover-use]");
+    if (coverUse) {
+      useCover(Number(coverUse.dataset.coverUse), false);
+      return;
+    }
+    const coverArt = e.target.closest("[data-cover-art]");
+    if (coverArt) {
+      useCover(Number(coverArt.dataset.coverArt), true);
       return;
     }
     const b = e.target.closest("[data-lb]");
@@ -2935,7 +3052,7 @@ function paintCredits() {
   const bal = Number(c.balance || 0);
   lbl.textContent = `${bal} AI ${bal === 1 ? "credit" : "credits"}`;
   btn.classList.toggle("is-low", bal <= 5);
-  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
+  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, photo_carousel: 10, slide_image: 2, slide_photo: 3 };
   const recent = (c.recent || []).slice(0, 6);
   const plans = c.plans || [];
   pop.innerHTML = `<div class="cred-head">
@@ -2952,7 +3069,9 @@ function paintCredits() {
         <div><dt>Find ideas &amp; rewrites</dt><dd>${creditTag(rates.extract_ideas)}</dd></div>
         <div><dt>Standard carousel</dt><dd>${rates.standard_carousel > 0 ? creditTag(rates.standard_carousel) : "Included"}</dd></div>
         <div><dt>Revibe 3D / 2D</dt><dd>${creditTag(rates.premium_carousel)}</dd></div>
+        <div><dt>Revibe Photo</dt><dd>${creditTag(rates.photo_carousel)}</dd></div>
         <div><dt>AI slide image / mascot</dt><dd>${creditTag(rates.slide_image)}</dd></div>
+        <div><dt>AI slide photo</dt><dd>${creditTag(rates.slide_photo)}</dd></div>
         <div><dt>Manual edits, Shapes &amp; ZIP</dt><dd>Free</dd></div>
       </dl>
       <span class="xs muted">Failed runs refund automatically.</span>
@@ -3018,7 +3137,7 @@ function fmtLedgerDay(iso) {
 
 function viewCreditsLedger(c, billing, checkoutState = "") {
   if (!c) return `<div class="wrap"><div class="empty"><h2>Couldn't load credits</h2></div></div>`;
-  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
+  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, photo_carousel: 10, slide_image: 2, slide_photo: 3 };
   const rows = c.recent || [];
   const plans = (billing && billing.plans) || c.plans || [];
   const topups = (billing && billing.topups) || c.topups || [];
@@ -3092,7 +3211,7 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
           <span class="badge" data-tone="${sub.status === "past_due" ? "err" : "info"}">${esc(accessLabel(c))}${sub.status === "past_due" ? " · past due" : ""}</span>
         </div>
         <strong class="ledger-big">${Number(c.balance || 0).toLocaleString()}</strong>
-        <p class="xs muted">Used only for Revibe 3D/2D carousels (${rates.premium_carousel} credits) and AI slide images or mascots (${rates.slide_image} credits).</p>
+        <p class="xs muted">Used only for Revibe 3D/2D carousels (${rates.premium_carousel} credits), Revibe Photo carousels (${rates.photo_carousel} credits), AI slide images or mascots (${rates.slide_image} credits) and AI slide photos (${rates.slide_photo} credits).</p>
         ${planCreditsNote}
         ${cancelNote}
       </section>
@@ -3109,7 +3228,9 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
           <div><dt>Rewrite an idea</dt><dd>${creditTag(rates.refine_idea)}</dd></div>
           <div><dt>Standard carousel</dt><dd>Included (0 AI credits)</dd></div>
           <div><dt>Revibe 3D / 2D carousel</dt><dd>${creditTag(rates.premium_carousel)}</dd></div>
+          <div><dt>Revibe Photo carousel</dt><dd>${creditTag(rates.photo_carousel)}</dd></div>
           <div><dt>AI slide image / mascot</dt><dd>${creditTag(rates.slide_image)}</dd></div>
+          <div><dt>AI slide photo</dt><dd>${creditTag(rates.slide_photo)}</dd></div>
           <div><dt>Manual edits, photos, Shapes &amp; ZIP</dt><dd>Free</dd></div>
         </dl>
       </section>
@@ -3341,7 +3462,7 @@ function clearWorkspaceState() {
   state.proposal = null;
   state.rc = null;
   state.arch = { key: null, draft: null, dirty: false };
-  state.create = { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", route: null, ytTitle: "", moreOpen: false };
+  state.create = { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false };
   tones.reset();
   brands.ui.brands = [];
   brands.ui.open = null;

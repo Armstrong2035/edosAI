@@ -124,6 +124,9 @@ function checkSlideType(
       `slide ${slideIndex} has unknown type "${type}" (known: ${Object.keys(types).join(", ")})`,
     );
   }
+  if (def.first_only && slideIndex !== 1) {
+    throw new SchemaViolation(`slide ${slideIndex} has type "${type}", which is only for slide 1`);
+  }
 
   for (const key of Object.keys(slide)) {
     if (NON_SLOT_KEYS.has(key) || def.slots.includes(key)) continue;

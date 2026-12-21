@@ -1,5 +1,5 @@
 {
-  "about": "The sample carousels of the Revibe theme form: the lesson of a talk on audience growth. The 3D, 2D and Shapes styles use the same 5 illustrated slides with their own art. scripts/render-theme-previews.ts reads this file.",
+  "about": "The sample carousels of the Revibe theme form: the lesson of a talk on audience growth. The 3D, 2D, Photo and Shapes styles use the same 5 illustrated slides with their own art. scripts/render-theme-previews.ts reads this file.",
   "brand": {
     "name": "Your Name",
     "handle": "@yourname",
@@ -88,6 +88,48 @@
         "item_4": "✗ Filler to fill a slot",
         "art": "clipboard-2d.webp",
         "art_brief": "A flat clipboard with a short checklist and one big green tick mark"
+      }
+    ],
+    "photo_flyer": [
+      {
+        "type": "purple_cow",
+        "headline": "Posting every day won't grow you.",
+        "twist": "The lesson of a 40-minute growth talk, in 5 slides.",
+        "art": "tired-photo.webp",
+        "art_brief": "scene: a tired young woman sits on her bed late at night, her face lit by her phone, in a dim room"
+      },
+      {
+        "type": "cast_point",
+        "headline": "Each post steals from the last one.",
+        "body": "Your audience sees only a few of your posts a week. Post daily and each one reaches fewer people.",
+        "art": "glasses-photo.webp",
+        "art_brief": "symbol: one water jug pours into a long row of glasses on a kitchen counter, each glass only a little full"
+      },
+      {
+        "type": "cast_flip",
+        "headline": "Good ideas travel. Filler stays home.",
+        "body": "The posts that grow you get saved and shared. That takes one clear idea, not a daily slot.",
+        "art": "bus-photo.webp",
+        "art_brief": "scene: two friends on a city bus at dusk, one shows the other something on her phone and both laugh"
+      },
+      {
+        "type": "speech_bubble",
+        "headline": "The myth everyone repeats.",
+        "quote": "“The algorithm rewards people who post every day.”",
+        "body": "It rewards posts that people finish. Daily posting helps only when each post earns the swipe.",
+        "art": "speaker-photo.webp",
+        "art_brief": "portrait: a confident older man with a grey beard in a small podcast studio, mid-sentence, headphones round his neck"
+      },
+      {
+        "type": "checklist",
+        "headline": "Post less, but post this.",
+        "lead": "Three posts a week is enough when each has:",
+        "item_1": "✓ One clear idea",
+        "item_2": "✓ A first line that stops you",
+        "item_3": "✓ A reason to save it",
+        "item_4": "✗ Filler to fill a slot",
+        "art": "notebook-photo.webp",
+        "art_brief": "symbol: a closed notebook, one sharp pencil and a cup of coffee on a sunny café table by a window"
       }
     ],
     "shapes_flyer": [

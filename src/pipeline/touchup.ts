@@ -8,21 +8,24 @@ import {
   listSlidesForVariant,
   recordVisionCheck,
   saveSlideRender,
+  setSlideAdditions,
   setSlideEdited,
   updateVariant,
   upsertSlide,
 } from "../db/repo.js";
-import { CREDIT_RATES } from "../credits/rates.js";
+import { slideImageCreditCost } from "../credits/rates.js";
 import { chargeCredits, InsufficientCreditsError, PlanRequiredError, refundCharge } from "../credits/store.js";
 import { stripChromaBackground } from "../llm/cutout.js";
+import { imageExtensionOf } from "../llm/imageType.js";
 import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { renderSlide, type RenderedSlide } from "../render/renderer.js";
 import { toAbsolute, toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
 import { nextShapeId, resolveShapeId, slotsForSlide } from "../templates/inject.js";
+import { sameCards, withCollage } from "../templates/collage.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
-import type { CarouselVariant, SlideContent, SlideRecord, SlotFit, TemplateRecord } from "../types.js";
+import type { CarouselVariant, SlideAddition, SlideContent, SlideRecord, SlotFit, TemplateRecord } from "../types.js";
 import { isDone, settleRun } from "./runner.js";
 
 /**
@@ -93,18 +96,49 @@ export function readSlotTexts(raw: unknown): Record<string, string> | string {
 /** Gives text slots of one slide new text by hand. The changed slots are marked as edited. */
 export function editSlideText(variantId: number, slideIndex: number, texts: Record<string, string>): Promise<TouchupResult> {
   return withSlide(variantId, slideIndex, async (ctx) => {
-    const { row, template } = ctx;
-    const type = typeof row.content_json.type === "string" ? row.content_json.type : undefined;
-    const textSlots = slotsForSlide(template.slot_schema, slideIndex, ctx.slideCount, type).filter(
-      (name) => template.slot_schema.slots[name]?.type !== "image",
-    );
-    const stray = Object.keys(texts).find((name) => !textSlots.includes(name));
-    if (stray) return fail("invalid", `slide ${slideIndex} has no text slot "${stray}"`);
+    const { row } = ctx;
+    const stray = strayTextSlot(ctx, texts);
+    if (stray) return fail("invalid", `slide ${ctx.row.slide_index} has no text slot "${stray}"`);
 
     const changed = Object.keys(texts).filter((name) => row.content_json[name] !== texts[name]);
     const edited = [...new Set([...row.edited, ...changed])];
     return applySlide(ctx, { ...row.content_json, ...texts }, edited);
   });
+}
+
+/**
+ * Gives text slots of one slide new text from the writer, such as a cover option. The text is
+ * the writer's again, so the slots lose their edited mark, and their addition marks are the new ones.
+ */
+export function applyWriterText(
+  variantId: number,
+  slideIndex: number,
+  texts: Record<string, string>,
+  additions: SlideAddition[],
+): Promise<TouchupResult> {
+  return withSlide(variantId, slideIndex, async (ctx) => {
+    const { row } = ctx;
+    const stray = strayTextSlot(ctx, texts);
+    if (stray) return fail("invalid", `slide ${row.slide_index} has no text slot "${stray}"`);
+
+    const edited = row.edited.filter((name) => !(name in texts));
+    const result = await applySlide(ctx, { ...row.content_json, ...texts }, edited);
+    if (result.ok) {
+      const kept = row.additions.filter((a) => !(a.slot in texts));
+      setSlideAdditions(row.id, [...kept, ...additions.filter((a) => a.slot in texts)]);
+    }
+    return result;
+  });
+}
+
+/** The first slot of `texts` that is not a text slot of the slide, or null. */
+function strayTextSlot(ctx: SlideContext, texts: Record<string, string>): string | null {
+  const { row, template } = ctx;
+  const type = typeof row.content_json.type === "string" ? row.content_json.type : undefined;
+  const textSlots = slotsForSlide(template.slot_schema, row.slide_index, ctx.slideCount, type).filter(
+    (name) => template.slot_schema.slots[name]?.type !== "image",
+  );
+  return Object.keys(texts).find((name) => !textSlots.includes(name)) ?? null;
 }
 
 /** Gives an image slot of one slide a new 3D visual: an upload, or a new one from the model. */
@@ -132,7 +166,9 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
       }
       delete content[mediaKey];
       const result = await applySlide(ctx, content, row.edited);
-      if (result.ok && typeof oldArt === "string" && oldArt) fs.rmSync(toAbsolute(oldArt), { force: true });
+      if (!result.ok) return result;
+      const coverUpdated = await refreshCollage(ctx);
+      if (coverUpdated && typeof oldArt === "string" && oldArt) fs.rmSync(toAbsolute(oldArt), { force: true });
       return result;
     }
 
@@ -142,14 +178,17 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
     const workspaceId = run?.workspace_id ?? null;
     let chargeId: number | null = null;
 
-    let png = change.upload ? stripChromaBackground(change.upload) : null;
-    if (!png) {
+    // A photo keeps its own background, so only a cutout upload loses a green or magenta screen.
+    const uploaded = change.upload && visualMode !== "photo" ? stripChromaBackground(change.upload) : change.upload;
+    let image = uploaded ?? null;
+    if (!image) {
       if (workspaceId !== null) {
+        const cost = slideImageCreditCost(visualMode);
         try {
           chargeId = chargeCredits(workspaceId, {
-            amount: CREDIT_RATES.slide_image,
-            action: "slide_image",
-            note: `New slide image (${template.name})`,
+            amount: cost.credits,
+            action: cost.action,
+            note: `New slide ${visualMode === "photo" ? "photo" : "image"} (${template.name})`,
             refType: "variant",
             refId: variantId,
           }).ledgerId;
@@ -166,20 +205,24 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
         brandName: template.slot_schema.group,
         characterBrief: template.slot_schema.visuals?.character_brief,
         characterSheetPath: characterSheetPath(template),
+        mood: run?.feel ?? "",
       });
       if (!art.ok) {
         if (workspaceId !== null && chargeId !== null) {
           refundCharge(workspaceId, chargeId, "Auto-refund: slide image failed");
         }
-        return fail("art_failed", `the 3D visual was not made. ${art.error.message}`);
+        return fail("art_failed", `the slide art was not made. ${art.error.message}`);
       }
-      png = art.pngBuffer;
+      image = art.imageBuffer;
     }
 
     // Each change gets a new file, so that a refused change leaves the old art in place.
-    const artFile = path.join(path.dirname(ctx.imageFile), `art-${pad2(slideIndex)}-${change.slot}-${Date.now()}.png`);
+    const artFile = path.join(
+      path.dirname(ctx.imageFile),
+      `art-${pad2(slideIndex)}-${change.slot}-${Date.now()}.${imageExtensionOf(image)}`,
+    );
     fs.mkdirSync(path.dirname(artFile), { recursive: true });
-    fs.writeFileSync(artFile, png);
+    fs.writeFileSync(artFile, image);
     content[mediaKey] = toStorageRelative(artFile);
 
     const result = await applySlide(ctx, content, row.edited);
@@ -188,11 +231,32 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
       if (workspaceId !== null && chargeId !== null) {
         refundCharge(workspaceId, chargeId, "Auto-refund: slide render failed");
       }
-    } else if (typeof oldArt === "string" && oldArt) {
-      fs.rmSync(toAbsolute(oldArt), { force: true });
+      return result;
     }
+    // A cover that still shows the old art keeps the old file.
+    const coverUpdated = await refreshCollage(ctx);
+    if (coverUpdated && typeof oldArt === "string" && oldArt) fs.rmSync(toAbsolute(oldArt), { force: true });
     return result;
   });
+}
+
+/**
+ * Fills the cards of a list cover again after the art of a later slide
+ * changed, and renders the cover. It returns false when the cover keeps its
+ * old cards because the render failed.
+ */
+async function refreshCollage(ctx: SlideContext): Promise<boolean> {
+  if (ctx.row.slide_index === 1) return true;
+  const rows = listSlidesForVariant(ctx.variant.id);
+  const coverRow = rows.find((r) => r.slide_index === 1);
+  if (!coverRow) return true;
+  const schema = ctx.template.slot_schema;
+  const cover = withCollage(schema, coverRow.content_json, rows.map((r) => r.content_json));
+  if (!cover || sameCards(schema, cover, coverRow.content_json)) return true;
+  const coverFile = coverRow.image_path ? toAbsolute(coverRow.image_path) : slideFileOf(ctx.variant, ctx.template, 1);
+  const result = await applySlide({ ...ctx, row: coverRow, imageFile: coverFile }, cover, coverRow.edited);
+  if (!result.ok) console.warn(`[touch-up] the cover of variant ${ctx.variant.id} kept its old cards: ${result.message}`);
+  return result.ok;
 }
 
 const pad2 = (n: number) => String(n).padStart(2, "0");

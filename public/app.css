@@ -840,6 +840,15 @@ dialog[open] { animation: dlg var(--dur-open) var(--ease-out); }
 .lb-art { padding: var(--s3); background: var(--subtle); border-radius: var(--r-ctl); display: grid; gap: var(--s2); }
 .lb-art .checker { width: 96px; height: 96px; }
 .lb-art .textarea { min-height: 68px; font-size: var(--fs-xs); padding: 6px 8px; }
+/* The other covers of slide 1 */
+.lb-covers { display: grid; gap: var(--s2); padding-top: var(--s4); border-top: 1px solid var(--border); }
+.lb-covers .sect-label { margin: 0; }
+.lb-cover-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s3); margin-top: var(--s2); }
+.lb-cover { margin: 0; display: grid; gap: var(--s2); align-content: start; min-width: 0; }
+/* The side panel is narrow, so the button text wraps in place of a push past the panel edge. */
+.lb-cover .btn { white-space: normal; text-align: center; padding-block: 6px; line-height: 1.25; }
+.lb-cover img { width: 100%; height: auto; display: block; border-radius: var(--r-ctl); border: 1px solid var(--border); }
+.lb-cover figcaption { display: grid; gap: 6px; }
 
 /* ---------- Account & Sign-in ---------- */
 .top-end { margin-left: auto; }

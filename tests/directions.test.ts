@@ -122,7 +122,7 @@ test("generate_slide_art produces a transparent cutout PNG in offline mock mode"
   assert.equal(out.ok, true);
   if (!out.ok) return;
 
-  const png = PNG.sync.read(out.pngBuffer);
+  const png = PNG.sync.read(out.imageBuffer);
   assert.equal(png.width, 512);
   assert.equal(png.height, 512);
   assert.equal(png.data[3], 0, "top-left corner is transparent");
@@ -249,7 +249,7 @@ test("Revibe compiler emits valid 3d_flyer and 2d_flyer templates that fit scrip
       rounded_corners: true,
       visual_mode: "3d_mascot",
       character_brief: "Luchador chilli pepper mascot",
-      character_sheet_base64: sheet.ok ? sheet.pngBuffer.toString("base64") : null,
+      character_sheet_base64: sheet.ok ? sheet.imageBuffer.toString("base64") : null,
       editions: ["3d_flyer", "2d_flyer", "shapes_flyer"],
     });
 
@@ -330,6 +330,39 @@ test("Revibe Shapes uses flat shape art in code with no mascot or character brie
   assert.match(shapes.schema.slots.art?.guidance ?? "", /calendar/);
 });
 
+test("Revibe Photo uses the same slide types with photo layouts, AI photos and no mascot", () => {
+  const input = parseBrandDirectionInput({
+    direction_id: "revibe",
+    brand_name: "Crumb House",
+    visual_mode: "3d_mascot",
+    character_brief: "A loaf of bread with a baker's hat",
+    editions: ["3d_flyer", "photo_flyer"],
+  });
+  const [flyer3d, photo] = compileRevibeDirection(input, (_edition, suffix) => `crumb-house-${suffix}`);
+  assert.ok(flyer3d && photo);
+  assert.equal(photo.slug, "crumb-house-revibe-photo");
+  assert.equal(photo.schema.name, "Crumb House — Revibe Photo");
+  assert.match(photo.schema.description ?? "", /AI photos/);
+  assert.deepEqual(photo.schema.visuals, { mode: "photo" });
+  assert.equal(photo.characterSheetBuffer, null);
+  assert.deepEqual(Object.keys(photo.schema.slide_types ?? {}), Object.keys(flyer3d.schema.slide_types ?? {}));
+
+  // The cover and the point slide put the photo under the whole slide. The cutout stage is gone.
+  assert.match(photo.html, /layout--purple_cow layout--photo-full/);
+  assert.match(photo.html, /layout--cast_point layout--photo-full/);
+  assert.match(photo.html, /class="photo-print"/);
+  assert.doesNotMatch(photo.html, /class="art-stage/);
+  assert.doesNotMatch(flyer3d.html, /photo-full/);
+
+  // A photo has no diagram and no mascot, so neither the writer rules nor the sample ask for one.
+  const rules = photo.schema.slots.art?.guidance ?? "";
+  for (const kind of ["portrait (", "scene (", "symbol ("]) assert.ok(rules.includes(kind), kind);
+  assert.doesNotMatch(rules, /diagram|mascot/);
+  assert.match(rules, /range of skin tones, ages and genders/);
+  const sampleKinds = photo.originalCopy.slides.filter((s) => s.art).map((s) => String(s.art).split(":")[0]);
+  assert.deepEqual(sampleKinds, ["scene", "scene", "symbol", "portrait", "symbol"]);
+});
+
 test("all four themes are live with 5 sample slides each and Revibe is marked premium", () => {
   const dirs = listDirections();
   assert.deepEqual(
@@ -343,7 +376,18 @@ test("all four themes are live with 5 sample slides each and Revibe is marked pr
   assert.match(revibe.usageNote ?? "", /more tokens/i);
   assert.equal(revibe.editions.find((e) => e.key === "3d_flyer")?.tokenTier, "premium");
   assert.equal(revibe.editions.find((e) => e.key === "2d_flyer")?.tokenTier, "premium");
+  assert.equal(revibe.editions.find((e) => e.key === "photo_flyer")?.tokenTier, "premium");
   assert.equal(revibe.editions.find((e) => e.key === "shapes_flyer")?.tokenTier, "standard");
+  // The style form shows the price of each style from these numbers.
+  assert.deepEqual(
+    revibe.editions.map((e) => [e.key, e.credits]),
+    [
+      ["3d_flyer", 6],
+      ["2d_flyer", 6],
+      ["photo_flyer", 10],
+      ["shapes_flyer", 0],
+    ],
+  );
 
   const compilers = {
     editorial_paper: compileEditorialPaperDirection,

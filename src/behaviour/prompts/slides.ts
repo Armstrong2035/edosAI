@@ -14,7 +14,7 @@
  * did not tie to a verse, and invented a wrong belief for each myth_truth
  * slide. The user decided that such additions are allowed, on one condition:
  * Edos shows each one. So the writer now lists them in "additions", and a
- * check in code (src/tools/write_slides/additions.ts) marks a quotation or a
+ * check in code (src/llm/additions.ts) marks a quotation or a
  * Bible reference that is not in the input text and that the writer did not
  * list.
  */
@@ -70,7 +70,7 @@ export const SLIDES_USER_PROMPT = `INPUT TEXT:
 {input_text}
 
 TEMPLATE SLOT SCHEMA:
-{slot_schema}{slide_types_block}{archetype_block}{guidance_block}{writing_style_block}
+{slot_schema}{slide_types_block}{archetype_block}{guidance_block}{writing_style_block}{feel_block}
 
 Decide the slide count within the given min/max range. Base
 this on how much content the input text supports. {fill_rule}
@@ -139,6 +139,19 @@ formal, or wordy, actively simplify the sentence structure while keeping the
 speaker's own vivid words and key phrases. Slot limits and truthfulness rules
 above still come first.
 {writing_style}`;
+
+/**
+ * The feel that the person asked for: one sentence about how the carousel must
+ * feel, such as "calm and hopeful" or "hard to scroll past". Added 2026-12-21,
+ * after the Revibe creator's lesson: give the AI the goal, not the camera settings.
+ */
+export const SLIDES_FEEL_BLOCK = `
+
+FEEL:
+The person wants this carousel to feel like this: {feel}
+Let the feel shape the hook, the word choice and every art brief (the light,
+the colours, the setting and the expressions). Never name the feel in a slide.
+Slot limits and truthfulness rules above still come first.`;
 
 /** The {reply_shape} for a template with slide roles. */
 export const SLIDES_ROLE_REPLY_SHAPE = `{

@@ -61,13 +61,18 @@ const revibeBundles = writeDirectionTemplates(
   parseBrandDirectionInput({ direction_id: "revibe", brand_name: "Bold Co", editions: ["3d_flyer", "shapes_flyer"] }),
   { targetRootDir: templatesDir },
 );
-assert.ok(paperBundle && revibeBundles.length === 2);
+const [photoBundle] = writeDirectionTemplates(
+  parseBrandDirectionInput({ direction_id: "revibe", brand_name: "Photo Co", editions: ["photo_flyer"] }),
+  { targetRootDir: templatesDir },
+);
+assert.ok(paperBundle && revibeBundles.length === 2 && photoBundle);
 syncTemplates();
 repo.assignUnownedTemplates(wsA);
 
 const paperTpl = repo.getTemplateBySlug(paperBundle.slug)!;
 const revibe3dTpl = repo.getTemplateBySlug(revibeBundles.find((b) => b.edition === "3d_flyer")!.slug)!;
 const revibeShapesTpl = repo.getTemplateBySlug(revibeBundles.find((b) => b.edition === "shapes_flyer")!.slug)!;
+const revibePhotoTpl = repo.getTemplateBySlug(photoBundle.slug)!;
 
 const app = express();
 app.use(express.json({ limit: "4mb" }));
@@ -164,6 +169,8 @@ test("a new workspace has no plan and no credits, can use no AI step, and templa
   assert.equal(list.find((t) => t.id === revibeShapesTpl.id)?.is_premium, false);
   assert.equal(list.find((t) => t.id === revibe3dTpl.id)?.credit_cost, 6);
   assert.equal(list.find((t) => t.id === revibe3dTpl.id)?.is_premium, true);
+  assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.credit_cost, 10);
+  assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.is_premium, true);
 });
 
 test("standard & text actions cost 0 AI credits and log to ledger; AI art actions charge 6 / 2 and refuse overspend atomically", async () => {
@@ -259,6 +266,42 @@ test("standard & text actions cost 0 AI credits and log to ledger; AI art action
   // Workspace B is completely untouched.
   assert.equal(getWorkspaceCredits(wsB).balance, 18);
   assert.equal(getWorkspaceCredits(wsB).standardUsed, 0);
+});
+
+test("a Revibe Photo carousel costs 10 AI credits, a new slide photo 3, and a restart gives the carousel charge back", async () => {
+  grantCredits(wsA, 13, "topup", "Photo pack");
+  const start = getWorkspaceCredits(wsA).balance;
+
+  const res = await fetch(`${base}/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ input_text: SHORT_INPUT, template_ids: [revibePhotoTpl.id], variants_per_template: 1 }),
+  });
+  assert.equal(res.status, 201);
+  const { id: runId } = (await res.json()) as { id: number };
+  assert.equal((await waitRun(runId))?.status, "complete");
+  assert.equal(getWorkspaceCredits(wsA).balance, start - 10);
+  assert.equal(getCreditSummary(wsA).recent.find((r) => r.kind !== "included")?.action, "photo_carousel");
+
+  const variant = repo.listVariantsForRun(runId)[0]!;
+  const reroll = await fetch(`${base}/variants/${variant.id}/slides/1/visual`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ slot: "art", visual_brief: "scene: a baker opens a bakery door at dawn" }),
+  });
+  assert.equal(reroll.status, 200);
+  assert.equal(getWorkspaceCredits(wsA).balance, start - 13);
+  assert.equal(getCreditSummary(wsA).recent[0]?.action, "slide_photo");
+
+  // A photo carousel that a restart cut off gets its charge back, as a 3D carousel does.
+  const cut = repo.createRun(wsA, SHORT_INPUT, [revibePhotoTpl.id], 1);
+  const cutVariant = repo.createVariant(cut.id, revibePhotoTpl.id, 0);
+  repo.setRunStatus(cut.id, "running");
+  grantCredits(wsA, 10, "topup", "Photo pack");
+  chargeCredits(wsA, { amount: 10, action: "photo_carousel", note: "Cut off", refType: "variant", refId: cutVariant.id });
+  const before = getWorkspaceCredits(wsA).balance;
+  assert.equal(failInterruptedVariants(), 1);
+  assert.equal(getWorkspaceCredits(wsA).balance, before + 10);
 });
 
 test("a plan's fair-use limit stops standard carousels, and a refund gives one back", () => {

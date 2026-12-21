@@ -12,6 +12,8 @@ import {
 } from "../db/repo.js";
 import { findBrandByName } from "../brands/store.js";
 import { isWritten, slotsForSlide, withFixedText, type BrandText } from "../templates/inject.js";
+import { withCollage } from "../templates/collage.js";
+import { imageExtensionOf } from "../llm/imageType.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { renderSlide, renderSlides, type RenderedSlide } from "../render/renderer.js";
 import { overflowDetail, slotFits } from "../render/fitReport.js";
@@ -40,6 +42,27 @@ function brandOf(
     toneKey: brand.tone_key,
     writingStyle: brand.writing_style,
   };
+}
+
+/**
+ * What the slide writer reads besides the input text: the archetype of the variant, the brand
+ * of the style with its tone, and the feel of the run. The cover options read the same.
+ */
+export function writerInputsFor(variant: CarouselVariant, template: TemplateRecord) {
+  // A deleted archetype leaves the key on the variant. The model then chooses.
+  // The style and its run are in one workspace, so the style names the workspace of the archetype.
+  const archetype =
+    variant.archetype && template.workspace_id !== null ? getArchetype(template.workspace_id, variant.archetype) : null;
+  const brand = brandOf(template);
+  const run = getRun(variant.run_id);
+  const compiledTone = compileTonePrompt({
+    workspaceId: template.workspace_id,
+    runToneKey: run?.tone_key ?? null,
+    brandToneKey: brand.toneKey,
+    brandWritingStyle: brand.writingStyle,
+    brandBrief: brand.brief,
+  });
+  return { archetype, brand, compiledTone, feel: run?.feel ?? "" };
 }
 
 /** Picks the slides that the layout checker reads, at the configured sample rate. */
@@ -73,19 +96,7 @@ export async function runVariantJob(
 ): Promise<void> {
   const templateHtml = readTemplateHtml(template);
   const outDir = variantDir(variant.run_id, template.slug, variant.variant_index);
-  // A deleted archetype leaves the key on the variant. The model then chooses.
-  // The style and its run are in one workspace, so the style names the workspace of the archetype.
-  const archetype =
-    variant.archetype && template.workspace_id !== null ? getArchetype(template.workspace_id, variant.archetype) : null;
-  const brand = brandOf(template);
-  const runToneKey = getRun(variant.run_id)?.tone_key ?? null;
-  const compiledTone = compileTonePrompt({
-    workspaceId: template.workspace_id,
-    runToneKey,
-    brandToneKey: brand.toneKey,
-    brandWritingStyle: brand.writingStyle,
-    brandBrief: brand.brief,
-  });
+  const { archetype, brand, compiledTone, feel } = writerInputsFor(variant, template);
 
   // --- 1. content -----------------------------------------------------------
   const written = await TOOLS.write_slides({
@@ -94,6 +105,7 @@ export async function runVariantJob(
     variantIndex: variant.variant_index,
     archetype,
     writingStyle: compiledTone,
+    feel,
   });
   // The runner records the message on the variant and marks it failed_validation.
   if (!written.ok) throw new Error(written.error.message);
@@ -146,18 +158,19 @@ export async function runVariantJob(
             brandName: template.slot_schema.group,
             characterBrief: template.slot_schema.visuals?.character_brief,
             characterSheetPath: sheetPath,
+            mood: feel,
           });
           if (!art.ok) {
             console.warn(
-              `[variant ${variant.id}] 3D visual failed for slide ${slide.slide_index}.${slotName}: ${art.error.message}`,
+              `[variant ${variant.id}] slide art failed for slide ${slide.slide_index}.${slotName}: ${art.error.message}`,
             );
             continue;
           }
           const artFile = path.join(
             outDir,
-            `art-${String(slide.slide_index).padStart(2, "0")}-${slotName}.png`,
+            `art-${String(slide.slide_index).padStart(2, "0")}-${slotName}.${imageExtensionOf(art.imageBuffer)}`,
           );
-          fs.writeFileSync(artFile, art.pngBuffer);
+          fs.writeFileSync(artFile, art.imageBuffer);
           slide[`_media_${slotName}`] = toStorageRelative(artFile);
           updated = true;
         }
@@ -166,6 +179,15 @@ export async function runVariantJob(
         }
       }),
     );
+  }
+
+  // --- 1c. The cards of a list cover show the art of the later slides ---------
+  const coverIndex = slides.findIndex((slide) => slide.slide_index === 1);
+  const cover = coverIndex >= 0 ? withCollage(template.slot_schema, slides[coverIndex]!, slides) : null;
+  if (cover) {
+    slides[coverIndex] = cover;
+    contentByIndex.set(1, cover);
+    upsertSlide(variant.id, 1, cover);
   }
 
   // --- 2. render + DOM overflow check ---------------------------------------

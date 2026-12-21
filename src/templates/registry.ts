@@ -5,10 +5,7 @@ import { deactivateMissingTemplates, listAllTemplates, upsertTemplate } from "..
 import { clearTemplateAssetCache, compileImageTemplate } from "./imageTemplate.js";
 import { embedFonts, fontListProblem } from "./fonts.js";
 import { BRAND_FIELD_PATTERN, BRAND_TEXT_FIELDS } from "./inject.js";
-import type { ArtMode, SlotSchema, TemplateKind, TemplateRecord } from "../types.js";
-
-/** The art modes that a template may declare in `visuals.mode`. */
-const ART_MODES: readonly ArtMode[] = ["3d_mascot", "3d_object", "2d_object", "shape_object"];
+import { ART_MODES, type SlotSchema, type TemplateKind, type TemplateRecord } from "../types.js";
 
 const REQUIRED_PLACEHOLDER = /\{\{\s*slide_role\s*\}\}/;
 const TYPE_PLACEHOLDER = /\{\{\s*slide_type\s*\}\}/;

@@ -1,6 +1,7 @@
 import { buildPaletteSwatches } from "./contrast.js";
 import { buildSurfaceTextureCss } from "./textures.js";
 import { SHAPE_IDS } from "../templates/shapes.js";
+import { CREDIT_RATES } from "../credits/rates.js";
 import type {
   BrandDirectionInput,
   CompiledTemplateBundle,
@@ -107,13 +108,13 @@ export const REVIBE_PALETTE_PRESETS: PalettePreset[] = [
 export const REVIBE_META: DesignDirectionMeta = {
   id: "revibe",
   name: "Revibe",
-  tagline: "Bold, flyer-style carousels with bright colours and 3D, 2D or flat shape art.",
+  tagline: "Bold, flyer-style carousels with bright colours and 3D, 2D, photo or flat shape art.",
   description:
-    "Bold, flyer-style carousels. Each slide gets its own bright colour, with 3D images, flat 2D illustrations or flat shape art, plus checklists, worked numbers and side-by-side comparisons.",
+    "Bold, flyer-style carousels. Each slide gets its own bright colour, with 3D images, flat 2D illustrations, AI photos or flat shape art, plus checklists, worked numbers and side-by-side comparisons.",
   tier: "premium",
   defaultTexture: "none",
   usageNote:
-    "Uses more tokens per carousel because 3D and 2D slides generate custom images. Pick Revibe Shapes for standard token usage.",
+    "Uses more tokens per carousel because 3D, 2D and Photo slides generate custom images. Pick Revibe Shapes for standard token usage.",
   fontPairings: REVIBE_FONT_PAIRINGS,
   palettePresets: REVIBE_PALETTE_PRESETS,
   editions: [
@@ -123,6 +124,7 @@ export const REVIBE_META: DesignDirectionMeta = {
       suffix: "revibe-3d",
       summary: "8 slide types with 3D images, checklists, quotes, worked numbers and side-by-side comparisons.",
       tokenTier: "premium",
+      credits: CREDIT_RATES.premium_carousel,
     },
     {
       key: "2d_flyer",
@@ -130,6 +132,15 @@ export const REVIBE_META: DesignDirectionMeta = {
       suffix: "revibe-2d",
       summary: "The same 8 slide types, with flat 2D illustrations in place of the 3D images.",
       tokenTier: "premium",
+      credits: CREDIT_RATES.premium_carousel,
+    },
+    {
+      key: "photo_flyer",
+      label: "Revibe Photo",
+      suffix: "revibe-photo",
+      summary: "The same 8 slide types, with AI photos: full-bleed photos under the hook, and photo cards on the coloured slides.",
+      tokenTier: "premium",
+      credits: CREDIT_RATES.photo_carousel,
     },
     {
       key: "shapes_flyer",
@@ -137,17 +148,20 @@ export const REVIBE_META: DesignDirectionMeta = {
       suffix: "revibe-shapes",
       summary: "The same 8 slide types, with flat shape art drawn in your slide colours. Fast, free and needs no image key.",
       tokenTier: "standard",
+      credits: CREDIT_RATES.standard_carousel,
     },
   ],
 };
 
 /**
  * How the art of an edition is drawn: Revibe Shapes draws flat vector shapes in code,
- * the 2D Flyer draws flat 2D illustrations, and the 3D Flyer draws 3D objects or the brand mascot.
+ * the 2D Flyer draws flat 2D illustrations, Revibe Photo makes photographs, and the
+ * 3D Flyer draws 3D objects or the brand mascot.
  */
 function artModeFor(input: BrandDirectionInput, edition: DirectionEditionKey): ArtMode {
   if (edition === "shapes_flyer") return "shape_object";
   if (edition === "2d_flyer") return "2d_object";
+  if (edition === "photo_flyer") return "photo";
   return input.visualMode === "3d_mascot" ? "3d_mascot" : "3d_object";
 }
 
@@ -189,6 +203,14 @@ const ART_KIND_NOTES: Record<Exclude<ArtKind, "mascot">, string> = {
 };
 
 /**
+ * The writer's rule for variety across the art of one carousel. Without it, the art of a
+ * carousel repeats one setting and one look of person (the Revibe creator had to ask for it by hand).
+ */
+const ART_VARIETY_RULE =
+  "Change the setting, the light and the main colour of the art from slide to slide (indoors and outdoors, city and country, day and night). " +
+  "When the art shows people, show a range of skin tones, ages and genders across the carousel, unless the input text names who they are.";
+
+/**
  * The writer's rules for the art brief of the 3D and the 2D Flyer. The brief starts with a kind
  * (see ART_KINDS), and the carousel mixes the kinds. generate_slide_art reads the kind.
  */
@@ -202,7 +224,27 @@ function buildArtGuidance(artName: string, mascotBrief: string): string {
     `Start with one kind, a colon, then a 1-sentence ${artName} prompt, for example "diagram: three blocks that climb like stairs, with an arrow up". ` +
     `Kinds: ${kinds.join("; ")}. ` +
     `Change the kind from slide to slide: never the same kind on two slides in a row, and at least three kinds in the carousel.${mascotRule} ` +
+    `${ART_VARIETY_RULE} ` +
     "Never ask for text, labels or background boxes in the image."
+  );
+}
+
+/** What each kind of photo shows, for the writer. A photo has no diagram and no mascot. */
+const PHOTO_KIND_NOTES: Record<Exclude<ArtKind, "mascot" | "diagram">, string> = {
+  portrait: "the head and shoulders of a type of person or of a historical or biblical figure, never a living, real person",
+  scene: "a real moment with one or two people, or a wide view of a place",
+  symbol: "a still life of one real object that stands for the point",
+};
+
+/** The writer's rules for the photo brief of Revibe Photo. generate_slide_art reads the kind. */
+function buildPhotoArtGuidance(): string {
+  const kinds = Object.entries(PHOTO_KIND_NOTES).map(([kind, note]) => `${kind} (${note})`);
+  return (
+    `Start with one kind, a colon, then a 1-sentence photo brief, for example "scene: a grandmother teaches a boy to knead dough in a sunlit kitchen". ` +
+    `Kinds: ${kinds.join("; ")}. ` +
+    "Use portrait or scene on slide 1, because a face or a moment stops the scroll. Never the same kind on two slides in a row. " +
+    `${ART_VARIETY_RULE} ` +
+    "Name real places, light and materials. Never ask for text, signs, logos or a collage in the photo."
   );
 }
 
@@ -239,6 +281,9 @@ const DOODLES = {
   arrow: `<svg viewBox="0 0 220 160"><path d="M16 28c44 4 100 18 134 66"/><path d="M116 98l38 2 4-38"/></svg>`,
 } as const;
 
+/** The cards of the list cover. Five cards fit in the arc at the width of a slide (see src/templates/collage.ts). */
+const COLLAGE_SLOTS = ["card_1", "card_2", "card_3", "card_4", "card_5"];
+
 /** Icons for the brand links on the close. */
 const LINK_ICONS = {
   handle: `<svg viewBox="0 0 32 32"><circle cx="16" cy="16" r="5.5"/><path d="M21.5 16v2.5a3.5 3.5 0 0 0 7 0V16a12.5 12.5 0 1 0-5 10"/></svg>`,
@@ -248,6 +293,7 @@ const LINK_ICONS = {
 /** The spot illustration in the top-right corner of each slide type. */
 const CORNER_DOODLE: Record<string, keyof typeof DOODLES> = {
   purple_cow: "bubbles",
+  list_cover: "dots",
   cast_point: "burst",
   cast_flip: "squiggle",
   speech_bubble: "circles",
@@ -255,6 +301,67 @@ const CORNER_DOODLE: Record<string, keyof typeof DOODLES> = {
   worked_sum: "burst",
   comparison: "squiggle",
 };
+
+/**
+ * The styles of the photo layouts of Revibe Photo. A full-bleed photo fills the whole slide
+ * under a dark shade at the foot, so the text and the footer on it are white.
+ */
+const PHOTO_CSS = `
+/* Revibe Photo: full-bleed photos under a shade, and photo cards on the ground. */
+.photo-full{
+  position:absolute;
+  left:-64px;
+  top:-64px;
+  width:1080px;
+  height:1350px;
+}
+.photo-full::after{
+  content:"";
+  position:absolute;
+  inset:0;
+  background:linear-gradient(180deg,rgba(0,0,0,0) 34%,rgba(0,0,0,0.5) 58%,rgba(0,0,0,0.84) 100%);
+}
+.layout--photo-full .fit{
+  position:relative;
+  z-index:1;
+}
+.layout--photo-full .fit--display,
+.layout--photo-full .fit--body{
+  color:#fff;
+}
+body[data-type="purple_cow"] .footer-bar,
+body[data-type="cast_point"] .footer-bar{
+  color:#fff;
+}
+.photo-img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:cover;
+  object-position:center;
+}
+.photo-card{
+  flex:none;
+  overflow:hidden;
+  border-radius:var(--r-outer);
+  box-shadow:0 18px 40px rgba(0,0,0,0.22);
+}
+.photo-print{
+  flex:none;
+  width:900px;
+  height:620px;
+  margin:30px auto 0;
+  border:14px solid var(--card-bg);
+  border-radius:var(--r-inner);
+  box-shadow:0 22px 48px rgba(0,0,0,0.28);
+  overflow:hidden;
+  transform:rotate(-2deg);
+}
+/* A photo fills its card on the list cover. */
+.collage-img{
+  object-fit:cover;
+  padding:0;
+}`;
 
 function buildRevibeHtml(params: {
   slug: string;
@@ -266,6 +373,8 @@ function buildRevibeHtml(params: {
   roundedCorners: boolean;
   pairing: FontPairingOption;
   palette: PaletteSwatch[];
+  /** Revibe Photo: the art is a photograph, so the art slides use the photo layouts. */
+  photo: boolean;
 }): string {
   const {
     slug,
@@ -277,6 +386,7 @@ function buildRevibeHtml(params: {
     roundedCorners,
     pairing,
     palette,
+    photo,
   } = params;
 
   const rOuter = roundedCorners ? "24px" : "0px";
@@ -306,7 +416,73 @@ function buildRevibeHtml(params: {
   const cornerDoodle = (type: string) =>
     `<div class="doodle doodle--corner" aria-hidden="true">${DOODLES[CORNER_DOODLE[type]!]}</div>`;
 
-  const artLayoutsHtml = `
+  const listCoverHtml = `
+  <!-- list_cover: Slide 1 of a list. A big number, the headline, and cards with the art of the later slides -->
+  <section class="layout layout--list_cover">
+    ${cornerDoodle("list_cover")}
+    <div class="fit fit--count" data-autofit data-slot="count" data-fit-min="120" style="height:290px;width:560px;font-size:280px;line-height:0.92">
+      <p>{{count}}</p>
+    </div>
+    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:84px;line-height:1.02;margin-top:12px">
+      <h1>{{headline}}</h1>
+    </div>
+    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="24" style="height:96px;font-size:36px;line-height:1.24;margin-top:16px;max-width:860px">
+      <p>{{twist}}</p>
+    </div>
+    <div class="collage">
+      ${COLLAGE_SLOTS.map((name) => `<div class="collage-card"><img class="collage-img" data-image-slot="${name}" src="{{${name}}}" alt=""></div>`).join("\n      ")}
+    </div>
+  </section>`;
+
+  // The speech bubble and the checklist are the same in both art styles, except for the art element.
+  const speechBubbleHtml = (artHtml: string, artNote: string) => `
+  <!-- 4. speech_bubble: headline + speech card + copy left, ${artNote} right -->
+  <section class="layout layout--speech_bubble">
+    ${cornerDoodle("speech_bubble")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
+      <h2>{{headline}}</h2>
+    </div>
+    <div class="split-row" style="margin-top:28px">
+      <div class="split-col split-col--copy" style="gap:34px">
+        <div class="speech-card">
+          <div class="fit fit--display-card" data-autofit data-slot="quote" data-fit-min="26" style="height:230px;font-size:42px;line-height:1.14;justify-content:center">
+            <p>{{quote}}</p>
+          </div>
+        </div>
+        <div class="fit fit--body" data-autofit data-slot="body" data-fit-min="24" style="height:310px;font-size:36px;line-height:1.28;justify-content:flex-start">
+          <p>{{body}}</p>
+        </div>
+      </div>
+      <div class="split-col split-col--art">
+${artHtml}
+      </div>
+    </div>
+  </section>`;
+
+  const checklistHtml = (artHtml: string, artNote: string) => `
+  <!-- 5. checklist: headline top, lead + ${artNote} left, 4 check items right -->
+  <section class="layout layout--checklist">
+    ${cornerDoodle("checklist")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
+      <h2>{{headline}}</h2>
+    </div>
+    <div class="split-row" style="margin-top:24px">
+      <div class="split-col" style="width:430px;gap:20px">
+        <div class="fit fit--body-bold" data-autofit data-slot="lead" data-fit-min="24" style="height:150px;font-size:36px;line-height:1.22;justify-content:flex-start">
+          <p>{{lead}}</p>
+        </div>
+${artHtml}
+      </div>
+      <div class="split-col" style="width:490px;gap:18px;justify-content:center">
+        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_1" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_1}}</p></div></div>
+        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_2" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_2}}</p></div></div>
+        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_3" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_3}}</p></div></div>
+        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_4" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_4}}</p></div></div>
+      </div>
+    </div>
+  </section>`;
+
+  const cutoutLayoutsHtml = `
   <!-- 1. purple_cow: Slide 1 thumbnail hero -->
   <section class="layout layout--purple_cow">
     ${cornerDoodle("purple_cow")}
@@ -361,54 +537,60 @@ function buildRevibeHtml(params: {
     </div>
   </section>
 
-  <!-- 4. speech_bubble: headline + speech card + copy left, 3D cutout right -->
-  <section class="layout layout--speech_bubble">
-    ${cornerDoodle("speech_bubble")}
-    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
-      <h2>{{headline}}</h2>
-    </div>
-    <div class="split-row" style="margin-top:28px">
-      <div class="split-col split-col--copy" style="gap:34px">
-        <div class="speech-card">
-          <div class="fit fit--display-card" data-autofit data-slot="quote" data-fit-min="26" style="height:230px;font-size:42px;line-height:1.14;justify-content:center">
-            <p>{{quote}}</p>
-          </div>
-        </div>
-        <div class="fit fit--body" data-autofit data-slot="body" data-fit-min="24" style="height:310px;font-size:36px;line-height:1.28;justify-content:flex-start">
-          <p>{{body}}</p>
-        </div>
-      </div>
-      <div class="split-col split-col--art">
-        <div class="art-stage art-stage--side">
+  ${speechBubbleHtml(`        <div class="art-stage art-stage--side">
           <img class="art-img" data-image-slot="art" src="{{art}}" alt="">
-        </div>
-      </div>
+        </div>`, "3D cutout")}
+
+  ${checklistHtml(`        <div class="art-stage" style="width:430px;height:520px">
+          <img class="art-img" data-image-slot="art" src="{{art}}" alt="">
+        </div>`, "3D cutout")}`;
+
+  // The photo layouts keep the slots and the box sizes of the cutout layouts. A photo fills a
+  // rectangle, so it goes under a shade behind the text, or into a card or a print on the ground.
+  const photoLayoutsHtml = `
+  <!-- 1. purple_cow (photo): a full-bleed photo, with the hook over a shade at the foot -->
+  <section class="layout layout--purple_cow layout--photo-full">
+    <div class="photo-full"><img class="photo-img" data-image-slot="art" src="{{art}}" alt=""></div>
+    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="50" style="height:330px;font-size:104px;line-height:1.02;margin-top:auto;justify-content:flex-end">
+      <h1>{{headline}}</h1>
+    </div>
+    <div class="fit fit--body" data-autofit data-slot="twist" data-fit-min="26" style="height:110px;font-size:40px;line-height:1.24;margin-top:18px;max-width:860px">
+      <p>{{twist}}</p>
     </div>
   </section>
 
-  <!-- 5. checklist: headline top, lead + 3D cutout left, 4 check items right -->
-  <section class="layout layout--checklist">
-    ${cornerDoodle("checklist")}
-    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:200px;font-size:78px;line-height:1.03">
+  <!-- 2. cast_point (photo): a full-bleed photo, with the point over a shade at the foot -->
+  <section class="layout layout--cast_point layout--photo-full">
+    <div class="photo-full"><img class="photo-img" data-image-slot="art" src="{{art}}" alt=""></div>
+    <div class="fit fit--display" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:230px;font-size:80px;line-height:1.03;margin-top:auto;justify-content:flex-end">
       <h2>{{headline}}</h2>
     </div>
-    <div class="split-row" style="margin-top:24px">
-      <div class="split-col" style="width:430px;gap:20px">
-        <div class="fit fit--body-bold" data-autofit data-slot="lead" data-fit-min="24" style="height:150px;font-size:36px;line-height:1.22;justify-content:flex-start">
-          <p>{{lead}}</p>
-        </div>
-        <div class="art-stage" style="width:430px;height:520px">
-          <img class="art-img" data-image-slot="art" src="{{art}}" alt="">
-        </div>
-      </div>
-      <div class="split-col" style="width:490px;gap:18px;justify-content:center">
-        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_1" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_1}}</p></div></div>
-        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_2" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_2}}</p></div></div>
-        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_3" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_3}}</p></div></div>
-        <div class="check-pill"><div class="fit fit--card-row" data-autofit data-slot="item_4" data-fit-min="24" style="height:106px;font-size:34px;line-height:1.2;justify-content:center"><p>{{item_4}}</p></div></div>
-      </div>
+    <div class="fit fit--body" data-autofit data-slot="body" data-fit-min="26" style="height:160px;font-size:38px;line-height:1.28;margin-top:20px;max-width:880px">
+      <p>{{body}}</p>
     </div>
-  </section>`;
+  </section>
+
+  <!-- 3. cast_flip (photo): headline top, a tilted print of the photo, copy below -->
+  <section class="layout layout--cast_flip">
+    ${cornerDoodle("cast_flip")}
+    <div class="fit fit--display fit--beside-doodle" data-autofit data-fit-measure="lines" data-slot="headline" data-fit-min="46" style="height:210px;font-size:78px;line-height:1.03">
+      <h2>{{headline}}</h2>
+    </div>
+    <div class="photo-print"><img class="photo-img" data-image-slot="art" src="{{art}}" alt=""></div>
+    <div class="fit fit--body" data-autofit data-slot="body" data-fit-min="26" style="height:170px;font-size:38px;line-height:1.28;margin-top:40px">
+      <p>{{body}}</p>
+    </div>
+  </section>
+
+  ${speechBubbleHtml(`        <div class="photo-card" style="width:460px;height:680px">
+          <img class="photo-img" data-image-slot="art" src="{{art}}" alt="">
+        </div>`, "photo card")}
+
+  ${checklistHtml(`        <div class="photo-card" style="width:430px;height:520px">
+          <img class="photo-img" data-image-slot="art" src="{{art}}" alt="">
+        </div>`, "photo card")}`;
+
+  const artLayoutsHtml = (photo ? photoLayoutsHtml : cutoutLayoutsHtml) + listCoverHtml;
 
   const textLayoutsHtml = `
   <!-- worked_sum: equation / cost breakdown card -->
@@ -481,7 +663,7 @@ function buildRevibeHtml(params: {
     </div>
   </section>`;
 
-  const allTypes = ["purple_cow", "cast_point", "cast_flip", "speech_bubble", "checklist", "worked_sum", "comparison", "cta_close"];
+  const allTypes = ["purple_cow", "list_cover", "cast_point", "cast_flip", "speech_bubble", "checklist", "worked_sum", "comparison", "cta_close"];
 
   const typeShowCss = allTypes
     .map((t) => `[data-type="${t}"] .layout--${t}{display:flex}`)
@@ -743,6 +925,51 @@ ${typeShowCss}
   object-position:center bottom;
   display:block;
 }
+/* The list cover: a big number, and the art of the later slides on cards in an arc (see src/templates/collage.ts). */
+.fit--count{
+  font-family:var(--font-display);
+  font-weight:${pairing.displayWeight};
+  letter-spacing:-0.04em;
+  color:var(--ink);
+  font-variant-numeric:lining-nums;
+}
+.collage{
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  width:952px;
+  height:420px;
+  margin-top:auto;
+}
+.collage-card{
+  flex:none;
+  width:212px;
+  height:266px;
+  margin:0 -26px;
+  border:8px solid var(--card-bg);
+  border-radius:var(--r-outer);
+  box-shadow:0 18px 40px rgba(0,0,0,0.28);
+  overflow:hidden;
+  transform-origin:50% 100%;
+}
+.collage-card:has(img[src^="data:image/gif"]){
+  display:none;
+}
+.collage-img{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  padding:14px;
+}
+.collage-card:nth-child(1){transform:translateY(58px) rotate(-14deg);z-index:1}
+.collage-card:nth-child(2){transform:translateY(16px) rotate(-7deg);z-index:2}
+.collage-card:nth-child(3){transform:rotate(0deg);z-index:3}
+.collage-card:nth-child(4){transform:translateY(16px) rotate(7deg);z-index:2}
+.collage-card:nth-child(5){transform:translateY(58px) rotate(14deg);z-index:1}
+${COLLAGE_SLOTS.map((_name, i) => `.collage-card:nth-child(${i + 1}){background:${palette[(i + 1) % palette.length]!.ground}}`).join("\n")}
+${photo ? PHOTO_CSS : ""}
+
 /* On the point slides, the edge of the slide cuts a wide picture. */
 .layout--cast_point .art-stage--side,
 .layout--speech_bubble .art-stage--side{
@@ -912,6 +1139,15 @@ ${textLayoutsHtml}
 `;
 }
 
+/** The words for the art of each art mode: in the style name, in the slide guidance and in the description. */
+const EDITION_WORDS: Record<ArtMode, { editionName: string; medium: string; artLabel: string }> = {
+  "3d_mascot": { editionName: "3D", medium: "3D", artLabel: "3D mascot" },
+  "3d_object": { editionName: "3D", medium: "3D", artLabel: "3D objects" },
+  "2d_object": { editionName: "2D", medium: "2D", artLabel: "2D illustrations" },
+  photo: { editionName: "Photo", medium: "photo", artLabel: "AI photos" },
+  shape_object: { editionName: "Shapes", medium: "flat shape", artLabel: "flat shape art" },
+};
+
 function buildRevibeSchema(params: {
   slug: string;
   input: BrandDirectionInput;
@@ -924,13 +1160,15 @@ function buildRevibeSchema(params: {
   const voice = buildVoicePrefix(input);
 
   const visualMode = artModeFor(input, edition);
-  const editionName = visualMode === "shape_object" ? "Shapes" : visualMode === "2d_object" ? "2D" : "3D";
-  const medium = visualMode === "shape_object" ? "flat shape" : visualMode === "2d_object" ? "2D" : "3D";
+  const { editionName, medium } = EDITION_WORDS[visualMode];
+  const photo = visualMode === "photo";
   const mascotBrief = visualMode === "3d_mascot" ? input.characterBrief?.trim() ?? "" : "";
   const artGuidance =
     visualMode === "shape_object"
       ? `Pick the one shape id from this list that fits this slide's point best (return only the id): ${SHAPE_IDS.join(", ")}.`
-      : buildArtGuidance(visualMode === "2d_object" ? "flat 2D illustration" : "3D studio cutout", mascotBrief);
+      : visualMode === "photo"
+        ? buildPhotoArtGuidance()
+        : buildArtGuidance(visualMode === "2d_object" ? "flat 2D illustration" : "3D studio cutout", mascotBrief);
 
   const slots: Record<string, SlotDef> = {
     headline: {
@@ -1053,22 +1291,42 @@ function buildRevibeSchema(params: {
       applies_to: "all_slides",
       guidance: artGuidance,
     },
+    count: {
+      type: "short_text",
+      soft_char_limit: 2,
+      applies_to: "slide_1_only",
+      guidance: "The number of things in the list, in digits only (for example \"7\"). It must equal the number of list slides that follow.",
+    },
+    ...Object.fromEntries(
+      COLLAGE_SLOTS.map((name): [string, SlotDef] => [name, { type: "image", applies_to: "slide_1_only", collage: true }]),
+    ),
   };
 
   const slideTypes: Record<string, SlideTypeDef> = {
     purple_cow: {
       slots: ["headline", "twist", "art"],
       guidance:
-        `Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected ${medium} visual belonging to the topic. A plain title card is a failure.${mascotBrief ? " The art is the mascot." : ""}`,
+        `Slide 1 thumbnail ONLY. Make it a purple cow: a strange, scroll-stopping claim + unexpected ${medium} visual belonging to the topic. A plain title card is a failure.${mascotBrief ? " The art is the mascot." : ""} For a list idea, use list_cover instead.`,
       soft_char_limits: { headline: 44 },
+    },
+    list_cover: {
+      slots: ["count", "headline", "twist", ...COLLAGE_SLOTS],
+      guidance:
+        "Slide 1 ONLY, in place of purple_cow, when the idea is a list: 3 to 7 things with one slide for each thing. The count is huge, so the headline names the things without the number (for example \"habits that keep a marriage strong\"). The cover shows the art of the later slides on small cards, so it has no art of its own.",
+      soft_char_limits: { headline: 60 },
+      first_only: true,
     },
     cast_point: {
       slots: ["headline", "body", "art"],
-      guidance: `Single point with copy on the left and ${medium} visual on the right.`,
+      guidance: photo
+        ? "Single point in white text over the foot of a full-bleed photo."
+        : `Single point with copy on the left and ${medium} visual on the right.`,
     },
     cast_flip: {
       slots: ["headline", "body", "art"],
-      guidance: `Single point with ${medium} visual on the left and copy on the right. Alternate with cast_point so layouts vary.`,
+      guidance: photo
+        ? "Single point with a photo print between the headline and the copy. Alternate with cast_point so layouts vary."
+        : `Single point with ${medium} visual on the left and copy on the right. Alternate with cast_point so layouts vary.`,
     },
     speech_bubble: {
       slots: ["headline", "quote", "body", "art"],
@@ -1093,12 +1351,7 @@ function buildRevibeSchema(params: {
     },
   };
 
-  const artLabel = {
-    "3d_mascot": "3D mascot",
-    "3d_object": "3D objects",
-    "2d_object": "2D illustrations",
-    shape_object: "flat shape art",
-  }[visualMode];
+  const { artLabel } = EDITION_WORDS[visualMode];
 
   return {
     template_id: slug,
@@ -1114,8 +1367,8 @@ function buildRevibeSchema(params: {
     palette,
     visuals: {
       mode: visualMode,
-      // Only the 3D Flyer can have a mascot, so 2D and Shapes never keep the character brief.
-      ...(visualMode !== "2d_object" && visualMode !== "shape_object" && input.characterBrief?.trim()
+      // Only the 3D Flyer can have a mascot, so 2D, Photo and Shapes never keep the character brief.
+      ...((visualMode === "3d_mascot" || visualMode === "3d_object") && input.characterBrief?.trim()
         ? { character_brief: input.characterBrief.trim() }
         : {}),
       ...(hasCharacterSheet ? { character_sheet: "character-sheet.png" } : {}),
@@ -1133,31 +1386,44 @@ function buildOriginalCopy(
   const action = input.website.trim() || input.handle.trim() || `Try ${brand} →`;
 
   const mode = artModeFor(input, edition);
-  const medium = mode === "2d_object" ? "2D" : "3D";
-  // The sample shows the mix of art kinds that the writer makes (see buildArtGuidance).
-  const coverKind = mode === "3d_mascot" && input.characterBrief?.trim() ? "mascot" : "symbol";
-  const artFor = (shapeId: string, desc: string) => (mode === "shape_object" ? shapeId : desc);
+  const medium = EDITION_WORDS[mode].medium;
+  // The sample shows the mix of art kinds that the writer makes (see buildArtGuidance and buildPhotoArtGuidance).
+  const coverKind = mode === "3d_mascot" && input.characterBrief?.trim() ? "mascot" : mode === "photo" ? "scene" : "symbol";
+  const artFor = (shapeId: string, desc: string, photoDesc = desc) =>
+    mode === "shape_object" ? shapeId : mode === "photo" ? photoDesc : desc;
   const slides = [
     {
       slide_index: 1,
       type: "purple_cow",
       headline: "36 hours for one honest result.",
       twist: `Why ${brand} refuses the ten-minute shortcut. Swipe for the proof.`,
-      art: artFor("ball_card", `${coverKind}: ${medium} studio sculpture metaphor for ${brand}`),
+      art: artFor(
+        "ball_card",
+        `${coverKind}: ${medium} studio sculpture metaphor for ${brand}`,
+        `scene: a maker at a workbench at dawn, absorbed in one careful piece of work for ${brand}`,
+      ),
     },
     {
       slide_index: 2,
       type: "cast_point",
       headline: "Built by craft, not templates.",
       body: "Most defaults look identical in two seconds. Specific work earns trust before the second slide.",
-      art: artFor("compass", `scene: ${medium} hands at work on one careful piece of craft for ${brand}`),
+      art: artFor(
+        "compass",
+        `scene: ${medium} hands at work on one careful piece of craft for ${brand}`,
+        "scene: two hands sand the edge of a wooden bowl in a bright workshop",
+      ),
     },
     {
       slide_index: 3,
       type: "cast_flip",
       headline: "Every part has one clear job.",
       body: "When nothing is filler, people read to the end and remember who made it.",
-      art: artFor("lightbulb", `diagram: ${medium} three gears in a row, each one turning the next`),
+      art: artFor(
+        "lightbulb",
+        `diagram: ${medium} three gears in a row, each one turning the next`,
+        "symbol: three brass gears on a workbench in warm window light",
+      ),
     },
     {
       slide_index: 4,
@@ -1165,7 +1431,11 @@ function buildOriginalCopy(
       headline: "Zero rush jobs.",
       quote: "“Why not ship the default version today?”",
       body: "Because fixing generic work later costs twice as much as doing it right once.",
-      art: artFor("chat_bubbles", `portrait: ${medium} doubtful customer with one raised eyebrow`),
+      art: artFor(
+        "chat_bubbles",
+        `portrait: ${medium} doubtful customer with one raised eyebrow`,
+        "portrait: a doubtful customer with one raised eyebrow at a shop counter",
+      ),
     },
     {
       slide_index: 5,
@@ -1176,7 +1446,11 @@ function buildOriginalCopy(
       item_2: "✓ Clear point of view",
       item_3: "✗ Hype adjectives",
       item_4: "✗ Washed-out filler",
-      art: artFor("clipboard", `symbol: ${medium} studio checklist prop for ${brand}`),
+      art: artFor(
+        "clipboard",
+        `symbol: ${medium} studio checklist prop for ${brand}`,
+        "symbol: a clipboard and a pencil on a pale oak table in soft daylight",
+      ),
     },
     {
       slide_index: 6,
@@ -1245,6 +1519,7 @@ export function compileRevibeDirection(
       roundedCorners: input.roundedCorners,
       pairing,
       palette,
+      photo: schema.visuals?.mode === "photo",
     });
 
     return {

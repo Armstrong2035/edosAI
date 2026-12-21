@@ -76,7 +76,7 @@ export const ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS = 1600;
 export const STUDY_MAX_OUTPUT_TOKENS = 5000;
 
 // The marks of slide text that goes beyond the input text
-// (src/tools/write_slides/additions.ts). A note of the writer is cut to this
+// (src/llm/additions.ts). A note of the writer is cut to this
 // many characters.
 export const ADDITION_NOTE_CHARS = 160;
 // A quotation counts as found in the input text when this share of its
@@ -96,3 +96,20 @@ export const STYLE_COPY_WORDS = 6;
 export const WRITING_STYLE_MAX_OUTPUT_TOKENS = 2000;
 // The longest writing style that a brand keeps. The slide writer reads all of it.
 export const MAX_WRITING_STYLE_CHARS = 2000;
+
+// The longest "feel" line of a run: one sentence that says how the carousel must feel.
+// The slide writer and the slide art read it.
+export const MAX_FEEL_CHARS = 160;
+
+// The number of other covers that write_cover_options writes for slide 1 of a finished carousel.
+// Each one takes its own angle (see src/behaviour/prompts/covers.ts).
+export const COVER_OPTION_COUNT = 3;
+
+// The picture of read_picture_style. The browser makes it a PNG with its long side at most
+// PICTURE_MAX_SIDE pixels, so the request stays small, and the server refuses a larger file.
+export const PICTURE_MAX_SIDE = 256;
+export const MAX_PICTURE_BYTES = 1024 * 1024;
+// The colours that the picture reader takes from a picture, for the five grounds of a style.
+export const PICTURE_COLOR_COUNT = 5;
+// The longest note of the picture reader. The style form shows it.
+export const PICTURE_NOTE_CHARS = 200;

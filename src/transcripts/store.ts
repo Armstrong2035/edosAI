@@ -38,6 +38,8 @@ export interface Transcript {
   variants: number;
   /** Optional per-transcript writing tone override. */
   tone_key: string | null;
+  /** How the runs of its ideas must feel, or null for no wish. */
+  feel: string | null;
   created_at: string;
 }
 
@@ -81,6 +83,7 @@ interface SourceRow {
   template_ids: string | null;
   variants: number | null;
   tone_key: string | null;
+  feel: string | null;
   created_at: string;
 }
 
@@ -104,6 +107,7 @@ function toTranscript(r: SourceRow): Transcript {
     template_ids: r.template_ids ? idList(r.template_ids) : [],
     variants: r.variants ?? 1,
     tone_key: r.tone_key ?? null,
+    feel: r.feel ?? null,
     created_at: r.created_at,
   };
 }
@@ -139,11 +143,12 @@ export function createTranscript(input: {
   templateIds: number[];
   variants: number;
   toneKey?: string | null;
+  feel?: string | null;
 }): number {
   const info = db()
     .prepare(
-      `INSERT INTO sources (workspace_id, text, title, timed, segments, sections, template_ids, variants, tone_key)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO sources (workspace_id, text, title, timed, segments, sections, template_ids, variants, tone_key, feel)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       input.workspaceId,
@@ -155,6 +160,7 @@ export function createTranscript(input: {
       JSON.stringify(input.templateIds),
       input.variants,
       input.toneKey || null,
+      input.feel || null,
     );
   return Number(info.lastInsertRowid);
 }

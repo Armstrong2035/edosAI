@@ -140,3 +140,60 @@ Composition:
 - Invented, stylised people: never the likeness of a real, living person.
 - The whole group inside the canvas with generous margin around all four borders so the outer backdrop connects continuously around the silhouette.
 - Zero words, letters or numbers anywhere in the artwork.`;
+
+/**
+ * Added after the prompt of a slide image when the person gave the run a feel
+ * (see SLIDES_FEEL_BLOCK). 2026-12-21: the goal steers the image, not camera words.
+ */
+export const ART_MOOD_BLOCK = `
+
+Mood of the whole carousel (let it set the light, the colours and the expressions, inside the style rules above):
+{mood}`;
+
+/**
+ * Revibe Photo (2026-12-21): full photographs, not cutouts. The Revibe creator's best
+ * carousels used real-looking photos of people and places, with the text over a calm
+ * part of the photo. These prompts make one opaque photo for each slide.
+ */
+export const PHOTO_STYLE_BLOCK = `Editorial documentary photograph with natural light and real textures, true-to-life colour, the look of a full-frame camera with a 35mm or 50mm lens and a gentle depth of field. No filters, no HDR look, no illustration, no 3D render, no collage, no frame, no border. Zero text, zero letters, zero numbers, zero signs, zero logos, zero watermarks.`;
+
+export const PHOTO_COMPOSITION_RULE = `- Vertical 4:5 framing with the main subject in the middle band of the frame.
+- The top fifth and the bottom third stay calm and simple (sky, wall, floor, water or soft shadow), because text sits over them.`;
+
+export const SLIDE_PHOTO_PORTRAIT_PROMPT = `Create one photograph for a social carousel slide: a portrait of one person from the chest up.
+
+Person and moment for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One person with a clear, natural expression, and one or two details of clothing or setting that say who they are.
+- An invented person: never the likeness of a real, living person. A historical or biblical figure is an artistic depiction, not a copy of a known painting or photo.`;
+
+export const SLIDE_PHOTO_SCENE_PROMPT = `Create one photograph for a social carousel slide: people in one clear moment, or a wide view of a place.
+
+Moment or place for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One clear action or one clear view that reads in under one second.
+- Invented people: never the likeness of a real, living person.`;
+
+export const SLIDE_PHOTO_STILL_LIFE_PROMPT = `Create one photograph for a social carousel slide: a still life of one object that stands for the idea of the slide.
+
+Object and idea for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One object on a real surface, in real light, with room around it.`;

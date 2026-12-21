@@ -2,10 +2,13 @@ import fs from "node:fs";
 import { imagesEnabled } from "../../config.js";
 import {
   ART_MEDIUM_2D,
+  ART_MOOD_BLOCK,
   ART_MEDIUM_3D,
   CHARACTER_SHEET_PROMPT,
   CHROMA_GREEN_BACKDROP_RULE,
   CHROMA_MAGENTA_BACKDROP_RULE,
+  PHOTO_COMPOSITION_RULE,
+  PHOTO_STYLE_BLOCK,
   REVIBE_2D_STYLE_BLOCK,
   REVIBE_3D_STYLE_BLOCK,
   SLIDE_ART_2D_OBJECT_PROMPT,
@@ -14,17 +17,21 @@ import {
   SLIDE_ART_OBJECT_PROMPT,
   SLIDE_ART_PORTRAIT_PROMPT,
   SLIDE_ART_SCENE_PROMPT,
+  SLIDE_PHOTO_PORTRAIT_PROMPT,
+  SLIDE_PHOTO_SCENE_PROMPT,
+  SLIDE_PHOTO_STILL_LIFE_PROMPT,
 } from "../../behaviour/prompts/visuals.js";
 import { fillPrompt } from "../../llm/fill.js";
 import type { ArtMode } from "../../types.js";
-import { generateTransparentImage } from "../../llm/openai.js";
+import { generatePhotoImage, generateTransparentImage } from "../../llm/openai.js";
 import { failure, messageOf, type Failure } from "../contract.js";
 import { readArtBrief, type ArtBrief } from "./brief.js";
-import { generateMockArtPng } from "./mock.js";
+import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
 
 /**
  * generate_slide_art: renders one transparent cutout PNG for a slide's
- * `"image"` slot, or a 3D brand character sheet during brand setup.
+ * `"image"` slot, one full JPEG photo for a slide of Revibe Photo, or a 3D
+ * brand character sheet during brand setup.
  * The kind label at the start of the slide's brief (see `readArtBrief`) picks
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
  * in the 3D or the flat 2D style of the template.
@@ -44,13 +51,16 @@ export interface Input {
   characterBrief?: string;
   /** Optional absolute path to the brand's saved 3D character sheet PNG. */
   characterSheetPath?: string | null;
+  /** How the person wants the carousel to feel (the "feel" of the run), or "" for no wish. */
+  mood?: string;
   mock?: boolean;
 }
 
 export type Output =
   | {
       ok: true;
-      pngBuffer: Buffer;
+      /** A PNG cutout, or a JPEG photo in the photo mode. src/llm/imageType.ts reads which. */
+      imageBuffer: Buffer;
       prompt: string;
       mocked: boolean;
     }
@@ -70,7 +80,24 @@ const PROMPT_FOR_KIND = {
   scene: SLIDE_ART_SCENE_PROMPT,
 } as const;
 
+/** The photo prompt of each kind in the photo mode. readArtBrief gives a photo no mascot and no diagram. */
+const PHOTO_PROMPT_FOR_KIND = {
+  portrait: SLIDE_PHOTO_PORTRAIT_PROMPT,
+  scene: SLIDE_PHOTO_SCENE_PROMPT,
+  symbol: SLIDE_PHOTO_STILL_LIFE_PROMPT,
+} as const;
+
+function buildPhotoPrompt(brief: ArtBrief): string {
+  const kind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
+  return fillPrompt(PHOTO_PROMPT_FOR_KIND[kind], {
+    visual_brief: brief.subject,
+    style_block: PHOTO_STYLE_BLOCK,
+    composition_rule: PHOTO_COMPOSITION_RULE,
+  });
+}
+
 function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string): string {
+  if (input.mode === "photo") return buildPhotoPrompt(brief);
   const flat = input.mode === "2d_object";
   const styleBlock = flat ? REVIBE_2D_STYLE_BLOCK : REVIBE_3D_STYLE_BLOCK;
 
@@ -108,7 +135,9 @@ export function buildArtPrompt(input: Input, brief: ArtBrief): string {
       backdrop_rule: backdropRule,
     });
   }
-  return buildSlideArtPrompt(input, brief, backdropRule);
+  const mood = input.mood?.trim() ?? "";
+  const prompt = buildSlideArtPrompt(input, brief, backdropRule);
+  return mood ? prompt + fillPrompt(ART_MOOD_BLOCK, { mood }) : prompt;
 }
 
 export async function run(input: Input): Promise<Output> {
@@ -116,13 +145,21 @@ export async function run(input: Input): Promise<Output> {
   const prompt = buildArtPrompt(input, brief);
   const isMascot = input.kind === "character_sheet" || brief.kind === "mascot";
 
+  const photo = input.kind === "slide_art" && input.mode === "photo";
   if (input.mock || !imagesEnabled) {
+    const seed = `${input.brandName ?? ""}:${input.visualBrief}`;
     return {
       ok: true,
-      pngBuffer: generateMockArtPng(`${input.brandName ?? ""}:${input.visualBrief}`, isMascot),
+      imageBuffer: photo ? generateMockPhotoPng(seed) : generateMockArtPng(seed, isMascot),
       prompt,
       mocked: true,
     };
+  }
+
+  if (photo) {
+    const res = await generatePhotoImage({ tool: "generate_slide_art", prompt });
+    if (!res.ok) return failure(res.code === "refused" ? "refused" : "failed", res.message);
+    return { ok: true, imageBuffer: res.imageBuffer, prompt, mocked: false };
   }
 
   try {
@@ -147,7 +184,7 @@ export async function run(input: Input): Promise<Output> {
     if (!res.ok) {
       return failure(res.code === "refused" ? "refused" : "failed", res.message);
     }
-    return { ok: true, pngBuffer: res.pngBuffer, prompt, mocked: false };
+    return { ok: true, imageBuffer: res.imageBuffer, prompt, mocked: false };
   } catch (err) {
     return failure("failed", messageOf(err));
   }

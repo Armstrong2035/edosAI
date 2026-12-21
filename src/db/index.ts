@@ -59,6 +59,10 @@ export function db(): Database.Database {
   if (!runColumns.some((c) => c.name === "tone_key")) {
     handle.exec(`ALTER TABLE generation_runs ADD COLUMN tone_key TEXT`);
   }
+  // Migration for runs from before the feel of a run.
+  if (!runColumns.some((c) => c.name === "feel")) {
+    handle.exec(`ALTER TABLE generation_runs ADD COLUMN feel TEXT`);
+  }
   // Migration for databases from before the board of My Carousels.
   if (!runColumns.some((c) => c.name === "posted_at")) {
     handle.exec(`ALTER TABLE generation_runs ADD COLUMN posted_at TEXT`);
@@ -75,6 +79,7 @@ export function db(): Database.Database {
     ["template_ids", "TEXT"],
     ["variants", "INTEGER NOT NULL DEFAULT 1"],
     ["tone_key", "TEXT"],
+    ["feel", "TEXT"],
   ];
   for (const [name, type] of addSource) {
     if (!sourceColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE sources ADD COLUMN ${name} ${type}`);

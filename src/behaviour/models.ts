@@ -25,6 +25,8 @@ export const FIND_ARCS_TEMPERATURE = 0.2;
 export const REFINE_IDEA_TEMPERATURE = 0.3;
 export const WRITE_SLIDES_TEMPERATURE = 0.8;
 export const REWRITE_SLOT_TEMPERATURE = 0.3;
+// The cover options must differ from the cover and from each other, so a wide spread.
+export const WRITE_COVER_OPTIONS_TEMPERATURE = 0.9;
 
 // The carousel intelligence module: steady text-fallback deconstruction and
 // analytical synthesis across outlier posts.
@@ -41,6 +43,7 @@ export const VISION_MODEL = "gpt-5.4-mini";
 // non-reasoning model such as gpt-4o.
 export const CHECK_SLIDE_TEMPERATURE: number | null = null;
 export const ANALYZE_CAROUSEL_TEMPERATURE: number | null = null;
+export const READ_PICTURE_STYLE_TEMPERATURE: number | null = null;
 
 // How closely the layout checker looks at the image. "low" downsamples the
 // image and hides a clipped character, which is one of the faults this pass
@@ -50,3 +53,9 @@ export const VISION_DETAIL: "auto" | "low" | "high" = "high";
 // 3D cutout visuals and brand mascot sheets for image slots (OpenAI GPT Image).
 export const IMAGE_MODEL = "gpt-image-2";
 export const IMAGE_QUALITY: "low" | "medium" | "high" = "low";
+// The full photos of Revibe Photo. A real-looking photo needs more detail than a cutout:
+// at "low", faces and hands look wrong. Each photo costs about 4x a "low" cutout, so a
+// Photo carousel has its own credit price (src/credits/rates.ts).
+export const PHOTO_IMAGE_QUALITY: "low" | "medium" | "high" = "medium";
+// Portrait, so that the photo fills a 4:5 slide with a small crop. No environment variable.
+export const PHOTO_IMAGE_SIZE = "1024x1536" as const;

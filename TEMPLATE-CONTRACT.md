@@ -213,6 +213,11 @@ fills only the slots of that type.
 - `guidance` on a type tells the model what a slide of that type is for.
 - `applies_to` has no effect in a typed template, so you can leave it out.
 - The order of the types is their usual order in a set.
+- `"first_only": true` on a type makes it a type for slide 1 only, such as a second kind of
+  cover. Validation rejects it on a later slide.
+- An `image` slot with `"collage": true` is a card of a cover that shows the art of a later
+  slide. Edos fills the cards from the middle out, and the model never writes them. An empty
+  card gets a 1x1 GIF, so hide its frame with `:has(img[src^="data:image/gif"])`.
 
 The model returns an ordered list of slides. Each slide has a `type` and its slots:
 

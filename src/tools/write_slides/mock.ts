@@ -42,12 +42,13 @@ function packSentences(pool: string[], startAt: number, limit: number): string {
 
 /**
  * Picks a type for a mock slide. The first declared type opens the set, the
- * last declared type closes it, and the others take turns in between.
+ * last declared type closes it, and the others take turns in between. A type
+ * for slide 1 only never takes a later turn.
  */
-function mockTypeFor(types: string[], slideIndex: number, slideCount: number): string {
+function mockTypeFor(schema: SlotSchema, types: string[], slideIndex: number, slideCount: number): string {
   if (slideIndex === 1 || types.length === 1) return types[0]!;
   if (slideIndex === slideCount && types.length > 1) return types[types.length - 1]!;
-  const middle = types.slice(1, -1);
+  const middle = types.slice(1, -1).filter((type) => !schema.slide_types?.[type]?.first_only);
   if (middle.length === 0) return types[0]!;
   return middle[(slideIndex - 2) % middle.length]!;
 }
@@ -85,7 +86,7 @@ export function generateMockContent(
     const slideType = planned
       ? planned[slideIndex - 1]
       : types.length
-        ? mockTypeFor(types, slideIndex, slideCount)
+        ? mockTypeFor(schema, types, slideIndex, slideCount)
         : undefined;
     if (slideType) slide.type = slideType;
 

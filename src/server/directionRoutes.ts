@@ -2,6 +2,7 @@ import express from "express";
 import { directionBrandName, getBrandPhotoDataUri, saveDirectionBrand } from "../brands/service.js";
 import { findBrandByName } from "../brands/store.js";
 import { BrandError } from "../brands/types.js";
+import { MAX_PICTURE_BYTES } from "../behaviour/limits.js";
 import { config, imagesEnabled } from "../config.js";
 import { CREDIT_RATES } from "../credits/rates.js";
 import { chargeCredits, refundCharge } from "../credits/store.js";
@@ -73,8 +74,67 @@ directionApi.post("/character-sheet", async (req, res) => {
   }
 
   res.json({
-    image_data_url: `data:image/png;base64,${out.pngBuffer.toString("base64")}`,
+    image_data_url: `data:image/png;base64,${out.imageBuffer.toString("base64")}`,
     mocked: out.mocked,
+  });
+});
+
+const PNG_DATA_URL = /^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/;
+
+/**
+ * Reads the look of one picture for the style form: { direction_id, image_base64 }, with the
+ * picture as a small PNG data URL. It answers with the colours of the picture, and the font
+ * pairing, the texture and the corners of the theme that fit it. It needs a plan, and it takes
+ * no AI credits.
+ */
+directionApi.post("/read-picture", async (req, res) => {
+  const body = (req.body ?? {}) as { direction_id?: unknown; image_base64?: unknown };
+  const direction = listDirections().find((d) => d.id === body.direction_id);
+  if (!direction) {
+    res.status(400).json({ error: "Choose a theme first." });
+    return;
+  }
+  const match = PNG_DATA_URL.exec(typeof body.image_base64 === "string" ? body.image_base64.trim() : "");
+  if (!match) {
+    res.status(400).json({ error: "Send the picture as a PNG data URL." });
+    return;
+  }
+  const png = Buffer.from(match[1]!, "base64");
+  if (png.byteLength === 0 || png.byteLength > MAX_PICTURE_BYTES) {
+    res.status(413).json({ error: `The picture must be a PNG of at most ${Math.round(MAX_PICTURE_BYTES / 1024)} KB.` });
+    return;
+  }
+
+  const ws = workspaceOf(res);
+  let chargeId = 0;
+  try {
+    chargeId = chargeCredits(ws, {
+      amount: CREDIT_RATES.picture_style,
+      action: "picture_style",
+      note: `Style from a picture (${direction.name})`,
+    }).ledgerId;
+  } catch (err) {
+    if (sendCreditError(res, err)) return;
+    throw err;
+  }
+
+  const read = await TOOLS.read_picture_style({
+    png,
+    fontPairings: direction.fontPairings.map(({ id, label, note }) => ({ id, label, note })),
+    textures: SURFACE_TEXTURES.map(({ id, label, note }) => ({ id, label, note })),
+  });
+  if (!read.ok) {
+    refundCharge(ws, chargeId, "Auto-refund: the picture was not read");
+    res.status(read.error.code === "bad_picture" ? 400 : 502).json({ error: read.error.message });
+    return;
+  }
+  res.json({
+    colors: read.colors,
+    font_pairing_id: read.fontPairingId,
+    surface_texture: read.surfaceTexture,
+    rounded_corners: read.roundedCorners,
+    note: read.note,
+    mocked: read.mocked,
   });
 });
 
@@ -135,7 +195,7 @@ directionApi.post("/compile", async (req, res) => {
         visualBrief: input.characterBrief,
       });
       if (sheet.ok) {
-        input.characterSheetBase64 = sheet.pngBuffer.toString("base64");
+        input.characterSheetBase64 = sheet.imageBuffer.toString("base64");
       } else {
         refundCharge(ws, sheetCharge.ledgerId, "Auto-refund: 3D mascot sheet failed");
       }

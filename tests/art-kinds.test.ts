@@ -7,13 +7,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseBrandDirectionInput } from "../src/directions/registry.js";
 import { compileRevibeDirection } from "../src/directions/revibe.js";
+import { PNG } from "pngjs";
 import { TOOLS } from "../src/tools/registry.js";
 import type { ArtMode } from "../src/types.js";
 
 const MASCOT = "A loaf of bread with a baker's hat";
 
-async function promptFor(mode: ArtMode, visualBrief: string, characterBrief?: string): Promise<string> {
-  const out = await TOOLS.generate_slide_art({ kind: "slide_art", mode, visualBrief, characterBrief, mock: true });
+async function promptFor(mode: ArtMode, visualBrief: string, characterBrief?: string, mood?: string): Promise<string> {
+  const out = await TOOLS.generate_slide_art({ kind: "slide_art", mode, visualBrief, characterBrief, mood, mock: true });
   assert.ok(out.ok, JSON.stringify(out.ok ? "" : out.error));
   return out.prompt;
 }
@@ -53,6 +54,41 @@ test("a brief with no kind keeps the old art: the mascot in a mascot style, else
   assert.match(await promptFor("3d_object", "A golden key in a lock"), /3D studio visual metaphor cutout/);
 });
 
+test("the feel of the run reaches each slide image as its mood", async () => {
+  const withMood = await promptFor("3d_object", "symbol: a lit candle", undefined, "calm and hopeful");
+  assert.match(withMood, /Mood of the whole carousel[^\n]*:\ncalm and hopeful$/);
+  assert.doesNotMatch(await promptFor("3d_object", "symbol: a lit candle"), /Mood of the whole carousel/);
+});
+
+test("the photo mode makes a photograph of each kind, and turns a diagram or a mascot into a still life", async () => {
+  const portrait = await promptFor("photo", "portrait: a tired farmer at dawn with a hoe on one shoulder");
+  assert.match(portrait, /a portrait of one person from the chest up/);
+  assert.match(portrait, /Editorial documentary photograph/);
+  assert.match(portrait, /The top fifth and the bottom third stay calm/);
+  assert.match(portrait, /\na tired farmer at dawn/);
+  assert.doesNotMatch(portrait, /Stylized 3D studio vinyl|Flat 2D editorial spot illustration|backdrop/i);
+
+  assert.match(await promptFor("photo", "scene: two friends share one umbrella in the rain"), /people in one clear moment/);
+  for (const brief of ["diagram: three blocks that climb like stairs", "mascot: a loaf waves", "a golden key in a lock"]) {
+    assert.match(await promptFor("photo", brief), /a still life of one object/, brief);
+  }
+
+  const withMood = await promptFor("photo", "symbol: a lit candle", undefined, "calm and hopeful");
+  assert.match(withMood, /Mood of the whole carousel[^\n]*:\ncalm and hopeful$/);
+});
+
+test("the photo mode returns an opaque photo, and the other modes a cutout", async () => {
+  const photo = await TOOLS.generate_slide_art({ kind: "slide_art", mode: "photo", visualBrief: "scene: a market", mock: true });
+  const cutout = await TOOLS.generate_slide_art({ kind: "slide_art", mode: "2d_object", visualBrief: "symbol: a key", mock: true });
+  assert.ok(photo.ok && cutout.ok);
+  const alphaOf = (bytes: Buffer) => {
+    const png = PNG.sync.read(bytes);
+    return png.data[3];
+  };
+  assert.equal(alphaOf(photo.imageBuffer), 255, "the corner of a photo is not see-through");
+  assert.equal(alphaOf(cutout.imageBuffer), 0, "the corner of a cutout is see-through");
+});
+
 test("a mascot label in a style with no mascot draws a symbol", async () => {
   const prompt = await promptFor("2d_object", "mascot: a cheerful loaf waves hello");
   assert.match(prompt, /isolated flat 2D illustration of a visual metaphor/);
@@ -74,6 +110,9 @@ test("the Revibe writer rules list the art kinds, and the mascot only in the sty
   for (const kind of ["mascot (", "symbol (", "diagram (", "portrait (", "scene ("]) assert.ok(rules3d.includes(kind), kind);
   assert.match(rules3d, /Use mascot on slide 1/);
   assert.match(rules3d, /never the same kind on two slides in a row/);
+  // The variety rule: the setting and the people change from slide to slide.
+  assert.match(rules3d, /Change the setting, the light and the main colour/);
+  assert.match(rules3d, /range of skin tones, ages and genders/);
   assert.match(flyer3d.schema.slide_types?.purple_cow?.guidance ?? "", /The art is the mascot\./);
 
   const rules2d = flyer2d.schema.slots.art?.guidance ?? "";

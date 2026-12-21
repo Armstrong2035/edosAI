@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS sources (
   template_ids TEXT,                       -- JSON [template id, ...]: the styles for the runs of its arcs
   variants    INTEGER NOT NULL DEFAULT 1,
   tone_key    TEXT,                        -- optional per-transcript writing tone override
+  feel        TEXT,                        -- optional feel for the runs of its ideas ("calm and hopeful")
   created_at  TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -116,6 +117,7 @@ CREATE TABLE IF NOT EXISTS generation_runs (
   selected_template_ids TEXT NOT NULL,   -- JSON array
   variants_per_template INTEGER NOT NULL,
   tone_key              TEXT,            -- optional per-run writing tone override
+  feel                  TEXT,            -- optional: how the carousel must feel. The writer and the art read it
   status                TEXT NOT NULL DEFAULT 'pending',
   posted_at             TEXT,            -- when the person marked the carousel as posted, or NULL
   created_at            TEXT NOT NULL DEFAULT (datetime('now'))
@@ -145,6 +147,19 @@ CREATE TABLE IF NOT EXISTS slides (
   edited       TEXT,                     -- JSON [slot name] that a person changed in the touch-up, or NULL
   additions    TEXT,                     -- JSON [SlideAddition]: text that goes beyond the input text, or NULL
   UNIQUE (variant_id, slide_index)
+);
+
+-- Other covers for slide 1 of a finished variant (src/pipeline/covers.ts). A new set replaces the
+-- old one, and a rerun of the variant deletes its slides and with them the set.
+CREATE TABLE IF NOT EXISTS cover_options (
+  id            INTEGER PRIMARY KEY AUTOINCREMENT,
+  slide_id      INTEGER NOT NULL REFERENCES slides(id) ON DELETE CASCADE,
+  option_index  INTEGER NOT NULL,
+  slots_json    TEXT NOT NULL,            -- JSON { slot: text } of slide 1: the texts and the art briefs
+  additions     TEXT,                     -- JSON [SlideAddition], or NULL
+  image_path    TEXT NOT NULL,            -- the preview: the option on the cover with the art of the cover
+  created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (slide_id, option_index)
 );
 
 -- Sampled vision-check results (spec section 4, bottom row).

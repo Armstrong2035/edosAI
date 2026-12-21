@@ -1,7 +1,7 @@
-import { ADDITION_NOTE_CHARS, MIN_QUOTE_MATCH } from "../../behaviour/limits.js";
-import { cleanText } from "../../llm/text.js";
-import { slotsForSlide } from "../../templates/inject.js";
-import type { LLMSlideResponse, SlideAddition, SlotSchema } from "../../types.js";
+import { ADDITION_NOTE_CHARS, MIN_QUOTE_MATCH } from "../behaviour/limits.js";
+import { cleanText } from "./text.js";
+import { slotsForSlide } from "../templates/inject.js";
+import type { LLMSlideResponse, SlideAddition, SlotSchema } from "../types.js";
 
 /**
  * The marks of slide text that goes beyond the input text.

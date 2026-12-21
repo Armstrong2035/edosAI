@@ -4,7 +4,7 @@ import { SchemaViolation } from "../../llm/json.js";
 import { buildSlidesPrompt } from "../../llm/slidePrompt.js";
 import { writeChatJson } from "../../llm/writer.js";
 import { failure, messageOf, type Failure } from "../contract.js";
-import { markAdditions, type MarkedAddition } from "./additions.js";
+import { markAdditions, type MarkedAddition } from "../../llm/additions.js";
 import { generateMockContent } from "./mock.js";
 import { validateResponse } from "../../llm/validate.js";
 import type { Archetype, LLMSlideResponse, SlotSchema } from "../../types.js";
@@ -32,6 +32,8 @@ export interface Input {
   archetype: Archetype | null;
   /** The writing style of the brand of the template, or "" for none. */
   writingStyle?: string;
+  /** How the person wants the carousel to feel, or "" for no wish. */
+  feel?: string;
 }
 
 export type Output =
@@ -59,6 +61,7 @@ export async function run(input: Input): Promise<Output> {
       role: "user" as const,
       content: buildSlidesPrompt(input.inputText, input.schema, input.variantIndex, input.archetype, {
         writingStyle: input.writingStyle,
+        feel: input.feel,
       }),
     },
   ];

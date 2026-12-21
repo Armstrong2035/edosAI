@@ -36,9 +36,9 @@ export function isTyped(schema: SlotSchema): boolean {
   return !!schema.slide_types && Object.keys(schema.slide_types).length > 0;
 }
 
-/** True for a slot that the model writes: not an auto slot, and not a slot with fixed text. */
+/** True for a slot that the model writes: not an auto slot, a slot with fixed text, or a collage card. */
 export function isWritten(def: SlotDef | undefined): boolean {
-  return !!def && def.type !== "auto" && def.fixed === undefined;
+  return !!def && def.type !== "auto" && def.fixed === undefined && !def.collage;
 }
 
 /**
@@ -263,6 +263,11 @@ export function injectSlide(
         continue;
       }
       const rawStr = content[name] === undefined || content[name] === null ? "" : String(content[name]).trim();
+      // A collage card with no later slide to show stays empty, and the template hides it.
+      if (def.collage && !rawStr) {
+        values[name] = EMPTY_IMAGE_DATA_URI;
+        continue;
+      }
       const uri = rawStr.startsWith("data:image/")
         ? rawStr
         : schema.visuals?.mode === "shape_object"
