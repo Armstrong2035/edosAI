@@ -13,7 +13,7 @@ import {
   upsertSlide,
 } from "../db/repo.js";
 import { CREDIT_RATES } from "../credits/rates.js";
-import { chargeCredits, InsufficientCreditsError, refundCharge } from "../credits/store.js";
+import { chargeCredits, InsufficientCreditsError, PlanRequiredError, refundCharge } from "../credits/store.js";
 import { stripChromaBackground } from "../llm/cutout.js";
 import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { renderSlide, type RenderedSlide } from "../render/renderer.js";
@@ -154,7 +154,7 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
             refId: variantId,
           }).ledgerId;
         } catch (err) {
-          if (err instanceof InsufficientCreditsError) return fail("no_credits", err.message);
+          if (err instanceof InsufficientCreditsError || err instanceof PlanRequiredError) return fail("no_credits", err.message);
           throw err;
         }
       }

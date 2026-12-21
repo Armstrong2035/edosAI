@@ -265,12 +265,21 @@ CREATE TABLE IF NOT EXISTS intel_posts (
 
 CREATE INDEX IF NOT EXISTS idx_intel_posts_study ON intel_posts(study_id, outlier_score DESC);
 
--- Current credit balance and plan of each workspace.
+-- Current credit balance, plan, and Bachs subscription state of each workspace.
 CREATE TABLE IF NOT EXISTS workspace_credits (
-  workspace_id INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
-  plan         TEXT NOT NULL DEFAULT 'free',  -- free, creator, pro
-  balance      INTEGER NOT NULL DEFAULT 0,
-  updated_at   TEXT NOT NULL DEFAULT (datetime('now'))
+  workspace_id            INTEGER PRIMARY KEY REFERENCES workspaces(id) ON DELETE CASCADE,
+  plan                    TEXT NOT NULL DEFAULT 'free',  -- free, solo, creator, pro
+  balance                 INTEGER NOT NULL DEFAULT 0,    -- usable credits, plan_credits included
+  plan_credits            INTEGER NOT NULL DEFAULT 0,    -- the part of balance from plan grants: it expires when the plan ends
+  held_plan_credits       INTEGER NOT NULL DEFAULT 0,    -- expired plan credits that a new plan gives back before held_until
+  held_until              TEXT,
+  billing_customer_id     TEXT,                          -- Bachs cust_...
+  billing_subscription_id TEXT,                          -- Bachs sub_...
+  billing_status          TEXT NOT NULL DEFAULT 'free',  -- free, active, trialing, past_due, unpaid, canceled
+  current_period_end      TEXT,
+  cancel_at_period_end    INTEGER NOT NULL DEFAULT 0,
+  billing_state_at        TEXT,                          -- created_at of the newest Bachs event that set the plan state
+  updated_at              TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 -- Append-only ledger of every credit grant, spend and auto-refund.
@@ -279,7 +288,8 @@ CREATE TABLE IF NOT EXISTS credit_ledger (
   workspace_id  INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
   delta         INTEGER NOT NULL,             -- negative for spend, positive for grant/refund/topup
   balance_after INTEGER NOT NULL,
-  kind          TEXT NOT NULL,                -- starter_grant, spend, refund, topup, plan_grant
+  plan_delta    INTEGER NOT NULL DEFAULT 0,   -- the change to plan_credits, so that a refund goes back to the same pool
+  kind          TEXT NOT NULL,                -- starter_grant, spend, refund, topup, plan_grant, plan_expired, plan_restored
   action        TEXT NOT NULL,                -- starter, extract_ideas, refine_idea, standard_carousel, premium_carousel, slide_image, adjustment
   note          TEXT NOT NULL DEFAULT '',
   ref_type      TEXT,                         -- variant, transcript, idea, charge, character_sheet
@@ -324,3 +334,36 @@ CREATE TABLE IF NOT EXISTS custom_tones (
 );
 
 CREATE INDEX IF NOT EXISTS idx_custom_tones_ws ON custom_tones(workspace_id, name COLLATE NOCASE);
+
+-- Hosted checkout sessions created via Bachs so webhooks always resolve workspace + item reliably.
+CREATE TABLE IF NOT EXISTS billing_checkouts (
+  checkout_id  TEXT PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,                 -- plan or topup
+  item_id      TEXT NOT NULL,                 -- solo, creator, pro, topup_50, topup_150
+  status       TEXT NOT NULL DEFAULT 'open',  -- open, completed, expired
+  created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+  completed_at TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_billing_checkouts_ws ON billing_checkouts(workspace_id, created_at DESC);
+
+-- Processed Bachs webhook events (idempotency guard + audit trail).
+CREATE TABLE IF NOT EXISTS billing_events (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id     TEXT NOT NULL UNIQUE,
+  event_type   TEXT NOT NULL,
+  workspace_id INTEGER REFERENCES workspaces(id) ON DELETE SET NULL,
+  payload_json TEXT NOT NULL,
+  processed_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+-- Payment fulfillment keys (charge_id or checkout_id) so one payment never grants credits twice.
+CREATE TABLE IF NOT EXISTS billing_fulfillments (
+  payment_key  TEXT PRIMARY KEY,
+  workspace_id INTEGER NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  kind         TEXT NOT NULL,
+  item_id      TEXT NOT NULL,
+  credits      INTEGER NOT NULL,
+  created_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);

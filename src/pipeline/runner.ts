@@ -1,6 +1,7 @@
 import { config } from "../config.js";
-import { carouselCreditCost } from "../credits/rates.js";
-import { chargeCredits, chargeCreditsBatch, refundCharge } from "../credits/store.js";
+import { carouselCreditCost, type CreditAction } from "../credits/rates.js";
+import { chargeCredits, chargeCreditsBatch, latestChargeFor, refundCharge } from "../credits/store.js";
+import { db } from "../db/index.js";
 import {
   createRun,
   createVariant,
@@ -8,6 +9,7 @@ import {
   getTemplate,
   getVariant,
   resetVariant,
+  listUnfinishedVariants,
   listVariantsForRun,
   setRunStatus,
   updateVariant,
@@ -20,6 +22,15 @@ import { runVariantJob } from "./variantJob.js";
 import type { CarouselVariant, GenerationRun, TemplateRecord } from "../types.js";
 
 export const queue = new JobQueue(config.jobConcurrency);
+
+/** The ledger actions of a carousel charge. A touch-up of the same variant uses other actions. */
+const CAROUSEL_ACTIONS: readonly CreditAction[] = ["standard_carousel", "premium_carousel"];
+
+/** The charge of one variant, so that a refund finds the variant's own charge. */
+function chargeOfVariant(variant: CarouselVariant, template: TemplateRecord, note: string) {
+  const cost = carouselCreditCost(template);
+  return { amount: cost.credits, action: cost.action, note, refType: "variant", refId: variant.id };
+}
 
 export interface StartRunInput {
   /** The workspace that owns the run. Each style must belong to it. Null only for the terminal tools before a claim. */
@@ -67,43 +78,39 @@ export function startRun(input: StartRunInput): GenerationRun {
 
   const toneKey = normalizeToneKey(input.workspaceId, input.toneKey) || null;
 
-  const chargeItems =
-    input.workspaceId !== null
-      ? templates.flatMap((template) => {
-          const cost = carouselCreditCost(template);
-          return Array.from({ length: input.variantsPerTemplate }, () => ({
-            amount: cost.credits,
-            action: cost.action,
-            note: `${template.name} carousel`,
-          }));
-        })
-      : [];
-  const charges = input.workspaceId !== null ? chargeCreditsBatch(input.workspaceId, chargeItems) : [];
+  const templateOf = (variant: CarouselVariant) => templates.find((t) => t.id === variant.template_id)!;
 
-  const run = createRun(
-    input.workspaceId,
-    input.inputText,
-    templates.map((t) => t.id),
-    input.variantsPerTemplate,
-    { title: input.title || null, sourceId: input.sourceId ?? null, toneKey },
-  );
-
-  for (const template of templates) {
-    for (let i = 0; i < input.variantsPerTemplate; i++) {
-      createVariant(run.id, template.id, i, key);
+  // One transaction: a refused charge leaves no run, and a failed insert takes no credits. Each charge
+  // names its variant, so the refund of a failed variant gives back that variant's own charge.
+  const { run, jobs } = db().transaction(() => {
+    const run = createRun(
+      input.workspaceId,
+      input.inputText,
+      templates.map((t) => t.id),
+      input.variantsPerTemplate,
+      { title: input.title || null, sourceId: input.sourceId ?? null, toneKey },
+    );
+    for (const template of templates) {
+      for (let i = 0; i < input.variantsPerTemplate; i++) {
+        createVariant(run.id, template.id, i, key);
+      }
     }
+    setRunStatus(run.id, "running");
+
+    const variants = listVariantsForRun(run.id);
+    const charges =
+      input.workspaceId !== null
+        ? chargeCreditsBatch(
+            input.workspaceId,
+            variants.map((variant) => chargeOfVariant(variant, templateOf(variant), `${templateOf(variant).name} carousel`)),
+          )
+        : [];
+    return { run, jobs: variants.map((variant, idx) => ({ variant, chargeId: charges[idx]?.ledgerId ?? null })) };
+  }).immediate();
+
+  for (const { variant, chargeId } of jobs) {
+    enqueueVariant(variant, templateOf(variant), input.inputText, input.workspaceId, chargeId);
   }
-
-  setRunStatus(run.id, "running");
-
-  const createdVariants = listVariantsForRun(run.id);
-  for (let idx = 0; idx < createdVariants.length; idx++) {
-    const variant = createdVariants[idx]!;
-    const template = templates.find((t) => t.id === variant.template_id)!;
-    const chargeId = charges[idx]?.ledgerId ?? null;
-    enqueueVariant(variant, template, input.inputText, input.workspaceId, chargeId);
-  }
-
   return run;
 }
 
@@ -157,18 +164,36 @@ export function rerunVariant(variantId: number): void {
   const run = getRun(variant.run_id);
   const template = getTemplate(variant.template_id);
   if (!run || !template) throw new Error("the carousels or their style are gone");
-  let chargeId: number | null = null;
-  if (run.workspace_id !== null) {
-    const cost = carouselCreditCost(template);
-    chargeId = chargeCredits(run.workspace_id, {
-      amount: cost.credits,
-      action: cost.action,
-      note: `Rerun ${template.name}`,
-      refType: "variant",
-      refId: variant.id,
-    }).ledgerId;
+  const workspaceId = run.workspace_id;
+  // One transaction: a failed reset takes no credits.
+  const chargeId = db().transaction((): number | null => {
+    const charge =
+      workspaceId !== null ? chargeCredits(workspaceId, chargeOfVariant(variant, template, `Rerun ${template.name}`)) : null;
+    resetVariant(variant.id);
+    setRunStatus(run.id, "running");
+    return charge?.ledgerId ?? null;
+  }).immediate();
+  enqueueVariant(getVariant(variant.id)!, template, run.input_text, workspaceId, chargeId);
+}
+
+export const INTERRUPTED_ERROR = "The server stopped before this version was done. Any credits that it used came back. Run it again.";
+
+/**
+ * Fails each variant that a stop of the server left unfinished, gives back its carousel charge, and
+ * settles its run. The queue keeps its jobs in memory, so a restart, a deploy or a crash loses them.
+ * Call it once at start-up, before the server takes requests. It assumes one app process for each
+ * database, which the Render handover makes sure of. Returns the number of variants that it failed.
+ */
+export function failInterruptedVariants(): number {
+  const unfinished = listUnfinishedVariants();
+  for (const variant of unfinished) {
+    updateVariant(variant.id, { status: "failed_validation", error: INTERRUPTED_ERROR });
+    const workspaceId = getRun(variant.run_id)?.workspace_id ?? null;
+    if (workspaceId === null) continue;
+    // The newest carousel charge of the variant belongs to the attempt that the stop cut off.
+    const chargeId = latestChargeFor(workspaceId, { type: "variant", id: variant.id }, CAROUSEL_ACTIONS);
+    if (chargeId !== null) refundCharge(workspaceId, chargeId, "Auto-refund: the server stopped during the job");
   }
-  resetVariant(variant.id);
-  setRunStatus(run.id, "running");
-  enqueueVariant(getVariant(variant.id)!, template, run.input_text, run.workspace_id, chargeId);
+  for (const runId of new Set(unfinished.map((v) => v.run_id))) settleRun(runId);
+  return unfinished.length;
 }

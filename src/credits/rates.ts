@@ -1,12 +1,14 @@
 import type { TemplateRecord } from "../types.js";
 
 /**
- * Option A pricing & credit rates for Edos:
+ * Pricing & credit rates for Edos:
  *
+ * - There is no free plan and no free trial. Every AI step needs a paid plan (Solo, Creator or Pro),
+ *   or staff access (src/accounts/staff.ts).
  * - Standard carousels (Editorial Paper, Dark Editorial, Quote / Post Cards,
  *   Revibe Shapes), splitting talks into ideas, and idea rewrites cost 0 AI
- *   art credits and are included with every plan (15/mo on Free, Unlimited*
- *   with fair-use ceilings on Solo, Creator, and Pro).
+ *   art credits and are included with every plan (Unlimited* with fair-use
+ *   ceilings).
  * - AI Art Credits meter only OpenAI image-generation actions: Revibe 3D/2D
  *   carousels (6 credits) and single AI slide image / mascot generations
  *   (2 credits).
@@ -14,9 +16,11 @@ import type { TemplateRecord } from "../types.js";
  *   ZIP downloads are always Free.
  */
 
+/** "free" is the stored id of a workspace with no paid plan. It is not a plan that anyone can choose. */
 export type CreditPlanId = "free" | "solo" | "creator" | "pro";
 
 export type CreditAction =
+  /** Only in old ledger rows: accounts made before 2026-12-20 got free starter credits. */
   | "starter"
   | "extract_ideas"
   | "refine_idea"
@@ -25,7 +29,12 @@ export type CreditAction =
   | "slide_image"
   | "adjustment";
 
-export const STARTER_CREDITS = 18;
+/**
+ * Plan credits roll over each month while the plan renews. When the plan ends, the unused plan credits
+ * expire. They come back if the workspace starts a plan again within this number of days. Credit
+ * packs never expire. The FAQ of public/landing.html states this number too.
+ */
+export const PLAN_CREDITS_COMEBACK_DAYS = 30;
 
 export const CREDIT_RATES = {
   extract_ideas: 0,
@@ -39,9 +48,9 @@ export interface CreditPlanInfo {
   id: CreditPlanId;
   name: string;
   priceMonthlyUsd: number;
-  /** AI art credits granted (one-time on Free, monthly on paid plans). */
+  /** AI art credits granted each month. */
   credits: number;
-  cadence: "one_time" | "monthly";
+  cadence: "none" | "monthly";
   /** Monthly allowance for standard carousels (fair-use ceiling on unlimited plans). */
   standardMonthlyLimit: number;
   standardUnlimited: boolean;
@@ -49,18 +58,21 @@ export interface CreditPlanInfo {
   summary: string;
 }
 
+/** The state of a workspace with no paid plan: it can use no AI step. */
+export const NO_PLAN: CreditPlanInfo = {
+  id: "free",
+  name: "No plan",
+  priceMonthlyUsd: 0,
+  credits: 0,
+  cadence: "none",
+  standardMonthlyLimit: 0,
+  standardUnlimited: false,
+  standardLabel: "None",
+  summary: "Choose a plan to use Edos.",
+};
+
+/** The plans that a customer can buy. */
 export const CREDIT_PLANS: readonly CreditPlanInfo[] = [
-  {
-    id: "free",
-    name: "Free",
-    priceMonthlyUsd: 0,
-    credits: STARTER_CREDITS,
-    cadence: "one_time",
-    standardMonthlyLimit: 15,
-    standardUnlimited: false,
-    standardLabel: "15 / month",
-    summary: "15 standard carousels/month + 18 starter AI art credits (3 Revibe 3D carousels).",
-  },
   {
     id: "solo",
     name: "Solo",
@@ -97,7 +109,39 @@ export const CREDIT_PLANS: readonly CreditPlanInfo[] = [
 ];
 
 export function planInfoFor(planId: string): CreditPlanInfo {
-  return CREDIT_PLANS.find((p) => p.id === planId) ?? CREDIT_PLANS[0]!;
+  return CREDIT_PLANS.find((p) => p.id === planId) ?? NO_PLAN;
+}
+
+export type CreditTopupId = "topup_50" | "topup_150";
+
+export interface CreditTopupPack {
+  id: CreditTopupId;
+  name: string;
+  credits: number;
+  priceUsd: number;
+  summary: string;
+}
+
+/** One-time AI art credit packs (never expire). */
+export const CREDIT_TOPUPS: readonly CreditTopupPack[] = [
+  {
+    id: "topup_50",
+    name: "50 AI art credits",
+    credits: 50,
+    priceUsd: 7,
+    summary: "8 Revibe 3D/2D carousels or 25 AI slide images. Never expires.",
+  },
+  {
+    id: "topup_150",
+    name: "150 AI art credits",
+    credits: 150,
+    priceUsd: 18,
+    summary: "25 Revibe 3D/2D carousels or 75 AI slide images. Best value.",
+  },
+];
+
+export function topupInfoFor(id: string): CreditTopupPack | null {
+  return CREDIT_TOPUPS.find((p) => p.id === id) ?? null;
 }
 
 /** True when a template generates per-slide AI raster images via OpenAI. */

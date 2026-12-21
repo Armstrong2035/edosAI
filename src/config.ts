@@ -169,6 +169,27 @@ export const config = {
       clientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
     },
+    // Accounts with these emails use every AI step with no plan, and no credits are taken.
+    // src/accounts/staff.ts says which accounts qualify.
+    staffEmails: (process.env.STAFF_EMAILS ?? "")
+      .split(",")
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean),
+  },
+
+  billing: {
+    // Bachs payment gateway (https://docs.bachs.io/). Leave API key blank to keep billing off.
+    apiKey: process.env.BACHS_API_KEY?.trim() ?? "",
+    webhookSecret: process.env.BACHS_WEBHOOK_SECRET?.trim() ?? "",
+    baseUrl: (process.env.BACHS_BASE_URL?.trim() ?? "").replace(/\/+$/, ""),
+    currency: str("BACHS_CURRENCY", "USD").toUpperCase(),
+    products: {
+      solo: process.env.BACHS_PRODUCT_SOLO?.trim() ?? "",
+      creator: process.env.BACHS_PRODUCT_CREATOR?.trim() ?? "",
+      pro: process.env.BACHS_PRODUCT_PRO?.trim() ?? "",
+      topup_50: process.env.BACHS_PRODUCT_TOPUP_50?.trim() ?? "",
+      topup_150: process.env.BACHS_PRODUCT_TOPUP_150?.trim() ?? "",
+    },
   },
 } as const;
 
@@ -202,3 +223,6 @@ export const imagesEnabled = config.images.apiKey !== "";
 /** Google OAuth sign-in is available when both OAuth client credentials are set. */
 export const googleAuthEnabled =
   config.auth.google.clientId !== "" && config.auth.google.clientSecret !== "";
+
+/** Bachs checkout & subscriptions are live when BACHS_API_KEY is set. */
+export const billingEnabled = config.billing.apiKey !== "";

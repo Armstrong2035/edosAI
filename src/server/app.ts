@@ -1,6 +1,7 @@
 import express from "express";
 import { config } from "../config.js";
 import { authHandler, requireWorkspace, sessionRoute } from "./auth.js";
+import { billingApi, billingWebhook } from "./billingRoutes.js";
 import { boardApi } from "./boardRoutes.js";
 import { brandApi } from "./brandRoutes.js";
 import { directionApi } from "./directionRoutes.js";
@@ -22,9 +23,13 @@ export function createApp(): express.Express {
   app.all("/api/auth/*", authHandler);
   app.get("/api/me", sessionRoute);
 
+  // The Bachs signature covers the exact bytes of the body, so the webhook reads the body before express.json().
+  app.post("/api/billing/webhook", ...billingWebhook);
+
   // Design exports arrive as base64 JSON, so the limit has to clear a large PNG.
   app.use(express.json({ limit: "30mb" }));
 
+  app.use("/api/billing", requireWorkspace, billingApi);
   app.use("/api/templates", requireWorkspace, templateApi);
   app.use("/api/directions", requireWorkspace, directionApi);
   app.use("/api/brands", requireWorkspace, brandApi);

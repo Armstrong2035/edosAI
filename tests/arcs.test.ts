@@ -33,11 +33,14 @@ old.close();
 
 const { closeDb } = await import("../src/db/index.js");
 const { createWorkspace } = await import("../src/accounts/workspaces.js");
+const { setWorkspacePlan } = await import("../src/credits/store.js");
 const store = await import("../src/transcripts/store.js");
 const { api } = await import("../src/server/routes.js");
 const { withWorkspace } = await import("../src/server/workspace.js");
 
 const ws = createWorkspace("Arcs test", null);
+// There is no free plan: every AI step needs a paid plan.
+setWorkspacePlan(ws, "pro");
 
 after(() => {
   closeDb();

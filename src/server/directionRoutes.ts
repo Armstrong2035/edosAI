@@ -4,7 +4,7 @@ import { findBrandByName } from "../brands/store.js";
 import { BrandError } from "../brands/types.js";
 import { config, imagesEnabled } from "../config.js";
 import { CREDIT_RATES } from "../credits/rates.js";
-import { chargeCredits, InsufficientCreditsError, refundCharge } from "../credits/store.js";
+import { chargeCredits, refundCharge } from "../credits/store.js";
 import { getTemplateBySlug, setTemplateWorkspace } from "../db/repo.js";
 import {
   listDirections,
@@ -19,6 +19,7 @@ import { syncTemplates } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
 import { refreshThumbnail } from "./bootstrap.js";
 import { readBrandId, sendBrandError } from "./brandRoutes.js";
+import { sendCreditError } from "./creditErrors.js";
 import { workspaceOf } from "./workspace.js";
 
 export const directionApi = express.Router();
@@ -53,10 +54,7 @@ directionApi.post("/character-sheet", async (req, res) => {
       note: `3D mascot preview (${brandName || "Brand"})`,
     }).ledgerId;
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     throw err;
   }
 
@@ -177,10 +175,7 @@ directionApi.post("/compile", async (req, res) => {
       templates: created,
     });
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     if (err instanceof BrandError) {
       sendBrandError(res, err);
       return;

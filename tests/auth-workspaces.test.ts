@@ -30,6 +30,8 @@ process.env.APIFY_TOKEN = "";
 process.env.BETTER_AUTH_SECRET = "test-better-auth-secret-with-at-least-32-chars";
 // The claim moves the creators that a workspace follows, and the test reads them through the Research API.
 process.env.ENABLE_RESEARCH = "1";
+// Alice has an account before the list is recorded. Dave signs up after, as an attacker could.
+process.env.STAFF_EMAILS = "Alice@Example.com, dave@example.com";
 
 const realTemplates = fileURLToPath(new URL("../templates", import.meta.url));
 fs.cpSync(path.join(realTemplates, "_fonts"), path.join(templatesDir, "_fonts"), { recursive: true });
@@ -84,6 +86,7 @@ legacy.close();
 
 const { closeDb } = await import("../src/db/index.js");
 const { claimUnownedData, ownerWorkspaceId } = await import("../src/accounts/workspaces.js");
+const { recordStaffEmails } = await import("../src/accounts/staff.js");
 const { shutdownBrowser } = await import("../src/render/browser.js");
 const { brandMascotPath } = await import("../src/storage/paths.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
@@ -231,15 +234,19 @@ test("Better Auth sign-up, sign-out and sign-in provision isolated workspaces wi
   });
   assert.equal(upAlice.status, 200);
 
-  const meAlice = await alice.json<{ signedIn: boolean; user: { email: string }; workspace: { id: number; name: string } }>(
-    "GET",
-    "/api/me",
-  );
+  const meAlice = await alice.json<{
+    signedIn: boolean;
+    user: { email: string };
+    workspace: { id: number; name: string };
+    credits: { balance: number };
+  }>("GET", "/api/me");
   assert.equal(meAlice.status, 200);
   assert.equal(meAlice.data.signedIn, true);
   assert.equal(meAlice.data.user.email, "alice@example.com");
   aliceWorkspaceId = meAlice.data.workspace.id;
   assert.ok(aliceWorkspaceId > 0);
+  // There is no free trial: a new account has no AI art credits.
+  assert.equal(meAlice.data.credits.balance, 0);
 
   // Sign out clears access; wrong password fails; sign in restores access to the same workspace.
   await alice.json("POST", "/api/auth/sign-out", {});
@@ -275,6 +282,38 @@ test("Better Auth sign-up, sign-out and sign-in provision isolated workspaces wi
   const meBob = await bob.json<{ workspace: { id: number } }>("GET", "/api/me");
   bobWorkspaceId = meBob.data.workspace.id;
   assert.notEqual(bobWorkspaceId, aliceWorkspaceId);
+});
+
+test("with no plan every AI step is refused, and staff access needs an account from before the email was listed", async () => {
+  const meBefore = await alice.json<{ credits: { access: string } }>("GET", "/api/me");
+  assert.equal(meBefore.data.credits.access, "none", "the list is not recorded yet");
+
+  // The server records the list at start-up. Alice has an account already. Dave has none yet.
+  assert.deepEqual(recordStaffEmails(), ["dave@example.com"]);
+
+  const dave = new TestClient();
+  const upDave = await dave.json("POST", "/api/auth/sign-up/email", {
+    name: "Dave Late",
+    email: "dave@example.com",
+    password: "dave-password-123",
+  });
+  assert.equal(upDave.status, 200);
+  const meDave = await dave.json<{ credits: { access: string } }>("GET", "/api/me");
+  assert.equal(meDave.data.credits.access, "none", "a sign-up after the listing gets no staff access");
+
+  const talk = Array.from({ length: 24 }, (_, i) => `[${i}:00] Line ${i} of a talk on focus.`).join("\n");
+  const daveIdeas = await dave.json<{ code: string }>("POST", "/api/transcripts", { input_text: talk, variants: 1 });
+  assert.equal(daveIdeas.status, 402);
+  assert.equal(daveIdeas.data.code, "plan_required");
+  const daveStudy = await dave.json<{ code: string }>("POST", "/api/intel/studies", { queries: ["focus"] });
+  assert.equal(daveStudy.status, 402);
+  assert.equal(daveStudy.data.code, "plan_required");
+
+  const meAlice = await alice.json<{ credits: { access: string; balance: number } }>("GET", "/api/me");
+  assert.equal(meAlice.data.credits.access, "staff");
+  assert.equal(meAlice.data.credits.balance, 0, "staff use no credits, so they need none");
+  const meBob = await bob.json<{ credits: { access: string } }>("GET", "/api/me");
+  assert.equal(meBob.data.credits.access, "none");
 });
 
 test("claimUnownedData moves legacy rows and built-in templates into Alice's workspace only", async () => {

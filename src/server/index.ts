@@ -1,12 +1,22 @@
+import { recordStaffEmails } from "../accounts/staff.js";
 import { config, googleAuthEnabled, usingMockLLM, visionEnabled } from "../config.js";
 import { closeDb } from "../db/index.js";
 import { installModelCallRecorder } from "../db/repo.js";
+import { failInterruptedVariants } from "../pipeline/runner.js";
 import { shutdownBrowser } from "../render/browser.js";
 import { createApp } from "./app.js";
 import { ensureAuth } from "./auth.js";
 import { bootstrap } from "./bootstrap.js";
 
 installModelCallRecorder();
+// The job queue lives in memory. Jobs that the last stop cut off fail now, and their credits come back.
+const interrupted = failInterruptedVariants();
+if (interrupted) console.log(`[startup] ${interrupted} version(s) that the last stop cut off failed. Their credits came back.`);
+for (const email of recordStaffEmails()) {
+  console.warn(
+    `[startup] STAFF_EMAILS lists ${email}, but no account with that email existed before it was listed, so it has no staff access. Remove the email, let the person sign up, then add the email again.`,
+  );
+}
 const app = createApp();
 
 const server = app.listen(config.port, () => {

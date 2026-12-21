@@ -259,6 +259,14 @@ export function listVariantsForRun(runId: number): CarouselVariant[] {
   return rows.map(toVariant);
 }
 
+/** Every variant that is not done: it waits in the queue or is at work. */
+export function listUnfinishedVariants(): CarouselVariant[] {
+  const rows = db()
+    .prepare(`SELECT * FROM carousel_variants WHERE status NOT IN ('passed', 'failed_validation') ORDER BY id`)
+    .all() as VariantRow[];
+  return rows.map(toVariant);
+}
+
 export function updateVariant(
   id: number,
   patch: Partial<{

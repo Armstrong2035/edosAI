@@ -117,9 +117,32 @@ export function db(): Database.Database {
   for (const name of ["writing_style_json", "writing_style_error"]) {
     if (!studyColumns.some((c) => c.name === name)) handle.exec(`ALTER TABLE intel_studies ADD COLUMN ${name} TEXT`);
   }
+  // Migration for workspace_credits from before Bachs billing columns existed.
+  const creditColumns = handle.prepare(`PRAGMA table_info(workspace_credits)`).all() as Array<{ name: string }>;
+  const addCreditCols: Array<[string, string]> = [
+    ["billing_customer_id", "TEXT"],
+    ["billing_subscription_id", "TEXT"],
+    ["billing_status", "TEXT NOT NULL DEFAULT 'free'"],
+    ["current_period_end", "TEXT"],
+    ["cancel_at_period_end", "INTEGER NOT NULL DEFAULT 0"],
+    ["billing_state_at", "TEXT"],
+    ["plan_credits", "INTEGER NOT NULL DEFAULT 0"],
+    ["held_plan_credits", "INTEGER NOT NULL DEFAULT 0"],
+    ["held_until", "TEXT"],
+  ];
+  for (const [name, type] of addCreditCols) {
+    if (!creditColumns.some((c) => c.name === name)) {
+      handle.exec(`ALTER TABLE workspace_credits ADD COLUMN ${name} ${type}`);
+    }
+  }
+  // Migration for a ledger from before plan credits could expire. An old row changed no plan credits.
+  const ledgerColumns = handle.prepare(`PRAGMA table_info(credit_ledger)`).all() as Array<{ name: string }>;
+  if (!ledgerColumns.some((c) => c.name === "plan_delta")) {
+    handle.exec(`ALTER TABLE credit_ledger ADD COLUMN plan_delta INTEGER NOT NULL DEFAULT 0`);
+  }
   migrateToWorkspaces(handle, schemaSql, tablesBefore);
 
-  // Each workspace gets each starter archetype and its starter credits once.
+  // Each workspace gets each starter archetype once, and a credit account.
   for (const { id } of handle.prepare(`SELECT id FROM workspaces`).all() as Array<{ id: number }>) {
     const n = seedArchetypes(handle, id);
     if (n) console.log(`[archetypes] added ${n} starter archetypes to workspace ${id}`);

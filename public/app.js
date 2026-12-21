@@ -99,6 +99,7 @@ const state = {
   },
   health: null,
   credits: null,
+  billing: null,
   templates: [],
   archetypes: [],
   transcripts: [],
@@ -2879,7 +2880,14 @@ function planLabelOf(plan) {
   if (plan === "pro") return "Pro";
   if (plan === "creator") return "Creator";
   if (plan === "solo") return "Solo";
-  return "Free";
+  return "No plan";
+}
+
+/** What the workspace can use: its paid plan, staff access, or no plan. */
+function accessLabel(c) {
+  if (c.access === "staff") return "Staff access";
+  if (c.access === "none") return "No plan";
+  return `${c.planName || planLabelOf(c.plan)} plan`;
 }
 
 function ledgerKindMeta(entry) {
@@ -2892,18 +2900,24 @@ function ledgerKindMeta(entry) {
       cls: "is-pos",
     };
   }
+  if (entry.kind === "plan_grant" && entry.delta === 0) {
+    // The plan had not started yet, so the credits wait on hold for it.
+    return { label: "Grant", tone: "info", delta: "On hold", cls: "is-free" };
+  }
   if (entry.kind === "starter_grant" || entry.kind === "plan_grant") {
     return { label: "Grant", tone: "ok", delta: `+${entry.delta}`, cls: "is-pos" };
   }
+  if (entry.kind === "plan_expired") return { label: "Expired", tone: "warn", delta: `${entry.delta}`, cls: "is-neg" };
+  if (entry.kind === "plan_restored") return { label: "Came back", tone: "ok", delta: `+${entry.delta}`, cls: "is-pos" };
   if (entry.kind === "topup") return { label: "Top-up", tone: "ok", delta: `+${entry.delta}`, cls: "is-pos" };
   return { label: "AI art", tone: "warn", delta: `${entry.delta}`, cls: "is-neg" };
 }
 
 function standardUsageLine(c) {
   const used = Number(c.standardUsed || 0);
-  const limit = Number(c.standardLimit || 15);
-  if (c.standardUnlimited) return `${used.toLocaleString()} used this month · Unlimited*`;
-  return `${used} / ${limit} used this month`;
+  if (c.access === "none") return "Choose a plan to make carousels";
+  if (c.access === "staff") return `${used.toLocaleString()} used this month · no limit`;
+  return `${used.toLocaleString()} used this month · Unlimited*`;
 }
 
 function paintCredits() {
@@ -2914,6 +2928,8 @@ function paintCredits() {
   if (!wrap || !btn || !lbl || !pop) return;
   const on = state.auth.signedIn && state.credits;
   wrap.hidden = !on;
+  // With no plan, no AI step works. The note says so on every page.
+  $("#plan-note").hidden = !(on && state.credits.access === "none");
   if (!on) return;
   const c = state.credits;
   const bal = Number(c.balance || 0);
@@ -2921,14 +2937,14 @@ function paintCredits() {
   btn.classList.toggle("is-low", bal <= 5);
   const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
   const recent = (c.recent || []).slice(0, 6);
-  const plans = (c.plans || []).filter((p) => p.id !== "free");
+  const plans = c.plans || [];
   pop.innerHTML = `<div class="cred-head">
       <div>
         <span class="label">AI art credits</span>
         <strong class="cred-big">${bal} <span class="small muted">${bal === 1 ? "credit" : "credits"}</span></strong>
         <span class="xs muted">Standard carousels: ${esc(standardUsageLine(c))}</span>
       </div>
-      <span class="badge" data-tone="info">${esc(c.planName || planLabelOf(c.plan))}</span>
+      <span class="badge" data-tone="info">${esc(accessLabel(c))}</span>
     </div>
     <div class="pop-row">
       <span class="label">Action costs</span>
@@ -2963,11 +2979,18 @@ function paintCredits() {
     ${
       plans.length
         ? `<div class="pop-row">
-            <div class="od-cluster" style="justify-content:space-between"><span class="label">Plans</span><span class="soon-pill">Billing soon</span></div>
+            <div class="od-cluster" style="justify-content:space-between;align-items:center">
+              <span class="label">Plans</span>
+              ${
+                state.billing?.configured
+                  ? `<a class="link xs" href="#/credits" id="cred-plans-link">Upgrade / Top up</a>`
+                  : `<span class="soon-pill">Billing setup</span>`
+              }
+            </div>
             <ul class="cred-plans">${plans
               .map(
                 (p) =>
-                  `<li><div><strong>${esc(p.name)}</strong><span class="xs muted" style="display:block">${esc(p.standardLabel)} std · ${p.credits} AI credits</span></div><strong>$${p.priceMonthlyUsd}/mo</strong></li>`,
+                  `<li><div><strong>${esc(p.name)}</strong><span class="xs muted" style="display:block">${esc(p.standardLabel)} std · ${p.credits} AI credits/mo, roll over</span></div><strong>$${p.priceMonthlyUsd}/mo</strong></li>`,
               )
               .join("")}</ul>
           </div>`
@@ -2975,6 +2998,8 @@ function paintCredits() {
     }`;
   const link = $("#cred-ledger-link");
   if (link) link.onclick = () => closeCred(false);
+  const plink = $("#cred-plans-link");
+  if (plink) plink.onclick = () => closeCred(false);
 }
 
 function fmtLedgerTime(iso) {
@@ -2984,37 +3009,97 @@ function fmtLedgerTime(iso) {
   return d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
-function viewCreditsLedger(c) {
+function fmtLedgerDay(iso) {
+  if (!iso) return "";
+  const d = new Date(iso.includes("T") ? iso : `${iso.replace(" ", "T")}Z`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+function viewCreditsLedger(c, billing, checkoutState = "") {
   if (!c) return `<div class="wrap"><div class="empty"><h2>Couldn't load credits</h2></div></div>`;
   const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, slide_image: 2 };
   const rows = c.recent || [];
-  const plans = c.plans || [];
-  const pct = c.standardLimit ? Math.min(100, Math.round(((c.standardUsed || 0) / c.standardLimit) * 100)) : 0;
+  const plans = (billing && billing.plans) || c.plans || [];
+  const topups = (billing && billing.topups) || c.topups || [];
+  const sub = billing?.subscription || {
+    plan: c.plan,
+    planName: c.planName || planLabelOf(c.plan),
+    status: c.plan === "free" ? "free" : "active",
+    hasCustomer: false,
+    hasSubscription: false,
+    cancelAtPeriodEnd: false,
+    currentPeriodEnd: null,
+  };
+  const checkoutBanner =
+    checkoutState === "success"
+      ? `<p class="note" data-tone="ok">${ic("check")}<span><strong>Payment received.</strong> Your plan and AI art credits update automatically as soon as Bachs confirms the payment.</span></p>`
+      : checkoutState === "cancel"
+        ? `<p class="note" data-tone="warn">${ic("alert")}<span>Checkout was cancelled. No charge was made.</span></p>`
+        : "";
+  const pastDueBanner =
+    sub.status === "past_due" || sub.status === "unpaid"
+      ? `<p class="note" data-tone="err">${ic("alert")}<span><strong>Payment issue.</strong> Your last renewal failed. Update your payment method in Manage billing to keep your plan.</span></p>`
+      : "";
+  const accessBanner =
+    c.access === "none"
+      ? `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Choose a plan to use Edos.</strong> Every AI step needs a plan: finding ideas, rewrites, carousels and Research.</span></p>`
+      : c.access === "staff"
+        ? `<p class="note" data-tone="ok">${ic("check")}<span><strong>Staff access.</strong> Every AI step works with no plan, and no credits are taken.</span></p>`
+        : "";
+  const used = Number(c.standardUsed || 0).toLocaleString();
+  const standardBody =
+    c.access === "none"
+      ? `<strong class="ledger-big">0</strong><p class="xs muted">A plan includes Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes.</p>`
+      : c.access === "staff"
+        ? `<strong class="ledger-big">${used} <span class="small muted">· no limit</span></strong><p class="xs muted">Staff access has no monthly limit.</p>`
+        : `<strong class="ledger-big">${used} <span class="small muted">· Unlimited*</span></strong><p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes are included (fair use up to ${Number(c.standardLimit || 300).toLocaleString()}/month).</p>`;
+  const comebackDays = Number(c.planCreditsComebackDays || 30);
+  const planCredits = Number(c.planCredits || 0);
+  const planCreditsNote = planCredits
+    ? `<p class="xs muted" style="margin-top:4px">${planCredits.toLocaleString()} of these are plan credits. Unused plan credits roll over each month while your plan renews. Other credits never expire.</p>`
+    : "";
+  const cancelNote = sub.cancelAtPeriodEnd
+    ? `<p class="xs muted" style="margin-top:4px">Your plan ends${sub.currentPeriodEnd ? ` on ${esc(fmtLedgerDay(sub.currentPeriodEnd))}` : " at the end of this billing period"}. Then your unused plan credits expire. Start a plan again within ${comebackDays} days to get them back.</p>`
+    : "";
+  const heldBanner = Number(c.heldPlanCredits || 0)
+    ? `<p class="note" data-tone="warn">${ic("alert")}<span><strong>${Number(c.heldPlanCredits).toLocaleString()} plan credits expired</strong> when your plan ended. Start a plan by ${esc(fmtLedgerDay(c.heldUntil))} to get them back.</span></p>`
+    : "";
+
   return `<div class="wrap ledger-wrap">
     <a class="crumb" href="#/carousels">${ic("left")}Back to My Carousels</a>
     <div class="head">
-      <h1 tabindex="-1" class="pfocus">Credits &amp; ledger</h1>
+      <div class="od-cluster" style="justify-content:space-between;align-items:center;gap:12px">
+        <h1 tabindex="-1" class="pfocus">Credits &amp; billing</h1>
+        <div class="od-cluster" style="--od-gap:8px">
+          ${billing?.mode === "sandbox" ? `<span class="badge" data-tone="warn">Bachs sandbox</span>` : ""}
+          ${sub.hasCustomer ? `<button type="button" class="btn btn-sm" id="bill-portal">Manage billing</button>` : ""}
+          ${sub.hasSubscription && !sub.cancelAtPeriodEnd ? `<button type="button" class="btn btn-sm" id="bill-cancel">Cancel plan</button>` : ""}
+        </div>
+      </div>
       <p>Every action in your workspace is logged below. Standard carousels and text tools are included with your plan; AI art credits are only spent on OpenAI 3D/2D artwork.</p>
     </div>
+
+    ${accessBanner}
+    ${checkoutBanner}
+    ${pastDueBanner}
+    ${heldBanner}
 
     <div class="ledger-cards">
       <section class="card card-pad">
         <div class="od-cluster" style="justify-content:space-between;align-items:center">
           <span class="label">AI art credits</span>
-          <span class="badge" data-tone="info">${esc(c.planName || planLabelOf(c.plan))} plan</span>
+          <span class="badge" data-tone="${sub.status === "past_due" ? "err" : "info"}">${esc(accessLabel(c))}${sub.status === "past_due" ? " · past due" : ""}</span>
         </div>
         <strong class="ledger-big">${Number(c.balance || 0).toLocaleString()}</strong>
         <p class="xs muted">Used only for Revibe 3D/2D carousels (${rates.premium_carousel} credits) and AI slide images or mascots (${rates.slide_image} credits).</p>
+        ${planCreditsNote}
+        ${cancelNote}
       </section>
 
       <section class="card card-pad">
         <span class="label">Standard carousels this month</span>
-        <strong class="ledger-big">${c.standardUnlimited ? `${Number(c.standardUsed || 0).toLocaleString()} <span class="small muted">· Unlimited*</span>` : `${Number(c.standardUsed || 0)} / ${Number(c.standardLimit || 15)}`}</strong>
-        ${
-          c.standardUnlimited
-            ? `<p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes are included (fair use up to ${Number(c.standardLimit || 300).toLocaleString()}/month).</p>`
-            : `<div class="ledger-bar" aria-hidden="true"><i style="width:${pct}%"></i></div><p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes. Resets monthly.</p>`
-        }
+        ${standardBody}
       </section>
 
       <section class="card card-pad">
@@ -3034,22 +3119,63 @@ function viewCreditsLedger(c) {
       plans.length
         ? `<section class="od-stack" style="--od-gap:10px">
             <div class="od-cluster" style="justify-content:space-between;align-items:center">
-              <h2 class="label">Plans</h2>
-              <span class="soon-pill">Self-serve billing soon</span>
+              <h2 class="label">Monthly plans</h2>
+              ${
+                billing?.configured
+                  ? `<span class="xs muted">Secure checkout via Bachs · cancel anytime</span>`
+                  : `<span class="soon-pill">Set BACHS_API_KEY on server</span>`
+              }
             </div>
             <div class="ledger-plans">${plans
               .map((p) => {
                 const active = p.id === c.plan;
+                const cta = active
+                  ? `<span class="xs muted ledger-plan-cta">Active plan</span>`
+                  : sub.hasSubscription
+                    ? // A second checkout would start a second subscription, and both would bill.
+                      `<span class="xs muted ledger-plan-cta">Change your plan in Manage billing</span>`
+                    : p.checkoutReady
+                      ? `<button type="button" class="btn btn-primary btn-sm ledger-plan-cta" data-checkout-kind="plan" data-checkout-item="${esc(p.id)}">Choose ${esc(p.name)}</button>`
+                      : `<span class="xs muted ledger-plan-cta">${billing?.configured ? "Product ID not set yet" : "Configure Bachs to enable"}</span>`;
                 return `<div class="card card-pad ledger-plan${active ? " is-active" : ""}">
                   <div class="od-cluster" style="justify-content:space-between;align-items:center">
                     <strong>${esc(p.name)}</strong>
                     ${active ? `<span class="badge" data-tone="info">${ic("check")}Current</span>` : ""}
                   </div>
-                  <div class="ledger-price"><strong>$${p.priceMonthlyUsd}</strong><span class="xs muted">${p.priceMonthlyUsd ? "/month" : " forever"}</span></div>
+                  <div class="ledger-price"><strong>$${p.priceMonthlyUsd}</strong><span class="xs muted">/month</span></div>
                   <p class="xs">${esc(p.standardLabel)} standard carousels</p>
-                  <p class="xs muted">${p.credits} AI art credits${p.cadence === "monthly" ? "/mo" : " on sign-up"}</p>
+                  <p class="xs muted">${p.credits} AI art credits/mo</p>
+                  <p class="xs muted">Unused credits roll over while the plan renews</p>
+                  ${cta}
                 </div>`;
               })
+              .join("")}</div>
+          </section>`
+        : ""
+    }
+
+    ${
+      topups.length
+        ? `<section class="od-stack" style="--od-gap:10px">
+            <div class="od-cluster" style="justify-content:space-between;align-items:center">
+              <h2 class="label">One-time AI art credit packs</h2>
+              <span class="xs muted">Never expire · add to your plan</span>
+            </div>
+            <div class="ledger-topups">${topups
+              .map(
+                (t) => `<div class="card card-pad ledger-topup">
+                  <div>
+                    <strong>${esc(t.name)}</strong>
+                    <p class="xs muted" style="margin-top:2px">${esc(t.summary)}</p>
+                  </div>
+                  ${
+                    // A pack adds to a plan: with no plan, no AI step could use it.
+                    t.checkoutReady && c.access === "plan"
+                      ? `<button type="button" class="btn btn-sm" data-checkout-kind="topup" data-checkout-item="${esc(t.id)}">Buy · $${t.priceUsd}</button>`
+                      : `<span class="xs muted">$${t.priceUsd}${c.access === "plan" ? "" : " · needs a plan"}</span>`
+                  }
+                </div>`,
+              )
               .join("")}</div>
           </section>`
         : ""
@@ -3081,6 +3207,95 @@ function viewCreditsLedger(c) {
       }
     </section>
   </div>`;
+}
+
+function bindCreditsLedger(checkoutState) {
+  const main = $("#main");
+  if (!main) return;
+  main.onclick = async (e) => {
+    const buyBtn = e.target.closest("[data-checkout-kind]");
+    if (buyBtn) {
+      const kind = buyBtn.dataset.checkoutKind;
+      const item_id = buyBtn.dataset.checkoutItem;
+      const orig = buyBtn.textContent;
+      buyBtn.disabled = true;
+      buyBtn.textContent = "Opening checkout…";
+      try {
+        const out = await api("/api/billing/checkout", { method: "POST", json: { kind, item_id } });
+        if (out && out.checkout_url) {
+          location.href = out.checkout_url;
+          return;
+        }
+        throw new Error("No checkout link returned.");
+      } catch (err) {
+        toast(`Couldn't start checkout. ${err.message}`);
+        buyBtn.disabled = false;
+        buyBtn.textContent = orig;
+      }
+      return;
+    }
+
+    const portalBtn = e.target.closest("#bill-portal");
+    if (portalBtn) {
+      portalBtn.disabled = true;
+      try {
+        const out = await api("/api/billing/portal", { method: "POST", json: {} });
+        if (out && out.url) {
+          location.href = out.url;
+          return;
+        }
+        throw new Error("No portal link returned.");
+      } catch (err) {
+        toast(`Couldn't open billing portal. ${err.message}`);
+        portalBtn.disabled = false;
+      }
+      return;
+    }
+
+    if (e.target.closest("#bill-cancel")) {
+      confirmDlg(
+        "Cancel your monthly plan?",
+        `Your plan stays active until the end of this billing period. Then your unused plan credits expire. Start a plan again within ${Number(state.credits?.planCreditsComebackDays || 30)} days to get them back. Credit packs never expire.`,
+        "Cancel at period end",
+        async () => {
+          try {
+            state.billing = await api("/api/billing/cancel", { method: "POST", json: {} });
+            toast("Plan will cancel at the end of this billing period.");
+            void render();
+          } catch (err) {
+            toast(`Couldn't cancel plan. ${err.message}`);
+          }
+        },
+      );
+    }
+  };
+
+  // After returning from Bachs checkout, poll briefly so webhook credit grants appear live.
+  if (checkoutState === "success") {
+    let tries = 0;
+    const prevBal = state.credits?.balance;
+    const prevPlan = state.credits?.plan;
+    const poll = async () => {
+      tries += 1;
+      if (tries > 5 || !location.hash.startsWith("#/credits")) return;
+      const [freshCredits, freshBilling] = await Promise.all([
+        api("/api/credits?limit=200").catch(() => null),
+        api("/api/billing").catch(() => null),
+      ]);
+      if (!location.hash.startsWith("#/credits")) return;
+      if (freshCredits) state.credits = freshCredits;
+      if (freshBilling) state.billing = freshBilling;
+      paintCredits();
+      if (freshCredits && (freshCredits.balance !== prevBal || freshCredits.plan !== prevPlan)) {
+        main.innerHTML = viewCreditsLedger(state.credits, state.billing, "success");
+        bindCreditsLedger("");
+        toast("Your plan and credits are updated!");
+        return;
+      }
+      state.poll = setTimeout(poll, 2500);
+    };
+    state.poll = setTimeout(poll, 2000);
+  }
 }
 
 async function loadCredits() {
@@ -3116,6 +3331,7 @@ function clearWorkspaceState() {
   libRuns = [];
   state.health = null;
   state.credits = null;
+  state.billing = null;
   state.templates = [];
   state.archetypes = [];
   state.transcripts = [];
@@ -3173,10 +3389,11 @@ async function loadSession() {
 }
 
 async function loadWorkspaceData() {
-  const [templates, health, credits] = await Promise.all([
+  const [templates, health, credits, billing] = await Promise.all([
     api("/api/templates").catch(() => []),
     api("/api/health").catch(() => null),
     api("/api/credits").catch(() => null),
+    api("/api/billing").catch(() => null),
     loadArchetypes(),
     tones.load(),
     brands.load(),
@@ -3184,6 +3401,7 @@ async function loadWorkspaceData() {
   state.templates = templates;
   state.health = health;
   if (credits) state.credits = credits;
+  if (billing) state.billing = billing;
   paintCredits();
   showHealth(health);
   const first = templates.find(isTyped) || templates[0];
@@ -3355,7 +3573,9 @@ async function render() {
   }
   stopPoll();
   let jumpToList = false;
-  const p = hash.replace(/^#\/?/, "").split("/");
+  const [hashPath, hashQuery] = hash.replace(/^#\/?/, "").split("?");
+  const p = hashPath.split("/");
+  const query = new URLSearchParams(hashQuery || "");
   const sec = p[0] || "carousels";
   const main = $("#main");
   main.onclick = null;
@@ -3428,15 +3648,19 @@ async function render() {
     navSec = "carousels";
     title = state.run.title || `Carousels #${id}`;
   } else if (sec === "credits") {
-    const full = await api("/api/credits?limit=200").catch(() => state.credits);
+    const [full, billing] = await Promise.all([
+      api("/api/credits?limit=200").catch(() => state.credits),
+      api("/api/billing").catch(() => state.billing),
+    ]);
     if (stale()) return;
-    if (full) {
-      state.credits = full;
-      paintCredits();
-    }
-    main.innerHTML = viewCreditsLedger(state.credits);
+    if (full) state.credits = full;
+    if (billing) state.billing = billing;
+    paintCredits();
+    const checkoutState = query.get("checkout") || "";
+    main.innerHTML = viewCreditsLedger(state.credits, state.billing, checkoutState);
+    bindCreditsLedger(checkoutState);
     navSec = "carousels";
-    title = "Credits & Ledger";
+    title = "Credits & Billing";
   } else if (sec === "intel") {
     navSec = "intel";
     if (researchLocked()) {

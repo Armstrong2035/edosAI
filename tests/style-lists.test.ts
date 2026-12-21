@@ -38,6 +38,7 @@ old.close();
 
 const { closeDb } = await import("../src/db/index.js");
 const { createWorkspace } = await import("../src/accounts/workspaces.js");
+const { setWorkspacePlan } = await import("../src/credits/store.js");
 const { assignUnownedTemplates, getTemplateBySlug } = await import("../src/db/repo.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const store = await import("../src/transcripts/store.js");
@@ -45,6 +46,8 @@ const { api } = await import("../src/server/routes.js");
 const { withWorkspace } = await import("../src/server/workspace.js");
 
 const ws = createWorkspace("Style lists test", null);
+// There is no free plan: every AI step needs a paid plan.
+setWorkspacePlan(ws, "pro");
 syncTemplates();
 assignUnownedTemplates(ws);
 

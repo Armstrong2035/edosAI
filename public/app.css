@@ -875,11 +875,12 @@ dialog[open] { animation: dlg var(--dur-open) var(--ease-out); }
 .ledger-wrap { display: grid; gap: var(--s5); }
 .ledger-cards { display: grid; gap: var(--s4); grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .ledger-big { display: block; font: 700 30px/1.15 var(--font-display); margin: 6px 0 8px; }
-.ledger-bar { height: 7px; border-radius: 999px; background: var(--subtle-2); overflow: hidden; margin-bottom: 8px; }
-.ledger-bar i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
 .ledger-plans { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 .ledger-plan { display: grid; gap: 4px; align-content: start; }
 .ledger-plan.is-active { border-color: var(--accent); background: var(--accent-soft); }
+.ledger-plan-cta { margin-top: 10px; justify-self: start; }
+.ledger-topups { display: grid; gap: var(--s3); grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+.ledger-topup { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); }
 .ledger-price { margin: 4px 0 6px; font-size: 22px; }
 .ledger-table-wrap { overflow-x: auto; }
 .ledger-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }

@@ -20,7 +20,7 @@ export interface WorkspaceUser {
 
 const OWNER_KEY = "owner_workspace_id";
 
-/** Makes a workspace with the starter formats. The user, when given, owns it. */
+/** Makes a workspace with the starter formats and an empty credit account. The user, when given, owns it. */
 export function createWorkspace(name: string, ownerUserId: string | null): number {
   const handle = db();
   return handle.transaction(() => {

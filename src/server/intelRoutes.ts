@@ -27,6 +27,8 @@ import {
   updateWatchlistItem,
 } from "../intel/store.js";
 import type { IntelPostRecord, IntelStudyRecord, IntelTargetAccount, SocialPlatform } from "../types.js";
+import { requireAiAccess } from "../credits/store.js";
+import { sendCreditError } from "./creditErrors.js";
 import { owned, workspaceOf } from "./workspace.js";
 
 export const intelApi = express.Router();
@@ -158,6 +160,13 @@ intelApi.get("/studies", (_req, res) => {
 
 intelApi.post("/studies", (req, res) => {
   const ws = workspaceOf(res);
+  // A study calls models but takes no credits, so it needs its own check for a plan.
+  try {
+    requireAiAccess(ws);
+  } catch (err) {
+    if (sendCreditError(res, err)) return;
+    throw err;
+  }
   const body = (req.body ?? {}) as {
     title?: unknown;
     platforms?: unknown;

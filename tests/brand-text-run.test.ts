@@ -44,6 +44,7 @@ fs.writeFileSync(htmlFile, fs.readFileSync(htmlFile, "utf8").replace("</body>", 
 
 const { closeDb } = await import("../src/db/index.js");
 const { createWorkspace } = await import("../src/accounts/workspaces.js");
+const { setWorkspacePlan } = await import("../src/credits/store.js");
 const repo = await import("../src/db/repo.js");
 const service = await import("../src/brands/service.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
@@ -51,6 +52,8 @@ const { startRun } = await import("../src/pipeline/runner.js");
 const { shutdownBrowser } = await import("../src/render/browser.js");
 
 const ws = createWorkspace("Brand text test", null);
+// There is no free plan: every AI step needs a paid plan.
+setWorkspacePlan(ws, "pro");
 const brand = service.createBrand(ws, { name: "Morning Bread", handle: "@morningbread", website: "", brief: "", colors: [] });
 syncTemplates();
 repo.assignUnownedTemplates(ws);

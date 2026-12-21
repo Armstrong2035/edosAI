@@ -1,6 +1,6 @@
 /**
- * Option A workspace credits & transparent ledger:
- * - Free plan starts with 18 AI art credits + 15 included standard carousels/month.
+ * Workspace credits & transparent ledger:
+ * - There is no free plan: a new workspace has no plan, 0 AI art credits, and can use no AI step.
  * - Solo ($9), Creator ($19), and Pro ($49) offer unlimited* standard carousels + monthly AI art credits.
  * - Standard carousels, Revibe Shapes, and talk idea extraction cost 0 AI art credits and log as `included`.
  * - Revibe 3D/2D costs 6 AI art credits; AI slide image & mascot sheet cost 2 AI art credits.
@@ -27,15 +27,18 @@ process.env.OPENAI_API_KEY = "";
 const realTemplates = fileURLToPath(new URL("../templates", import.meta.url));
 fs.cpSync(path.join(realTemplates, "_fonts"), path.join(templatesDir, "_fonts"), { recursive: true });
 
-const { closeDb } = await import("../src/db/index.js");
+const { closeDb, db } = await import("../src/db/index.js");
 const { createWorkspace } = await import("../src/accounts/workspaces.js");
 const repo = await import("../src/db/repo.js");
 const {
   chargeCredits,
+  ensureWorkspaceCredits,
   getCreditSummary,
   getWorkspaceCredits,
   grantCredits,
+  PlanRequiredError,
   refundCharge,
+  requireAiAccess,
   setWorkspacePlan,
   StandardLimitError,
 } = await import("../src/credits/store.js");
@@ -45,6 +48,7 @@ const { shutdownBrowser } = await import("../src/render/browser.js");
 const { api } = await import("../src/server/routes.js");
 const { directionApi } = await import("../src/server/directionRoutes.js");
 const { withWorkspace } = await import("../src/server/workspace.js");
+const { failInterruptedVariants, INTERRUPTED_ERROR } = await import("../src/pipeline/runner.js");
 
 const wsA = createWorkspace("Workspace A", null);
 const wsB = createWorkspace("Workspace B", null);
@@ -95,13 +99,39 @@ after(async () => {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-test("new workspaces receive 18 starter AI art credits, 15 standard carousels/mo, and templates report exact costs", async () => {
+test("a new workspace has no plan and no credits, can use no AI step, and templates report exact costs", async () => {
   const statusA = getWorkspaceCredits(wsA);
-  assert.equal(statusA.balance, 18);
-  assert.equal(statusA.standardUsed, 0);
-  assert.equal(statusA.standardLimit, 15);
-  assert.equal(statusA.standardUnlimited, false);
-  assert.equal(getWorkspaceCredits(wsB).balance, 18);
+  assert.equal(statusA.plan, "free");
+  assert.equal(statusA.access, "none");
+  assert.equal(statusA.balance, 0);
+  assert.equal(statusA.standardLimit, 0);
+  assert.equal(getWorkspaceCredits(wsB).balance, 0);
+  assert.equal(getCreditSummary(wsA).recent.length, 0, "there is no free trial grant");
+
+  // Every AI step is refused, in the store and through the API, and writes nothing to the ledger.
+  for (const action of ["standard_carousel", "extract_ideas", "refine_idea"] as const) {
+    assert.throws(
+      () => chargeCredits(wsA, { amount: 0, action, note: "No plan" }),
+      (err: unknown) => err instanceof PlanRequiredError && err.code === "plan_required",
+    );
+  }
+  assert.throws(() => requireAiAccess(wsA), PlanRequiredError);
+  const refused = await fetch(`${base}/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ input_text: SHORT_INPUT, template_ids: [paperTpl.id], variants_per_template: 1 }),
+  });
+  assert.equal(refused.status, 402);
+  assert.equal(((await refused.json()) as { code: string }).code, "plan_required");
+  assert.equal(getCreditSummary(wsA).recent.length, 0);
+
+  // The rest of this file uses the Solo plan and a pack of 18 credits in each workspace.
+  setWorkspacePlan(wsA, "solo");
+  setWorkspacePlan(wsB, "solo");
+  assert.equal(getWorkspaceCredits(wsA).access, "plan");
+  assert.doesNotThrow(() => requireAiAccess(wsA));
+  grantCredits(wsA, 18, "topup", "Test pack");
+  grantCredits(wsB, 18, "topup", "Test pack");
 
   const credRes = await fetch(`${base}/credits?limit=25`);
   assert.equal(credRes.status, 200);
@@ -112,19 +142,18 @@ test("new workspaces receive 18 starter AI art credits, 15 standard carousels/mo
     plans: Array<{ id: string; priceMonthlyUsd: number; credits: number }>;
     recent: Array<{ kind: string; delta: number }>;
   };
-  assert.equal(summary.plan, "free");
+  assert.equal(summary.plan, "solo");
   assert.equal(summary.balance, 18);
-  assert.equal(summary.standardLimit, 15);
+  assert.equal(summary.standardLimit, 300);
   assert.deepEqual(
     summary.plans.map((p) => [p.id, p.priceMonthlyUsd, p.credits]),
     [
-      ["free", 0, 18],
       ["solo", 9, 60],
       ["creator", 19, 200],
       ["pro", 49, 650],
     ],
   );
-  assert.equal(summary.recent[0]?.kind, "starter_grant");
+  assert.equal(summary.recent[0]?.kind, "topup");
   assert.equal(summary.recent[0]?.delta, 18);
 
   const tplRes = await fetch(`${base}/templates`);
@@ -232,7 +261,7 @@ test("standard & text actions cost 0 AI credits and log to ledger; AI art action
   assert.equal(getWorkspaceCredits(wsB).standardUsed, 0);
 });
 
-test("monthly standard limit enforces 15 on Free, restores on refund, and unlocks on Solo plan", () => {
+test("a plan's fair-use limit stops standard carousels, and a refund gives one back", () => {
   const beforeBal = getWorkspaceCredits(wsB).balance;
 
   // Refunding a paid spend is idempotent.
@@ -242,29 +271,30 @@ test("monthly standard limit enforces 15 on Free, restores on refund, and unlock
   assert.equal(getWorkspaceCredits(wsB).balance, beforeBal);
   assert.equal(refundCharge(wsB, charge.ledgerId, "Duplicate refund"), false);
 
-  // Fill all 15 standard carousels on Free plan.
+  // Fill the 300 standard carousels of the Solo fair-use limit.
+  assert.equal(getWorkspaceCredits(wsB).standardUnlimited, true);
+  assert.equal(getWorkspaceCredits(wsB).standardLimit, 300);
   let lastStdId = 0;
-  for (let i = 0; i < 15; i++) {
+  for (let i = 0; i < 300; i++) {
     lastStdId = chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: `Std #${i + 1}` }).ledgerId;
   }
-  assert.equal(getWorkspaceCredits(wsB).standardUsed, 15);
+  assert.equal(getWorkspaceCredits(wsB).standardUsed, 300);
   assert.throws(
-    () => chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #16" }),
+    () => chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #301" }),
     (err: unknown) => err instanceof StandardLimitError && err.code === "standard_limit_reached",
   );
 
-  // Refunding a failed standard carousel restores the allowance (15 -> 14).
+  // Refunding a failed standard carousel restores the allowance (300 -> 299).
   assert.equal(refundCharge(wsB, lastStdId, "Auto-refund: failed standard"), true);
-  assert.equal(getWorkspaceCredits(wsB).standardUsed, 14);
-  chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #15 retry" });
-  assert.equal(getWorkspaceCredits(wsB).standardUsed, 15);
+  assert.equal(getWorkspaceCredits(wsB).standardUsed, 299);
+  chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #300 retry" });
+  assert.equal(getWorkspaceCredits(wsB).standardUsed, 300);
 
-  // Upgrading to Solo unlocks unlimited* standard carousels (fair use 300/mo).
-  setWorkspacePlan(wsB, "solo");
-  assert.equal(getWorkspaceCredits(wsB).standardUnlimited, true);
-  assert.equal(getWorkspaceCredits(wsB).standardLimit, 300);
-  chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #16 on Solo" });
-  assert.equal(getWorkspaceCredits(wsB).standardUsed, 16);
+  // A bigger plan has a higher fair-use limit.
+  setWorkspacePlan(wsB, "creator");
+  assert.equal(getWorkspaceCredits(wsB).standardLimit, 1000);
+  chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Std #301 on Creator" });
+  assert.equal(getWorkspaceCredits(wsB).standardUsed, 301);
 
   // Granting top-up credits writes cleanly to the ledger.
   const afterGrant = grantCredits(wsB, 60, "topup", "Top-up pack");
@@ -272,4 +302,125 @@ test("monthly standard limit enforces 15 on Free, restores on refund, and unlock
   const summary = getCreditSummary(wsB);
   assert.equal(summary.recent[0]?.kind, "topup");
   assert.equal(summary.recent[0]?.delta, 60);
+});
+
+test("each carousel charge names its own variant, also when the request lists the styles in another order", async () => {
+  // The variants come back in the order of the template ids. The request lists the 3D style first.
+  const res = await fetch(`${base}/runs`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ input_text: SHORT_INPUT, template_ids: [revibe3dTpl.id, paperTpl.id], variants_per_template: 1 }),
+  });
+  assert.equal(res.status, 201);
+  const { id: runId } = (await res.json()) as { id: number };
+  await waitRun(runId);
+
+  const variants = repo.listVariantsForRun(runId);
+  assert.equal(variants.length, 2);
+  for (const variant of variants) {
+    const actions = (
+      db()
+        .prepare(
+          `SELECT action FROM credit_ledger WHERE ref_type = 'variant' AND ref_id = ? AND kind IN ('spend', 'included')`,
+        )
+        .all(variant.id) as Array<{ action: string }>
+    ).map((row) => row.action);
+    const expected = variant.template_id === revibe3dTpl.id ? "premium_carousel" : "standard_carousel";
+    assert.deepEqual(actions, [expected], `variant ${variant.id} has its own charge`);
+  }
+});
+
+test("a restart fails the versions that it cut off and gives back only their newest carousel charge", () => {
+  const run = repo.createRun(wsB, SHORT_INPUT, [revibe3dTpl.id, paperTpl.id], 1);
+  const rerun = repo.createVariant(run.id, revibe3dTpl.id, 0);
+  const fresh = repo.createVariant(run.id, paperTpl.id, 0);
+  repo.setRunStatus(run.id, "running");
+  // The first attempt of `rerun` passed and keeps its charge. The rerun was at work when the server stopped.
+  chargeCredits(wsB, { amount: 6, action: "premium_carousel", note: "First attempt", refType: "variant", refId: rerun.id });
+  chargeCredits(wsB, { amount: 6, action: "premium_carousel", note: "Rerun", refType: "variant", refId: rerun.id });
+  const usedBefore = getWorkspaceCredits(wsB).standardUsed;
+  chargeCredits(wsB, { amount: 0, action: "standard_carousel", note: "Fresh", refType: "variant", refId: fresh.id });
+  const balanceBefore = getWorkspaceCredits(wsB).balance;
+
+  assert.equal(failInterruptedVariants(), 2);
+  assert.equal(getWorkspaceCredits(wsB).balance, balanceBefore + 6, "only the charge of the rerun comes back");
+  assert.equal(getWorkspaceCredits(wsB).standardUsed, usedBefore, "the standard carousel comes back");
+  assert.equal(repo.getVariant(rerun.id)?.status, "failed_validation");
+  assert.equal(repo.getVariant(rerun.id)?.error, INTERRUPTED_ERROR);
+  assert.equal(repo.getRun(run.id)?.status, "failed");
+  assert.equal(failInterruptedVariants(), 0);
+});
+
+test("a charge must be a whole number of credits, and a new workspace gets no free credits", () => {
+  const before = getWorkspaceCredits(wsB).balance;
+  for (const amount of [1.5, Number.NaN, -2]) {
+    assert.throws(() => chargeCredits(wsB, { amount, action: "slide_image", note: "Bad amount" }), /whole number/);
+  }
+  assert.equal(getWorkspaceCredits(wsB).balance, before);
+
+  // A second call changes nothing.
+  ensureWorkspaceCredits(db(), wsB);
+  assert.equal(getWorkspaceCredits(wsB).balance, before);
+
+  const fresh = createWorkspace("New account", null);
+  assert.equal(getWorkspaceCredits(fresh).balance, 0);
+  assert.equal(getCreditSummary(fresh).recent.length, 0);
+});
+
+test("plan credits roll over while the plan lasts, expire when it ends, and come back with a new plan in time", () => {
+  const ws = createWorkspace("Workspace Plan Credits", null);
+  const credits = () => getWorkspaceCredits(ws);
+  grantCredits(ws, 18, "topup", "Pack");
+
+  // A plan grant that comes before the plan starts waits on hold. The start of the plan gives it back.
+  grantCredits(ws, 60, "plan_grant", "Solo plan AI art credits");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [18, 0, 60]);
+  setWorkspacePlan(ws, "solo");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [78, 60, 0]);
+
+  // The next month's credits add to the unused ones.
+  grantCredits(ws, 60, "plan_grant", "Solo plan AI art credits");
+  assert.deepEqual([credits().balance, credits().planCredits], [138, 120]);
+
+  // A spend takes the plan credits first. Its refund gives them back to the plan pool.
+  const spend = chargeCredits(ws, { amount: 6, action: "premium_carousel", note: "Spend" });
+  assert.deepEqual([credits().balance, credits().planCredits], [132, 114]);
+  assert.equal(refundCharge(ws, spend.ledgerId, "Auto-refund"), true);
+  assert.deepEqual([credits().balance, credits().planCredits], [138, 120]);
+
+  // When the plan ends, the plan credits expire. The 18 pack credits stay.
+  setWorkspacePlan(ws, "free");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [18, 0, 120]);
+  assert.match(credits().heldUntil ?? "", /^\d{4}-\d{2}-\d{2} /);
+  assert.equal(getCreditSummary(ws).recent[0]?.kind, "plan_expired");
+  assert.equal(getCreditSummary(ws).recent[0]?.delta, -120);
+
+  // A new plan within the comeback days gives them back.
+  setWorkspacePlan(ws, "creator");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [138, 120, 0]);
+  assert.equal(getCreditSummary(ws).recent[0]?.kind, "plan_restored");
+
+  // A plan change keeps the plan credits.
+  setWorkspacePlan(ws, "pro");
+  assert.deepEqual([credits().balance, credits().planCredits], [138, 120]);
+
+  // A spend larger than the plan credits takes the rest from the credits that never expire. If the plan
+  // ends before the refund, the plan part of the refund goes on hold.
+  const big = chargeCredits(ws, { amount: 126, action: "premium_carousel", note: "Big spend" });
+  assert.deepEqual([credits().balance, credits().planCredits], [12, 0]);
+  setWorkspacePlan(ws, "free");
+  assert.equal(credits().heldPlanCredits, 0);
+  assert.equal(refundCharge(ws, big.ledgerId, "Auto-refund"), true);
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [18, 0, 120]);
+
+  // After the last day, a new plan gives nothing back.
+  db().prepare(`UPDATE workspace_credits SET held_until = datetime('now', '-1 day') WHERE workspace_id = ?`).run(ws);
+  assert.equal(credits().heldPlanCredits, 0);
+  setWorkspacePlan(ws, "solo");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [18, 0, 0]);
+
+  // Pack credits never go into the plan pool.
+  grantCredits(ws, 50, "topup", "Top-up");
+  setWorkspacePlan(ws, "free");
+  assert.deepEqual([credits().balance, credits().planCredits, credits().heldPlanCredits], [68, 0, 0]);
 });

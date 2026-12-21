@@ -60,13 +60,8 @@ import { ownerWorkspaceId } from "../accounts/workspaces.js";
 import { carouselCreditCost, CREDIT_RATES, isPremiumImageTemplate } from "../credits/rates.js";
 import { normalizeToneKey } from "../tones/store.js";
 import { ToneError } from "../tones/types.js";
-import {
-  chargeCredits,
-  getCreditSummary,
-  InsufficientCreditsError,
-  refundCharge,
-  StandardLimitError,
-} from "../credits/store.js";
+import { chargeCredits, getCreditSummary, refundCharge } from "../credits/store.js";
+import { sendCreditError } from "./creditErrors.js";
 import { owned, ownedRun, ownedVariant, workspaceOf } from "./workspace.js";
 
 /**
@@ -458,10 +453,7 @@ api.post("/transcripts", async (req, res) => {
       note: "Find ideas in a talk",
     }).ledgerId;
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     throw err;
   }
   const found = await TOOLS.find_arcs({ segments: parsed.segments });
@@ -648,10 +640,7 @@ api.post("/ideas/:id/refine", async (req, res) => {
       refId: idea.id,
     }).ledgerId;
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     throw err;
   }
   const refined = await TOOLS.refine_idea({
@@ -736,14 +725,7 @@ api.post("/ideas/:id/approve", (req, res) => {
     updateIdea(idea.id, { status: "approved", run_id: run.id });
     res.status(201).json(ideaOut(t, getIdea(idea.id)!));
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
-    if (err instanceof StandardLimitError) {
-      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     res.status(400).json({ error: (err as Error).message });
   }
 });
@@ -817,14 +799,7 @@ api.post("/runs", (req, res) => {
     });
     res.status(201).json({ id: run.id });
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
-    if (err instanceof StandardLimitError) {
-      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     res.status(400).json({ error: (err as Error).message });
   }
 });
@@ -1017,14 +992,7 @@ api.post("/variants/:id/rerun", (req, res) => {
     rerunVariant(variant.id);
     res.status(202).json({ ok: true });
   } catch (err) {
-    if (err instanceof InsufficientCreditsError) {
-      res.status(402).json({ error: err.message, code: err.code, needed: err.needed, balance: err.balance });
-      return;
-    }
-    if (err instanceof StandardLimitError) {
-      res.status(402).json({ error: err.message, code: err.code, used: err.used, limit: err.limit, plan: err.plan });
-      return;
-    }
+    if (sendCreditError(res, err)) return;
     res.status(400).json({ error: (err as Error).message });
   }
 });

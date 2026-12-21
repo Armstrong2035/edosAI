@@ -28,6 +28,7 @@ fs.cpSync(path.join(realTemplates, "_fonts"), path.join(templatesDir, "_fonts"),
 
 const { closeDb, db } = await import("../src/db/index.js");
 const { createWorkspace } = await import("../src/accounts/workspaces.js");
+const { setWorkspacePlan } = await import("../src/credits/store.js");
 const repo = await import("../src/db/repo.js");
 const { syncTemplates } = await import("../src/templates/registry.js");
 const { startRun } = await import("../src/pipeline/runner.js");
@@ -37,6 +38,8 @@ const { api } = await import("../src/server/routes.js");
 const { withWorkspace } = await import("../src/server/workspace.js");
 
 const ws = createWorkspace("Touchup test", null);
+// There is no free plan: every AI step needs a paid plan.
+setWorkspacePlan(ws, "pro");
 syncTemplates();
 repo.assignUnownedTemplates(ws);
 const template = repo.getTemplateBySlug("bold-quote-v1")!;
