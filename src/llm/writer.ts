@@ -3,9 +3,9 @@ import { chat as deepseekChat, chatJson as deepseekChatJson, type ChatMessage, t
 import { openaiChat, openaiChatJson } from "./openai.js";
 
 /**
- * Provider router for slide copywriting (`write_slides` and `rewrite_slot`).
+ * Provider router for slide copywriting (`write_slides`, `rewrite_slot` and `write_cover_options`).
  *
- * Uses OpenAI (`gpt-5.4-mini` by default) when configured/available for sharper,
+ * Uses OpenAI (SLIDE_WRITER_MODEL in src/behaviour/models.ts) when configured/available for sharper,
  * more natural short-form writing, and falls back seamlessly to DeepSeek when
  * only `DEEPSEEK_API_KEY` is present or `SLIDE_WRITER_PROVIDER=deepseek`.
  */

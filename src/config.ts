@@ -202,7 +202,7 @@ export const config = {
 /** Mock mode keeps render, validation, and zip testable with no API key. */
 export const usingMockLLM = config.deepseek.apiKey === "";
 
-/** Resolved backend for slide copywriting (`write_slides` and `rewrite_slot`). */
+/** Resolved backend for slide copywriting (`write_slides`, `rewrite_slot` and `write_cover_options`). */
 export const slideWriter: { provider: "openai" | "deepseek" | "mock"; model: string } = (() => {
   const want = config.writer.provider;
   if (want === "openai") {

@@ -322,9 +322,12 @@ export async function generatePhotoImage(options: { tool: ModelToolName; prompt:
   });
 }
 
-/** True for OpenAI reasoning-family models that reject a custom `temperature`. */
+/**
+ * True for OpenAI reasoning-family models that reject a custom `temperature`.
+ * Every model from gpt-5 on reasons (gpt-6.1-terra too), so the match covers gpt-5 to gpt-9.
+ */
 function isOpenAIReasoningModel(model: string): boolean {
-  return /^(gpt-5|o[134])(\b|-)/i.test(model.trim());
+  return /^(gpt-[5-9]|o[134])(\b|-)/i.test(model.trim());
 }
 
 interface OpenAIRawReply {

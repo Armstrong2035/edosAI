@@ -20,6 +20,7 @@ const MODEL_PRICES: readonly ModelPrice[] = [
   { prefix: "deepseek-flash", input: 0.3, cachedInput: 0.006, output: 1.2 },
   { prefix: "deepseek-chat", input: 0.3, cachedInput: 0.006, output: 1.2 },
   // OpenAI standard list rates (USD per 1M tokens).
+  { prefix: "gpt-6.1-terra", input: 1.0, cachedInput: 0.05, output: 5.0 },
   { prefix: "gpt-5.4-mini", input: 0.75, cachedInput: 0.075, output: 4.5 },
   { prefix: "gpt-5.4", input: 2.5, cachedInput: 0.25, output: 15.0 },
   { prefix: "gpt-5-mini", input: 0.25, cachedInput: 0.025, output: 2.0 },

@@ -40,6 +40,8 @@ test("pricing distinguishes model prefixes and discounts cached tokens", () => {
   assert.equal(estimateCostUsd("gpt-5.4-mini-2026-03-01", 1_000_000, 0, 1_000_000), 5.25);
   // Must not fall into gpt-5.4-mini when the model is full gpt-5.4 ($2.50 + $15.00 = $17.50).
   assert.equal(estimateCostUsd("gpt-5.4", 1_000_000, 0, 1_000_000), 17.5);
+  // The slide writer: 1M input ($1.00) + 1M output ($5.00) = $6.00 for gpt-6.1-terra.
+  assert.equal(estimateCostUsd("gpt-6.1-terra", 1_000_000, 0, 1_000_000), 6);
   // DeepSeek cache hits: 800k cached ($0.006/1M) + 200k uncached ($0.30/1M) + 100k out ($1.20/1M).
   assert.equal(estimateCostUsd("deepseek-chat", 1_000_000, 800_000, 100_000), 0.1848);
   assert.equal(estimateCostUsd("unknown-custom-model", 1000, 0, 500), null);
@@ -128,7 +130,7 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
   assert.equal(refined.ok, true);
   assert.equal(sentBodies.at(-1)!.body.temperature, 0.3);
 
-  // 3. write_slides via OpenAI gpt-5.4-mini with one schema retry (omits temperature for gpt-5* models)
+  // 3. write_slides via the OpenAI slide writer with one schema retry (omits temperature for gpt-5 and later)
   openaiReplies = [
     { content: JSON.stringify({ slide_count: 99, slides: [] }), fp: "fp_try_1" },
     {
@@ -152,7 +154,7 @@ test("each tool sends its own temperature and reports tokens, retries and drift 
   assert.equal(slides.ok, true);
   assert.equal("temperature" in sentBodies.at(-1)!.body, false);
 
-  // 4. rewrite_slot via OpenAI gpt-5.4-mini (omits temperature for gpt-5* models)
+  // 4. rewrite_slot via the OpenAI slide writer (omits temperature for gpt-5 and later)
   openaiReplies = [{ content: "Shorter line", fp: "fp_rewrite_1" }];
   const rewritten = await TOOLS.rewrite_slot({
     inputText: "Faith grows while you wait.",
@@ -250,7 +252,7 @@ test("installModelCallRecorder persists calls into the model_calls table", async
   const row = rows[0]!;
   assert.equal(row.tool, "rewrite_slot");
   assert.equal(row.provider, "openai");
-  assert.equal(row.requested_model, "gpt-5.4-mini");
+  assert.equal(row.requested_model, config.writer.openaiModel);
   assert.equal(row.response_model, "gpt-5.4-mini-2026-03-01");
   assert.equal(row.system_fingerprint, "fp_db_1");
   assert.equal(row.temperature, null);
