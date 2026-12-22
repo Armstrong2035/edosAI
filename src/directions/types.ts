@@ -12,7 +12,8 @@ export type DirectionEditionKey =
   | "comic_strip"
   | "riso_zine"
   | "archive"
-  | "scrapbook";
+  | "scrapbook"
+  | "whiteboard";
 
 export interface FontPairingOption {
   id: string;

@@ -1,5 +1,6 @@
 /**
- * Prompts for slide art generation (`generate_slide_art`): 3D objects, a 3D mascot, or flat 2D illustrations.
+ * Prompts for slide art generation (`generate_slide_art`): 3D objects, a 3D mascot, flat 2D
+ * illustrations, comic ink drawings, marker sketches, photos, film stills or old photos.
  *
  * Every slide visual shares one locked 3D studio art direction so an entire
  * carousel (and every future run for that brand) looks like it came from the
@@ -270,6 +271,19 @@ export const COMIC_INK_LOOK_BLOCK = `
 
 Colours and print of the whole comic (use the same colours and the same inking in every drawing):
 {look}`;
+
+/**
+ * Whiteboard (2026-12-23): quick sketches in one black marker, as a teacher draws on a board. The
+ * template turns the white of a sketch into the board and its black into the ink of the board,
+ * so one sketch fits a white board and a black lightboard. A sketch has no colour, because the
+ * template draws the second marker (the arrows, the circles, the underlines) in code.
+ * The symbol kind uses SLIDE_ART_2D_OBJECT_PROMPT with this style block.
+ */
+export const MARKER_SKETCH_STYLE_BLOCK = `A quick sketch on a whiteboard, drawn with one black dry-erase marker: simple, confident lines of one even width with round ends, the small wobble of a hand, simple shapes, stick figures with round heads, and a few hatched strokes for shade. Black lines only: no fill colours, no grey tones, no gradients, no 3D rendering, no photographic texture, no cast shadow, no frame, no board edge, no background scene. Zero text, zero letters, zero numbers, zero watermarks, zero UI frames.`;
+
+export const ART_MEDIUM_MARKER = "whiteboard marker";
+
+export const WHITE_GROUND_BACKDROP_RULE = `Draw the whole sketch on a completely flat, plain, pure white (#FFFFFF) ground: no board edge, no frame, no shadow, no texture, no grey tint and no eraser marks.`;
 
 /**
  * Riso Zine (2026-12-22): the theme prints each photo in two inks as a coarse halftone, in code.

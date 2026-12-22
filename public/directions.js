@@ -18,6 +18,7 @@ export function createDirectionsModule(deps) {
     riso_zine: { labels: ["Key ink", "Spot ink"], defaults: ["#0078BF", "#FF48B0"] },
     archive: { labels: ["Label", "Caption pills"], defaults: ["#FFE11A", "#FFFFFF"] },
     scrapbook: { labels: ["Marker", "Tape"], defaults: ["#A3140F", "#F3E2A0"] },
+    whiteboard: { labels: ["Marker", "Sticky note"], defaults: ["#D7261E", "#FFE45C"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -51,6 +52,7 @@ export function createDirectionsModule(deps) {
       riso_zine: [...TWO_COLOR_META.riso_zine.defaults],
       archive: [...TWO_COLOR_META.archive.defaults],
       scrapbook: [...TWO_COLOR_META.scrapbook.defaults],
+      whiteboard: [...TWO_COLOR_META.whiteboard.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -83,6 +85,7 @@ export function createDirectionsModule(deps) {
       riso_zine: true,
       archive: true,
       scrapbook: true,
+      whiteboard: true,
     },
     busy: false,
     error: "",

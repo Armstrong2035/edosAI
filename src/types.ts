@@ -169,15 +169,16 @@ export interface PaletteSwatch {
 }
 
 /**
- * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a photo, a film still or
- * an old photo from an archive) or built-in flat shapes. A template may declare only these modes
- * in `visuals.mode`.
+ * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a marker sketch, a photo,
+ * a film still or an old photo from an archive) or built-in flat shapes. A template may declare
+ * only these modes in `visuals.mode`.
  */
 export const ART_MODES = [
   "3d_mascot",
   "3d_object",
   "2d_object",
   "comic_ink",
+  "marker_sketch",
   "shape_object",
   "photo",
   "film_still",

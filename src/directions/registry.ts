@@ -12,6 +12,7 @@ import { compileRisoZineDirection, RISO_ZINE_META } from "./risoZine.js";
 import { compileRevibeDirection, REVIBE_META } from "./revibe.js";
 import { compileArchiveDirection, ARCHIVE_META } from "./archive.js";
 import { compileScrapbookDirection, SCRAPBOOK_META } from "./scrapbook.js";
+import { compileWhiteboardDirection, WHITEBOARD_META } from "./whiteboard.js";
 import { normalizeSurfaceTexture, SURFACE_TEXTURES } from "./textures.js";
 import {
   DirectionInputError,
@@ -25,7 +26,7 @@ import {
 /**
  * Registry and compiler entry point for Design Directions.
  *
- * `revibe` is the flagship direction. `cinematic`, `comic_strip`, `riso_zine`, `archive` and `scrapbook` are the first of the new ones in
+ * `revibe` is the flagship direction. `cinematic`, `comic_strip`, `riso_zine`, `archive`, `scrapbook` and `whiteboard` are the first of the new ones in
  * docs/design-directions/README.md. Each direction plugs into `DIRECTIONS` with its own
  * metadata and compiler, and targets the exact same TEMPLATE-CONTRACT.md output.
  */
@@ -77,6 +78,10 @@ const DIRECTIONS: Record<
   scrapbook: {
     meta: SCRAPBOOK_META,
     compile: compileScrapbookDirection,
+  },
+  whiteboard: {
+    meta: WHITEBOARD_META,
+    compile: compileWhiteboardDirection,
   },
 };
 

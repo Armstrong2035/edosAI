@@ -2,6 +2,7 @@ import { CREDIT_RATES } from "../credits/rates.js";
 import { normalizeHex, relativeLuminance, solveAccentOnGround, solveAccessibleGround } from "./contrast.js";
 import { brandInitials, escapeStaticHtml } from "./html.js";
 import { photoArtGuidance } from "./photoBrief.js";
+import { placeStyle, turnAllowance, type Place } from "./place.js";
 import { noiseTileDataUri, svgDataUri } from "./textures.js";
 import type {
   BrandDirectionInput,
@@ -461,27 +462,10 @@ function buildScrapbookSchema(params: {
   };
 }
 
-/** The place of an element on the canvas, and its turn in degrees. */
-interface Place {
-  left: number;
-  top: number;
-  width: number;
-  height: number;
-  turn?: number;
-}
-
-function placeStyle(place: Place): string {
-  const turn = place.turn ? `;transform:rotate(${place.turn}deg)` : "";
-  return `left:${place.left}px;top:${place.top}px;width:${place.width}px;height:${place.height}px${turn}`;
-}
-
 /**
  * An auto-fit text box. Its height holds `lines` lines of text at the full size. A lined box
- * draws its lines in em, one under each line of text, so the lines shrink with the text.
- *
- * Auto-fit measures the text with getBoundingClientRect, which includes each turn of the box
- * and of the element that holds it (`parentTurn`). A turned box measures taller by its width
- * times the sine of the turn, so the box gets that much more height.
+ * draws its lines in em, one under each line of text, so the lines shrink with the text. A turned
+ * box, or a box in a turned element (`parentTurn`), gets more height for the turn.
  */
 function fitBox(params: {
   slot: string;
@@ -495,9 +479,8 @@ function fitBox(params: {
   lined?: boolean;
   parentTurn?: number;
 }): string {
-  const turn = ((params.at.turn ?? 0) + (params.parentTurn ?? 0)) * (Math.PI / 180);
-  const turnAllowance = Math.ceil(params.at.width * Math.abs(Math.sin(turn)));
-  const height = Math.ceil(params.size * params.lineHeight * params.lines) + 1 + turnAllowance;
+  const allowance = turnAllowance(params.at.width, (params.at.turn ?? 0) + (params.parentTurn ?? 0));
+  const height = Math.ceil(params.size * params.lineHeight * params.lines) + 1 + allowance;
   const lined = params.lined ? `;background-size:100% ${params.lineHeight}em` : "";
   const style = `${placeStyle({ ...params.at, height })};font-size:${params.size}px;line-height:${params.lineHeight}${lined}`;
   const inner = params.inner ?? `{{${params.slot}}}`;

@@ -45,6 +45,11 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `space-mono-latin-700-normal.woff2` | Space Mono | 700 | normal |
 | `caveat-latin-700-normal.woff2` | Caveat | 700 | normal |
 | `special-elite-latin-400-normal.woff2` | Special Elite | 400 | normal |
+| `permanent-marker-latin-400-normal.woff2` | Permanent Marker | 400 | normal |
+| `kalam-latin-400-normal.woff2` | Kalam | 400 | normal |
+| `kalam-latin-700-normal.woff2` | Kalam | 700 | normal |
+| `gochi-hand-latin-400-normal.woff2` | Gochi Hand | 400 | normal |
+| `patrick-hand-latin-400-normal.woff2` | Patrick Hand | 400 | normal |
 
 ## Source and licence
 
@@ -64,6 +69,11 @@ They also use the SIL Open Font License 1.1. Their licence texts are in `LICENSE
 Caveat comes from `@fontsource/caveat` 5.3.1. It uses the SIL Open Font License 1.1, and its
 licence text is in `LICENSE-Caveat.txt`. Special Elite comes from `@fontsource/special-elite`
 5.3.1. It uses the Apache License 2.0, and its licence text is in `LICENSE-Special-Elite.txt`.
+Permanent Marker comes from `@fontsource/permanent-marker` 5.3.1. It uses the Apache License
+2.0, and its licence text is in `LICENSE-Permanent-Marker.txt`. Kalam, Gochi Hand and Patrick
+Hand come from `@fontsource/kalam`, `@fontsource/gochi-hand` and `@fontsource/patrick-hand`
+5.3.1. They use the SIL Open Font License 1.1. Their licence texts are in `LICENSE-Kalam.txt`,
+`LICENSE-Gochi-Hand.txt` and `LICENSE-Patrick-Hand.txt`.
 Both licences permit embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with

@@ -24,10 +24,11 @@ does not include them.
 | Riso Zine | `src/directions/risoZine.ts` | Zine pages in two inks, with AI photos printed as a two-ink halftone. Built from the list below. |
 | Archive | `src/directions/archive.ts` | Old photos from an album, each with a big label and captions in pills. Built from the list below. |
 | Scrapbook | `src/directions/scrapbook.ts` | Taped photos, titles on torn paper strips and hand-written notes on a sheet of paper. Built from the list below. |
+| Whiteboard | `src/directions/whiteboard.ts` | Titles in marker, AI marker sketches, charts drawn in code and sticky notes on a board. Built from the list below. |
 
 ## New directions
 
-Cinematic, Comic Strip, Riso Zine, Archive and Scrapbook are built. The order of the other two is not decided.
+Cinematic, Comic Strip, Riso Zine, Archive, Scrapbook and Whiteboard are built. Swiss Design is the last one on the list.
 Archive was not in the first plan. It comes from reference slides of a carousel about a life at
 every age. A theme names a design, not a kind of content. Thus the theme has the name Archive,
 and the story year by year is the Timeline format (`archetypes/starters.json`).
@@ -37,7 +38,7 @@ and the story year by year is the Timeline format (`archetypes/starters.json`).
 | 1 | Riso Zine | AI photos as a two-ink halftone (`photo` art mode) | Contact sheet, statement page | premium | Live |
 | 2 | Scrapbook | AI photos as taped prints (`photo` art mode) | Notes page, checklist | premium | Live |
 | 3 | Comic Strip | Comic ink cutouts (`comic_ink` art mode) | Three panels | premium | Live |
-| 4 | Whiteboard Lesson | Marker sketches and simple charts | Steps on the board | premium | Mockup |
+| 4 | Whiteboard | AI marker sketches (`marker_sketch` art mode) and charts drawn in code | Steps on the board, chart, T-chart | premium | Live |
 | 5 | Cinematic | AI film stills (`film_still` art mode) | Scenes of one story | premium | Live |
 | 6 | Swiss Design | Shapes and charts drawn by code | Chart | standard | Mockup |
 | 7 | Archive | AI old photos (`archive_photo` art mode) | Photo with captions, two photos | premium | Live |
@@ -112,13 +113,30 @@ Status: live. The sample slides are in `public/themes/comic_strip/comic_strip/`.
 - **Fonts:** Bangers, Luckiest Guy or Archivo Black for the titles, and Comic Neue for the
   lettering. All are in `templates/_fonts/`.
 
-### 4. Whiteboard Lesson
+### 4. Whiteboard
 
-- **Look:** a white board with a metal rim, marker writing, red underlines, arrows, circled
-  numbers and a sticky note.
-- **Art:** marker sketches from the image model, or simple charts drawn by code.
-- **New work:** a "steps on the board" slide type with circled numbers and arrows.
-- **Fonts to add:** Permanent Marker (Apache 2.0), Caveat (OFL).
+Status: live. The sample slides are in `public/themes/whiteboard/whiteboard/`. The plan named it
+Whiteboard Lesson. A theme names a design, not a kind of content, so it has the name Whiteboard.
+
+- **Look:** a board in a classroom: titles in marker with an underline, notes in a second marker,
+  arrows, circled numbers, a circled claim and sticky notes.
+- **Art:** the `marker_sketch` art mode. The image model draws a quick sketch with one black
+  marker on a white ground. The template turns the white into the board and the black into the
+  ink of the board with CSS blend modes, so one sketch fits a white board and a black
+  lightboard. A sketch is a cutout at the cutout quality, so a carousel costs the same as the 3D
+  Flyer.
+- **Charts in code:** a chart with a line that climbs and a line that stays flat, and a T-chart
+  with two columns. The writer gives the labels only, never numbers.
+- **Boards:** White Board, Grid Board, Glass Board, Flip Chart and Lightboard. A board sets the
+  ink of the writing and of the sketches. On the Lightboard, the marker glows.
+- **Colours:** the first colour of the brand is the second marker: the underlines, the circles,
+  the arrows and the notes. It must reach 3:1 on the board, because it draws only lines and big
+  text. The second colour is the sticky note, with black or white text.
+- **Fonts:** Permanent Marker + Caveat, Kalam in two weights, or Gochi Hand + Patrick Hand. A
+  hand that is wider than Caveat gets a smaller size, so that a line holds the same words with
+  each pairing.
+- **Slide types (8):** cover, sketch, steps (circled numbers with arrows), chart, versus (a
+  T-chart), quote, statement (a circled claim) and back cover.
 
 ### 5. Cinematic
 

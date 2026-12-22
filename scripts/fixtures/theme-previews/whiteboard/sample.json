@@ -1,0 +1,56 @@
+{
+  "about": "The sample carousel of the Whiteboard theme form: a talk on how to learn a skill in short sessions. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "whiteboard": [
+      {
+        "type": "cover",
+        "headline": "Twenty minutes beats a whole weekend.",
+        "note": "Notes from a talk on learning a skill",
+        "art": "cover.webp",
+        "art_brief": "scene: a stick figure sits on a chair and plays a guitar, with a small kitchen timer on the floor beside it"
+      },
+      {
+        "type": "sketch",
+        "headline": "Skill grows while you sleep.",
+        "note": "This is why cramming fails",
+        "body": "Each short session gets its own night of sleep to settle in. One long session gets only one night.",
+        "art": "stairs.webp",
+        "art_brief": "diagram: a row of five small blocks that climb like stairs, with a crescent moon over each block and an arrow up"
+      },
+      {
+        "type": "chart",
+        "headline": "A little each day pulls away",
+        "line_up": "20 minutes a day",
+        "line_flat": "one big weekend a month",
+        "axis": "months"
+      },
+      {
+        "type": "versus",
+        "headline": "Two ways to practise",
+        "left_title": "Cram",
+        "left_body": "Four hours on a Saturday. Tired by hour two. Most of it is gone by Monday.",
+        "right_title": "Drip",
+        "right_body": "Twenty minutes each morning. Fresh every time. It adds up, and it stays."
+      },
+      {
+        "type": "steps",
+        "headline": "Start tomorrow",
+        "step_1": "Pick one skill and one time",
+        "step_2": "Set a timer for 20 minutes",
+        "step_3": "Stop when it rings"
+      },
+      {
+        "type": "quote",
+        "quote": "You do not need more time. You need a smaller start.",
+        "speaker": "A piano teacher of 40 years",
+        "art": "teacher.webp",
+        "art_brief": "portrait: an old piano teacher with a short white beard and round glasses smiles"
+      }
+    ]
+  }
+}

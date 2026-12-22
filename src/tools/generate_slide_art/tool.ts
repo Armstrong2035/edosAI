@@ -8,6 +8,7 @@ import {
   ARCHIVE_SNAPSHOT_PROMPT,
   ART_MEDIUM_2D,
   ART_MEDIUM_COMIC,
+  ART_MEDIUM_MARKER,
   ART_MOOD_BLOCK,
   ART_MEDIUM_3D,
   CHARACTER_SHEET_PROMPT,
@@ -21,6 +22,7 @@ import {
   FILM_STILL_LOOK_BLOCK,
   FILM_STILL_STYLE_BLOCK,
   FILM_STILL_WIDE_PROMPT,
+  MARKER_SKETCH_STYLE_BLOCK,
   PHOTO_COMPOSITION_RULE,
   PHOTO_LOOK_BLOCK,
   PHOTO_STYLE_BLOCK,
@@ -35,6 +37,7 @@ import {
   SLIDE_PHOTO_PORTRAIT_PROMPT,
   SLIDE_PHOTO_SCENE_PROMPT,
   SLIDE_PHOTO_STILL_LIFE_PROMPT,
+  WHITE_GROUND_BACKDROP_RULE,
 } from "../../behaviour/prompts/visuals.js";
 import { FILM_STILL_IMAGE_SIZE } from "../../behaviour/models.js";
 import { fillPrompt } from "../../llm/fill.js";
@@ -51,10 +54,10 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
  * slide of Archive, or a 3D brand character sheet during brand setup.
  * The kind label at the start of the slide's brief (see `readArtBrief`) picks
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
- * in the 3D, the flat 2D or the comic ink style of the template. A film still
- * reads a scene as a wide shot, a portrait as a close-up and a symbol as an
- * insert shot. A film still, a comic drawing, a Riso Zine or Scrapbook photo
- * and an old photo also get the look of the style.
+ * in the 3D, the flat 2D, the comic ink or the marker sketch style of the
+ * template. A film still reads a scene as a wide shot, a portrait as a
+ * close-up and a symbol as an insert shot. A film still, a comic drawing, a
+ * Riso Zine or Scrapbook photo and an old photo also get the look of the style.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -140,11 +143,15 @@ function buildFullPhotoPrompt(prompts: FullPhotoPrompts, brief: ArtBrief): strin
   });
 }
 
-/** The style of a cutout mode. `flat` picks the flat prompt of a symbol. */
+/**
+ * The style of a cutout mode. `flat` picks the flat prompt of a symbol. A mode with a
+ * `backdropRule` draws on that ground in place of a chroma screen.
+ */
 interface CutoutStyle {
   styleBlock: string;
   medium: string;
   flat: boolean;
+  backdropRule?: string;
 }
 
 const STUDIO_3D_STYLE: CutoutStyle = { styleBlock: REVIBE_3D_STYLE_BLOCK, medium: ART_MEDIUM_3D, flat: false };
@@ -153,6 +160,8 @@ const STUDIO_3D_STYLE: CutoutStyle = { styleBlock: REVIBE_3D_STYLE_BLOCK, medium
 const CUTOUT_STYLES: Partial<Record<ArtMode, CutoutStyle>> = {
   "2d_object": { styleBlock: REVIBE_2D_STYLE_BLOCK, medium: ART_MEDIUM_2D, flat: true },
   comic_ink: { styleBlock: COMIC_INK_STYLE_BLOCK, medium: ART_MEDIUM_COMIC, flat: true },
+  // A marker sketch is black lines on white, so it needs no chroma screen: Whiteboard turns the white into the board.
+  marker_sketch: { styleBlock: MARKER_SKETCH_STYLE_BLOCK, medium: ART_MEDIUM_MARKER, flat: true, backdropRule: WHITE_GROUND_BACKDROP_RULE },
 };
 
 /** The block that adds the look of the style (`visuals.look`) to each picture, for each mode with a look. */
@@ -193,7 +202,7 @@ function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string
 }
 
 export function buildArtPrompt(input: Input, brief: ArtBrief): string {
-  const backdropRule = chooseBackdropRule(input);
+  const backdropRule = CUTOUT_STYLES[input.mode]?.backdropRule ?? chooseBackdropRule(input);
   if (input.kind === "character_sheet") {
     return fillPrompt(CHARACTER_SHEET_PROMPT, {
       brand_name: (input.brandName ?? "Brand").trim() || "Brand",
