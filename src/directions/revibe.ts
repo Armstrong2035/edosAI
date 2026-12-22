@@ -13,6 +13,7 @@ import type {
 } from "./types.js";
 import type { ArtKind, ArtMode, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
 import { brandInitials, escapeStaticHtml } from "./html.js";
+import { ART_VARIETY_RULE, photoArtGuidance } from "./photoBrief.js";
 
 /**
  * The "Revibe" Design Direction (built from Koladele Olaitan's Unvibe + Flyer Carousel kit).
@@ -199,14 +200,6 @@ const ART_KIND_NOTES: Record<Exclude<ArtKind, "mascot">, string> = {
 };
 
 /**
- * The writer's rule for variety across the art of one carousel. Without it, the art of a
- * carousel repeats one setting and one look of person (the Revibe creator had to ask for it by hand).
- */
-const ART_VARIETY_RULE =
-  "Change the setting, the light and the main colour of the art from slide to slide (indoors and outdoors, city and country, day and night). " +
-  "When the art shows people, show a range of skin tones, ages and genders across the carousel, unless the input text names who they are.";
-
-/**
  * The writer's rules for the art brief of the 3D and the 2D Flyer. The brief starts with a kind
  * (see ART_KINDS), and the carousel mixes the kinds. generate_slide_art reads the kind.
  */
@@ -222,25 +215,6 @@ function buildArtGuidance(artName: string, mascotBrief: string): string {
     `Change the kind from slide to slide: never the same kind on two slides in a row, and at least three kinds in the carousel.${mascotRule} ` +
     `${ART_VARIETY_RULE} ` +
     "Never ask for text, labels or background boxes in the image."
-  );
-}
-
-/** What each kind of photo shows, for the writer. A photo has no diagram and no mascot. */
-const PHOTO_KIND_NOTES: Record<Exclude<ArtKind, "mascot" | "diagram">, string> = {
-  portrait: "the head and shoulders of a type of person or of a historical or biblical figure, never a living, real person",
-  scene: "a real moment with one or two people, or a wide view of a place",
-  symbol: "a still life of one real object that stands for the point",
-};
-
-/** The writer's rules for the photo brief of Revibe Photo. generate_slide_art reads the kind. */
-function buildPhotoArtGuidance(): string {
-  const kinds = Object.entries(PHOTO_KIND_NOTES).map(([kind, note]) => `${kind} (${note})`);
-  return (
-    `Start with one kind, a colon, then a 1-sentence photo brief, for example "scene: a grandmother teaches a boy to knead dough in a sunlit kitchen". ` +
-    `Kinds: ${kinds.join("; ")}. ` +
-    "Use portrait or scene on slide 1, because a face or a moment stops the scroll. Never the same kind on two slides in a row. " +
-    `${ART_VARIETY_RULE} ` +
-    "Name real places, light and materials. Never ask for text, signs, logos or a collage in the photo."
   );
 }
 
@@ -1153,7 +1127,7 @@ function buildRevibeSchema(params: {
     visualMode === "shape_object"
       ? `Pick the one shape id from this list that fits this slide's point best (return only the id): ${SHAPE_IDS.join(", ")}.`
       : visualMode === "photo"
-        ? buildPhotoArtGuidance()
+        ? photoArtGuidance()
         : buildArtGuidance(visualMode === "2d_object" ? "flat 2D illustration" : "3D studio cutout", mascotBrief);
 
   const slots: Record<string, SlotDef> = {
@@ -1373,7 +1347,7 @@ function buildOriginalCopy(
 
   const mode = artModeFor(input, edition);
   const medium = EDITION_WORDS[mode].medium;
-  // The sample shows the mix of art kinds that the writer makes (see buildArtGuidance and buildPhotoArtGuidance).
+  // The sample shows the mix of art kinds that the writer makes (see buildArtGuidance and photoArtGuidance).
   const coverKind = mode === "3d_mascot" && input.characterBrief?.trim() ? "mascot" : mode === "photo" ? "scene" : "symbol";
   const artFor = (shapeId: string, desc: string, photoDesc = desc) =>
     mode === "shape_object" ? shapeId : mode === "photo" ? photoDesc : desc;

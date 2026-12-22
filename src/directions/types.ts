@@ -9,7 +9,8 @@ export type DirectionEditionKey =
   | "dark_editorial"
   | "quote_cards"
   | "cinematic"
-  | "comic_strip";
+  | "comic_strip"
+  | "riso_zine";
 
 export interface FontPairingOption {
   id: string;

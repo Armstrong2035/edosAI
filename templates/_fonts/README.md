@@ -37,6 +37,9 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `luckiest-guy-latin-400-normal.woff2` | Luckiest Guy | 400 | normal |
 | `comic-neue-latin-400-normal.woff2` | Comic Neue | 400 | normal |
 | `comic-neue-latin-700-normal.woff2` | Comic Neue | 700 | normal |
+| `anton-latin-400-normal.woff2` | Anton | 400 | normal |
+| `space-mono-latin-400-normal.woff2` | Space Mono | 400 | normal |
+| `space-mono-latin-700-normal.woff2` | Space Mono | 700 | normal |
 
 ## Source and licence
 
@@ -50,6 +53,9 @@ Bangers and Comic Neue come from `@fontsource/bangers` 5.3.1 and `@fontsource/co
 They also use the SIL Open Font License 1.1. Their licence texts are in `LICENSE-Bangers.txt` and
 `LICENSE-Comic-Neue.txt`. Luckiest Guy comes from `@fontsource/luckiest-guy` 5.3.1. It uses the
 Apache License 2.0, and its licence text is in `LICENSE-Luckiest-Guy.txt`.
+Anton and Space Mono come from `@fontsource/anton` 5.3.1 and `@fontsource/space-mono` 5.3.1.
+They also use the SIL Open Font License 1.1. Their licence texts are in `LICENSE-Anton.txt` and
+`LICENSE-Space-Mono.txt`.
 Both licences permit embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with

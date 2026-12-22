@@ -1,0 +1,53 @@
+{
+  "about": "The sample carousel of the Riso Zine theme form: notes from a talk on making things, printed in two inks. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "riso_zine": [
+      {
+        "type": "cover",
+        "kicker": "Issue 01 · Notes from a 40-min talk",
+        "headline": "Start before you feel ready.",
+        "art": "cover.webp",
+        "art_brief": "portrait: a young woman with short curly hair and paint on her hands looks at the camera in a bright white studio"
+      },
+      {
+        "type": "photo_page",
+        "label": "Part 1 · The wait",
+        "headline": "Ready never comes.",
+        "body": "The speaker waited three years for the right camera. In that time, a friend with a phone made 200 short films.",
+        "art": "street.webp",
+        "art_brief": "scene: a man films a street musician with his phone on a sunny pavement"
+      },
+      {
+        "type": "pull_quote",
+        "quote": "Your first ten things will be bad. Make them fast, and make them small.",
+        "speaker": "A print shop owner",
+        "art": "printer.webp",
+        "art_brief": "portrait: an older man with a grey beard and a canvas apron laughs in a bright print shop"
+      },
+      {
+        "type": "three_steps",
+        "headline": "Start this week.",
+        "step_1": "Pick one small thing that you can finish in a day.",
+        "step_2": "Make it badly, and share it before Friday.",
+        "step_3": "Ask one person what to change next time."
+      },
+      {
+        "type": "statement",
+        "statement": "Done and shared beats perfect and hidden.",
+        "note": "The rule of the talk."
+      },
+      {
+        "type": "back_cover",
+        "headline": "Make the bad first one today.",
+        "offer": "Pick one small thing, finish it by Friday and share it.",
+        "action_tag": "yourname.com",
+        "source": "a 40-minute talk on making things"
+      }
+    ]
+  }
+}

@@ -8,6 +8,7 @@ import { COMIC_STRIP_META, compileComicStripDirection } from "./comicStrip.js";
 import { compileDarkEditorialDirection, DARK_EDITORIAL_META } from "./darkEditorial.js";
 import { compileEditorialPaperDirection, EDITORIAL_PAPER_META } from "./editorialPaper.js";
 import { compileQuoteCardsDirection, QUOTE_CARDS_META } from "./quoteCards.js";
+import { compileRisoZineDirection, RISO_ZINE_META } from "./risoZine.js";
 import { compileRevibeDirection, REVIBE_META } from "./revibe.js";
 import { normalizeSurfaceTexture, SURFACE_TEXTURES } from "./textures.js";
 import {
@@ -22,7 +23,7 @@ import {
 /**
  * Registry and compiler entry point for Design Directions.
  *
- * `revibe` is the flagship direction. `cinematic` and `comic_strip` are the first of the new ones in
+ * `revibe` is the flagship direction. `cinematic`, `comic_strip` and `riso_zine` are the first of the new ones in
  * docs/design-directions/README.md. Each direction plugs into `DIRECTIONS` with its own
  * metadata and compiler, and targets the exact same TEMPLATE-CONTRACT.md output.
  */
@@ -62,6 +63,10 @@ const DIRECTIONS: Record<
   comic_strip: {
     meta: COMIC_STRIP_META,
     compile: compileComicStripDirection,
+  },
+  riso_zine: {
+    meta: RISO_ZINE_META,
+    compile: compileRisoZineDirection,
   },
 };
 

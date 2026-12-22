@@ -17,6 +17,7 @@ import {
   FILM_STILL_STYLE_BLOCK,
   FILM_STILL_WIDE_PROMPT,
   PHOTO_COMPOSITION_RULE,
+  PHOTO_LOOK_BLOCK,
   PHOTO_STYLE_BLOCK,
   REVIBE_2D_STYLE_BLOCK,
   REVIBE_3D_STYLE_BLOCK,
@@ -47,7 +48,7 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
  * in the 3D, the flat 2D or the comic ink style of the template. A film still
  * reads a scene as a wide shot, a portrait as a close-up and a symbol as an
- * insert shot. A film still and a comic drawing also get the look of the style.
+ * insert shot. A film still, a comic drawing and a Riso Zine photo also get the look of the style.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -66,7 +67,7 @@ export interface Input {
   characterSheetPath?: string | null;
   /** How the person wants the carousel to feel (the "feel" of the run), or "" for no wish. */
   mood?: string;
-  /** The look of every picture of the style (`visuals.look`). A film still and a comic drawing use it. */
+  /** The look of every picture of the style (`visuals.look`). A film still, a comic drawing and a photo use it. */
   look?: string;
   mock?: boolean;
 }
@@ -144,6 +145,7 @@ const CUTOUT_STYLES: Partial<Record<ArtMode, CutoutStyle>> = {
 
 /** The block that adds the look of the style (`visuals.look`) to each picture, for each mode with a look. */
 const LOOK_BLOCKS: Partial<Record<ArtMode, string>> = {
+  photo: PHOTO_LOOK_BLOCK,
   film_still: FILM_STILL_LOOK_BLOCK,
   comic_ink: COMIC_INK_LOOK_BLOCK,
 };

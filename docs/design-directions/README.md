@@ -21,14 +21,15 @@ does not include them.
 | Quote Cards | `src/directions/quoteCards.ts` | Text only. |
 | Cinematic | `src/directions/cinematic.ts` | Film stills between black bars, with subtitles. Built from the list below. |
 | Comic Strip | `src/directions/comicStrip.ts` | Comic pages with panels, captions, speech bubbles and comic ink drawings. Built from the list below. |
+| Riso Zine | `src/directions/risoZine.ts` | Zine pages in two inks, with AI photos printed as a two-ink halftone. Built from the list below. |
 
 ## New directions
 
-Cinematic and Comic Strip are built. The order of the other four is not decided.
+Cinematic, Comic Strip and Riso Zine are built. The order of the other three is not decided.
 
 | # | Direction | Art | New slide type | Credits | Status |
 |---|---|---|---|---|---|
-| 1 | Riso Zine | AI photos as a two-ink halftone | none | premium | Mockup |
+| 1 | Riso Zine | AI photos as a two-ink halftone (`photo` art mode) | Contact sheet, statement page | premium | Live |
 | 2 | Scrapbook | 3D cutouts or AI photos as taped prints | Notes page | premium | Mockup |
 | 3 | Comic Strip | Comic ink cutouts (`comic_ink` art mode) | Three panels | premium | Live |
 | 4 | Whiteboard Lesson | Marker sketches and simple charts | Steps on the board | premium | Mockup |
@@ -37,12 +38,25 @@ Cinematic and Comic Strip are built. The order of the other four is not decided.
 
 ### 1. Riso Zine
 
-- **Look:** two bright inks print over each other on off-white paper. Where the inks cross, a
-  third colour shows. The photos become a halftone. Condensed capitals and mono labels.
-- **Art:** the `photo` art mode. CSS turns each photo into the two inks.
-- **New work:** the brand picks two inks, not a palette of grounds. The contrast check must
-  test each ink on the paper.
-- **Fonts to add:** Anton (OFL), Space Mono (OFL).
+Status: live. The sample slides are in `public/themes/riso_zine/riso_zine/`.
+
+- **Look:** two bright inks print over each other on off-white paper. Where the inks cross, they
+  multiply, so a third colour shows. Each title prints a second time in the spot ink, a few
+  pixels off, as on a real print. Paper grain, dashed cut lines and a registration mark.
+- **Art:** the `photo` art mode. The template prints each photo as a two-ink halftone in CSS:
+  each ink gets a grey copy of the photo under a screen of dots, and a high contrast turns the
+  two into dots of ink. The key ink prints the shadows, and the spot ink prints the mid-tones
+  and a pale tint. The look of the style (`visuals.look`) asks the image model for bright,
+  plain photos, because a dark or a busy photo prints as a blot. A carousel costs the same as
+  Revibe Photo.
+- **Ink pairs:** Blue + Fluorescent Pink, Teal + Orange, Federal Blue + Yellow, Black + Bright
+  Red and Purple + Mint. The first colour is the key ink. It prints all the text, so Edos
+  darkens it until it reads on the paper. The second colour is the spot ink. It never carries
+  text alone, so it can be any colour.
+- **Slide types (7):** cover, contact sheet (a list cover), photo page, pull quote, three steps,
+  statement page and back cover with a cut-out coupon.
+- **Fonts:** Anton, Archivo Black or DM Serif Display for the titles, and Space Mono for the
+  notes. All are in `templates/_fonts/`.
 
 ### 2. Scrapbook
 

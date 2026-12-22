@@ -15,6 +15,7 @@ export function createDirectionsModule(deps) {
     quote_cards: { labels: ["Canvas", "Accent"], defaults: ["#ECEAE4", "#1D4ED8"] },
     cinematic: { labels: ["Subtitles", "Accent"], defaults: ["#FFE6A6", "#F0A548"] },
     comic_strip: { labels: ["Page", "Bursts"], defaults: ["#FFD400", "#E8212E"] },
+    riso_zine: { labels: ["Key ink", "Spot ink"], defaults: ["#0078BF", "#FF48B0"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -45,6 +46,7 @@ export function createDirectionsModule(deps) {
       quote_cards: [...TWO_COLOR_META.quote_cards.defaults],
       cinematic: [...TWO_COLOR_META.cinematic.defaults],
       comic_strip: [...TWO_COLOR_META.comic_strip.defaults],
+      riso_zine: [...TWO_COLOR_META.riso_zine.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -74,6 +76,7 @@ export function createDirectionsModule(deps) {
       quote_cards: true,
       cinematic: true,
       comic_strip: true,
+      riso_zine: true,
     },
     busy: false,
     error: "",

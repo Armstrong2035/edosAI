@@ -211,8 +211,9 @@ export interface TemplateVisualConfig {
   character_sheet?: string;
   /**
    * The look of every picture of the style, in words: the colour grade and the film stock of a
-   * Cinematic style, or the colours and the print of a Comic Strip style. The art tool adds it
-   * to the prompt of each picture, so that the pictures of one carousel match.
+   * Cinematic style, the colours and the print of a Comic Strip style, or the light that a Riso
+   * Zine photo needs for its halftone. The art tool adds it to the prompt of each picture, so
+   * that the pictures of one carousel match.
    */
   look?: string;
 }
