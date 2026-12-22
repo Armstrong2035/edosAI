@@ -29,13 +29,10 @@ import {
   WRITE_STUDY_TEMPERATURE,
 } from "./behaviour/models.js";
 import { ENABLE_RESEARCH, ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
+import { loadEnvFile } from "./envFile.js";
 
-// Node 22 loads .env natively; no dotenv dependency is needed.
-try {
-  process.loadEnvFile(path.resolve(process.cwd(), ".env"));
-} catch {
-  // No .env is present. The variables can still come from the shell.
-}
+// With no .env, the variables can still come from the shell.
+loadEnvFile(path.resolve(process.cwd(), ".env"));
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
