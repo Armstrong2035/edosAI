@@ -10,7 +10,8 @@ export type DirectionEditionKey =
   | "quote_cards"
   | "cinematic"
   | "comic_strip"
-  | "riso_zine";
+  | "riso_zine"
+  | "archive";
 
 export interface FontPairingOption {
   id: string;

@@ -169,8 +169,9 @@ export interface PaletteSwatch {
 }
 
 /**
- * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a photo or a film still) or
- * built-in flat shapes. A template may declare only these modes in `visuals.mode`.
+ * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a photo, a film still or
+ * an old photo from an archive) or built-in flat shapes. A template may declare only these modes
+ * in `visuals.mode`.
  */
 export const ART_MODES = [
   "3d_mascot",
@@ -180,14 +181,16 @@ export const ART_MODES = [
   "shape_object",
   "photo",
   "film_still",
+  "archive_photo",
 ] as const;
 export type ArtMode = (typeof ART_MODES)[number];
 
 /**
- * The art modes that make a full, opaque photograph: the photos of Revibe Photo and the film
- * stills of Cinematic. Such a picture has no chroma screen to cut out, and it costs a photo.
+ * The art modes that make a full, opaque photograph: the photos of Revibe Photo and Riso Zine,
+ * the film stills of Cinematic and the old photos of Archive. Such a picture has no chroma
+ * screen to cut out, and it costs a photo.
  */
-export const PHOTO_ART_MODES: readonly ArtMode[] = ["photo", "film_still"];
+export const PHOTO_ART_MODES: readonly ArtMode[] = ["photo", "film_still", "archive_photo"];
 
 /** True for an art mode of PHOTO_ART_MODES. */
 export function isPhotoArtMode(mode: ArtMode | undefined): boolean {
@@ -211,9 +214,9 @@ export interface TemplateVisualConfig {
   character_sheet?: string;
   /**
    * The look of every picture of the style, in words: the colour grade and the film stock of a
-   * Cinematic style, the colours and the print of a Comic Strip style, or the light that a Riso
-   * Zine photo needs for its halftone. The art tool adds it to the prompt of each picture, so
-   * that the pictures of one carousel match.
+   * Cinematic style, the colours and the print of a Comic Strip style, the light that a Riso
+   * Zine photo needs for its halftone, or the print and the period of an Archive photo. The art
+   * tool adds it to the prompt of each picture, so that the pictures of one carousel match.
    */
   look?: string;
 }

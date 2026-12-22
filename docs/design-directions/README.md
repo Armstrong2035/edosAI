@@ -22,10 +22,14 @@ does not include them.
 | Cinematic | `src/directions/cinematic.ts` | Film stills between black bars, with subtitles. Built from the list below. |
 | Comic Strip | `src/directions/comicStrip.ts` | Comic pages with panels, captions, speech bubbles and comic ink drawings. Built from the list below. |
 | Riso Zine | `src/directions/risoZine.ts` | Zine pages in two inks, with AI photos printed as a two-ink halftone. Built from the list below. |
+| Archive | `src/directions/archive.ts` | Old photos from an album, each with a big label and captions in pills. Built from the list below. |
 
 ## New directions
 
-Cinematic, Comic Strip and Riso Zine are built. The order of the other three is not decided.
+Cinematic, Comic Strip, Riso Zine and Archive are built. The order of the other three is not decided.
+Archive was not in the first plan. It comes from reference slides of a carousel about a life at
+every age. A theme names a design, not a kind of content. Thus the theme has the name Archive,
+and the story year by year is the Timeline format (`archetypes/starters.json`).
 
 | # | Direction | Art | New slide type | Credits | Status |
 |---|---|---|---|---|---|
@@ -35,6 +39,7 @@ Cinematic, Comic Strip and Riso Zine are built. The order of the other three is 
 | 4 | Whiteboard Lesson | Marker sketches and simple charts | Steps on the board | premium | Mockup |
 | 5 | Cinematic | AI film stills (`film_still` art mode) | Scenes of one story | premium | Live |
 | 6 | Swiss Design | Shapes and charts drawn by code | Chart | standard | Mockup |
+| 7 | Archive | AI old photos (`archive_photo` art mode) | Photo with captions, two photos | premium | Live |
 
 ### 1. Riso Zine
 
@@ -125,3 +130,38 @@ Status: live. The sample slides are in `public/themes/cinematic/cinematic/`.
   because a template cannot run a script. `src/templates/shapes.ts` draws the Revibe Shapes art
   in the same way.
 - **Fonts to add:** Inter (OFL), or Geist, which is already in `templates/_fonts/`.
+
+### 7. Archive
+
+Status: live. The sample slides are in `public/themes/archive/archive/`.
+
+- **Look:** each slide is an old photo from a family album, a yearbook or an archive. A big label
+  in a heavy face names the slide, such as "1998", "Age 18" or "Step 2". Under it, white pills
+  hold two short captions, one pill for each line, and a line in italics with a soft shadow says
+  what the slide means. A soft shade at the foot of the photo and film grain. The dark cards
+  have specks of dust and a thin rule with a dot.
+- **Art:** the `archive_photo` art mode. The image model makes an old print from a family album,
+  a yearbook or an archive. The modern photo prompt asks for true colour and no filters, so old
+  photos have their own prompts. Each brief starts with the year. A photo costs the same as a
+  Revibe photo.
+- **Archive looks:** Yearbook (black and white), Faded Colour, Sepia, Disposable Flash and
+  Through the Years, where each photo has the print of its year. A look sets the print of every
+  photo (`visuals.look` in the schema) and the colours of the labels and the pills. A CSS filter
+  gives the print of the look to a photo that a person uploads, such as black and white.
+- **Colours:** the first colour of the brand is the label. Edos makes it lighter when it does not
+  read over a shaded photo. The second colour is the caption pills, with black or white text.
+- **Design, not content:** the theme writes in the voice of the captions of an old album, but
+  it does not tell a story. The format of a run gives the shape of the writing. The Timeline
+  format tells a story year by year, and then the labels give the ages or the years. Any other
+  theme can use the Timeline format too.
+- **People:** when two or more photos show one person at different times, the writer describes
+  the person in the same words in each brief (skin tone, face and hair colour) and gives the age
+  in that year. `src/directions/photoBrief.ts` holds the photo rules. The AI photos show
+  invented people. To show a real person, a person uploads their own photos in the slide editor.
+- **The stack:** the label, the captions and the line in italics sit in one stack at the foot of
+  the photo. Each box has a maximum height in place of a height, so that the label moves up when
+  a caption needs two lines. Auto-fit still shrinks the text that passes the maximum.
+- **Slide types (8):** cover, album (a list cover with a pile of old prints), captioned photo,
+  two photos, quote, statement, three steps and back cover.
+- **Fonts:** Inter Black, Archivo Black or DM Serif Display for the labels, and Inter for the
+  captions. All are in `templates/_fonts/`.

@@ -499,8 +499,8 @@ An archetype has these fields:
 The archetypes live in the `archetypes` table of the database. The default archetypes are the
 starters in `archetypes/starters.json`:
 
-- Verse study, Myth buster, Quote card and Full set. They have no locked order, so every style
-  can use them.
+- Verse study, Myth buster, Quote card, Full set and Timeline. They have no locked order, so
+  every style can use them. Timeline tells a story in order of time, such as a life at every age.
 - Scripture walkthrough, Myth and truth, Quote spotlight and Editorial tour. They lock an order
   of the editorial slide types, such as `scripture` and `myth_truth`. Only a style with those
   types can use them.

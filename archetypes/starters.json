@@ -38,6 +38,15 @@
       "steps": null
     },
     {
+      "key": "timeline",
+      "name": "Timeline",
+      "description": "One life or one story, told in order of time, such as a life at every age.",
+      "instruction": "Tell the story of the input text in order of time, such as a life at every age. Open with a hook that says where the story arrives. Give each middle slide one time of the story: an age, a year or a day. Say what happened then, and what it meant. When the style has a label for each slide, put the time in the label. Use one form of time for the whole carousel, such as \"Age 18\" or \"1998\". Go forward in time from slide to slide. Mark the turn of the story, then give the lesson for the reader. End with a close.",
+      "min_slides": 5,
+      "max_slides": 9,
+      "steps": null
+    },
+    {
       "key": "scripture_walkthrough",
       "name": "Scripture walkthrough",
       "description": "A passage, the points it makes, and a reflection. Locked order.",

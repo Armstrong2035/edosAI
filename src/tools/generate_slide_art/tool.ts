@@ -1,6 +1,11 @@
 import fs from "node:fs";
 import { imagesEnabled } from "../../config.js";
 import {
+  ARCHIVE_OBJECT_PROMPT,
+  ARCHIVE_PHOTO_COMPOSITION_RULE,
+  ARCHIVE_PHOTO_STYLE_BLOCK,
+  ARCHIVE_PORTRAIT_PROMPT,
+  ARCHIVE_SNAPSHOT_PROMPT,
   ART_MEDIUM_2D,
   ART_MEDIUM_COMIC,
   ART_MOOD_BLOCK,
@@ -42,13 +47,14 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
 /**
  * generate_slide_art: renders one transparent cutout PNG for a slide's
  * `"image"` slot, one full JPEG photo for a slide of Revibe Photo, one square
- * JPEG film still for a slide of Cinematic, or a 3D brand character sheet
- * during brand setup.
+ * JPEG film still for a slide of Cinematic, one full JPEG old photo for a
+ * slide of Archive, or a 3D brand character sheet during brand setup.
  * The kind label at the start of the slide's brief (see `readArtBrief`) picks
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
  * in the 3D, the flat 2D or the comic ink style of the template. A film still
  * reads a scene as a wide shot, a portrait as a close-up and a symbol as an
- * insert shot. A film still, a comic drawing and a Riso Zine photo also get the look of the style.
+ * insert shot. A film still, a comic drawing, a Riso Zine photo and an old
+ * photo also get the look of the style.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -67,7 +73,7 @@ export interface Input {
   characterSheetPath?: string | null;
   /** How the person wants the carousel to feel (the "feel" of the run), or "" for no wish. */
   mood?: string;
-  /** The look of every picture of the style (`visuals.look`). A film still, a comic drawing and a photo use it. */
+  /** The look of every picture of the style (`visuals.look`). A film still, a comic drawing and a photo or an old photo use it. */
   look?: string;
   mock?: boolean;
 }
@@ -75,7 +81,7 @@ export interface Input {
 export type Output =
   | {
       ok: true;
-      /** A PNG cutout, or a JPEG photo in the photo mode. src/llm/imageType.ts reads which. */
+      /** A PNG cutout, or a JPEG photo in a mode of PHOTO_ART_MODES. src/llm/imageType.ts reads which. */
       imageBuffer: Buffer;
       prompt: string;
       mocked: boolean;
@@ -96,35 +102,41 @@ const PROMPT_FOR_KIND = {
   scene: SLIDE_ART_SCENE_PROMPT,
 } as const;
 
-/** The photo prompt of each kind in the photo mode. readArtBrief gives a photo no mascot and no diagram. */
-const PHOTO_PROMPT_FOR_KIND = {
-  portrait: SLIDE_PHOTO_PORTRAIT_PROMPT,
-  scene: SLIDE_PHOTO_SCENE_PROMPT,
-  symbol: SLIDE_PHOTO_STILL_LIFE_PROMPT,
-} as const;
+/** The kinds of a full photo. readArtBrief gives a photo, a film still or an old photo no mascot and no diagram. */
+type FullPhotoKind = "portrait" | "scene" | "symbol";
 
-function buildPhotoPrompt(brief: ArtBrief): string {
-  const kind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
-  return fillPrompt(PHOTO_PROMPT_FOR_KIND[kind], {
-    visual_brief: brief.subject,
-    style_block: PHOTO_STYLE_BLOCK,
-    composition_rule: PHOTO_COMPOSITION_RULE,
-  });
+/** The prompts of a mode that makes a full, opaque photo: one prompt for each kind, a style and a composition. */
+interface FullPhotoPrompts {
+  forKind: Record<FullPhotoKind, string>;
+  styleBlock: string;
+  compositionRule: string;
 }
 
-/** The film-still prompt of each kind. readArtBrief gives a film still no mascot and no diagram. */
-const FILM_STILL_PROMPT_FOR_KIND = {
-  scene: FILM_STILL_WIDE_PROMPT,
-  portrait: FILM_STILL_CLOSE_UP_PROMPT,
-  symbol: FILM_STILL_INSERT_PROMPT,
-} as const;
+/** The prompts of each mode of PHOTO_ART_MODES. */
+const FULL_PHOTO_PROMPTS: Partial<Record<ArtMode, FullPhotoPrompts>> = {
+  photo: {
+    forKind: { portrait: SLIDE_PHOTO_PORTRAIT_PROMPT, scene: SLIDE_PHOTO_SCENE_PROMPT, symbol: SLIDE_PHOTO_STILL_LIFE_PROMPT },
+    styleBlock: PHOTO_STYLE_BLOCK,
+    compositionRule: PHOTO_COMPOSITION_RULE,
+  },
+  film_still: {
+    forKind: { portrait: FILM_STILL_CLOSE_UP_PROMPT, scene: FILM_STILL_WIDE_PROMPT, symbol: FILM_STILL_INSERT_PROMPT },
+    styleBlock: FILM_STILL_STYLE_BLOCK,
+    compositionRule: FILM_STILL_COMPOSITION_RULE,
+  },
+  archive_photo: {
+    forKind: { portrait: ARCHIVE_PORTRAIT_PROMPT, scene: ARCHIVE_SNAPSHOT_PROMPT, symbol: ARCHIVE_OBJECT_PROMPT },
+    styleBlock: ARCHIVE_PHOTO_STYLE_BLOCK,
+    compositionRule: ARCHIVE_PHOTO_COMPOSITION_RULE,
+  },
+};
 
-function buildFilmStillPrompt(brief: ArtBrief): string {
-  const kind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
-  return fillPrompt(FILM_STILL_PROMPT_FOR_KIND[kind], {
+function buildFullPhotoPrompt(prompts: FullPhotoPrompts, brief: ArtBrief): string {
+  const kind: FullPhotoKind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
+  return fillPrompt(prompts.forKind[kind], {
     visual_brief: brief.subject,
-    style_block: FILM_STILL_STYLE_BLOCK,
-    composition_rule: FILM_STILL_COMPOSITION_RULE,
+    style_block: prompts.styleBlock,
+    composition_rule: prompts.compositionRule,
   });
 }
 
@@ -147,12 +159,13 @@ const CUTOUT_STYLES: Partial<Record<ArtMode, CutoutStyle>> = {
 const LOOK_BLOCKS: Partial<Record<ArtMode, string>> = {
   photo: PHOTO_LOOK_BLOCK,
   film_still: FILM_STILL_LOOK_BLOCK,
+  archive_photo: PHOTO_LOOK_BLOCK,
   comic_ink: COMIC_INK_LOOK_BLOCK,
 };
 
 function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string): string {
-  if (input.mode === "photo") return buildPhotoPrompt(brief);
-  if (input.mode === "film_still") return buildFilmStillPrompt(brief);
+  const fullPhoto = FULL_PHOTO_PROMPTS[input.mode];
+  if (fullPhoto) return buildFullPhotoPrompt(fullPhoto, brief);
   const { styleBlock, medium, flat } = CUTOUT_STYLES[input.mode] ?? STUDIO_3D_STYLE;
 
   switch (brief.kind) {

@@ -276,8 +276,59 @@ Colours and print of the whole comic (use the same colours and the same inking i
  * A halftone keeps only the light and the shadow of a photo, so a dark or a busy photo prints as
  * a blot. The look of a Riso Zine style asks for bright light, a plain background and one clear
  * subject. Revibe Photo has no look, so its photo prompts do not change.
+ * Archive (2026-12-22) adds the archive look of its style with this block too.
  */
 export const PHOTO_LOOK_BLOCK = `
 
 Light and print of every photo of the style (follow it in each photo):
 {look}`;
+
+/**
+ * Archive (2026-12-22): old photos from a family album, a yearbook or an archive, not modern
+ * photos. The modern look of PHOTO_STYLE_BLOCK ("true-to-life colour, no filters") fights an
+ * old print, so the old photos have their own prompts. The archive look of the style
+ * (PHOTO_LOOK_BLOCK) gives the print, and the writer starts each brief with the year. The
+ * template draws a big label and captions over the lower third of each photo.
+ */
+export const ARCHIVE_PHOTO_STYLE_BLOCK = `A real photograph from an old family album, a school yearbook or an archive, scanned from the print: the grain, the soft focus, the faded tones and the dust of an old print, and the light of a camera of the period (a studio lamp, a flash or the sun). The clothes, the hair, the objects and the places belong to the year in the brief. Not a modern photo with a filter, not a film still, not an illustration. No frame, no border, no torn edges, no tape, no date stamp. Zero text, zero letters, zero numbers, zero signs, zero logos, zero watermarks.`;
+
+export const ARCHIVE_PHOTO_COMPOSITION_RULE = `- Vertical 4:5 framing. Keep the face or the main subject in the upper half of the frame.
+- The lower third shows the chest and the clothes of the person, a table or the ground, with no second face in it, because a big label and captions sit over it.`;
+
+export const ARCHIVE_PORTRAIT_PROMPT = `Create one old photograph for a social carousel slide: a portrait of one person from the chest up, such as a school photo or a studio portrait of the period.
+
+Person, age and year for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One person who looks into the camera or just past it, in front of a plain or mottled studio backdrop or a simple wall.
+- An invented person: never the likeness of a real, living person. A historical figure is an artistic depiction, not a copy of a known photo.`;
+
+export const ARCHIVE_SNAPSHOT_PROMPT = `Create one old photograph for a social carousel slide: a snapshot of one moment, with one or two people in a real place of the period.
+
+Moment, people and year for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One clear moment that reads in under one second, as a friend or a relative took it, not a professional.
+- Invented people: never the likeness of a real, living person.`;
+
+export const ARCHIVE_OBJECT_PROMPT = `Create one old photograph for a social carousel slide: one object of the period that stands for the point of the slide.
+
+Object, meaning and year for this slide:
+{visual_brief}
+
+Photo style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One object on a real surface of the period (a kitchen table, a desk, a shelf), in plain light, with room around it.`;

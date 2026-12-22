@@ -31,8 +31,11 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `dm-serif-display-latin-400-normal.woff2` | DM Serif Display | 400 | normal |
 | `dm-serif-display-latin-400-italic.woff2` | DM Serif Display | 400 | italic |
 | `inter-latin-400-normal.woff2` | Inter | 400 | normal |
+| `inter-latin-500-normal.woff2` | Inter | 500 | normal |
+| `inter-latin-500-italic.woff2` | Inter | 500 | italic |
 | `inter-latin-600-normal.woff2` | Inter | 600 | normal |
 | `inter-latin-700-normal.woff2` | Inter | 700 | normal |
+| `inter-latin-900-normal.woff2` | Inter | 900 | normal |
 | `bangers-latin-400-normal.woff2` | Bangers | 400 | normal |
 | `luckiest-guy-latin-400-normal.woff2` | Luckiest Guy | 400 | normal |
 | `comic-neue-latin-400-normal.woff2` | Comic Neue | 400 | normal |

@@ -1,0 +1,61 @@
+{
+  "about": "The sample carousel of the Archive theme form: a talk on late starts, told year by year as the life of a baker in old photos. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "archive": [
+      {
+        "type": "cover",
+        "headline": "She opened her first bakery at 52.",
+        "hook": "Every year before it, in photos.",
+        "art": "cover.webp",
+        "art_brief": "portrait: 1993, a Black woman with dark brown skin and a round face, 52, with short grey hair and a flour-dusted apron, smiles in the door of a small bakery"
+      },
+      {
+        "type": "captioned_photo",
+        "marker": "Age 9",
+        "line_1": "Bakes her first loaf with her grandmother",
+        "line_2": "Burns it, and bakes another",
+        "aside": "She never forgets the smell.",
+        "art": "age-9.webp",
+        "art_brief": "scene: 1950, a Black girl of 9 with dark brown skin, a round face and two short braids, kneads dough beside her grandmother at a wooden kitchen table"
+      },
+      {
+        "type": "captioned_photo",
+        "marker": "Age 23",
+        "line_1": "Takes a bank job to pay the rent",
+        "line_2": "Bakes for friends every Sunday",
+        "aside": "The dream goes on a shelf.",
+        "art": "age-23.webp",
+        "art_brief": "portrait: 1964, a Black woman with dark brown skin and a round face, 23, with short pressed black hair and a white blouse, in a studio"
+      },
+      {
+        "type": "statement",
+        "marker": "Age 49",
+        "statement": "The bank lets her go after 26 years.",
+        "note": "She calls it the best bad day of her life."
+      },
+      {
+        "type": "two_photos",
+        "marker": "Age 30",
+        "line_1": "Counts other people's money",
+        "marker_2": "Age 52",
+        "line_2": "Sells out of bread by 10 a.m.",
+        "art": "bank.webp",
+        "art_brief": "scene: 1971, a Black woman with dark brown skin and a round face, 30, with short pressed black hair, counts banknotes behind a bank counter",
+        "art_2": "bakery.webp",
+        "art_2_brief": "scene: 1993, a Black woman with dark brown skin and a round face, 52, with short grey hair, hands a loaf of bread to a customer across her bakery counter"
+      },
+      {
+        "type": "back_cover",
+        "headline": "Start at the age you are.",
+        "offer": "The thing that you put on a shelf is still there. Take it down this week.",
+        "action_tag": "yourname.com",
+        "source": "a talk on late starts"
+      }
+    ]
+  }
+}
