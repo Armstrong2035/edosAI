@@ -12,7 +12,7 @@ import {
   updateArchetype,
 } from "../archetypes/store.js";
 import { renderShapeDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import type { Archetype, CoverOptionRecord, SlotSchema, TemplateRecord } from "../types.js";
+import { isPhotoArtMode, type Archetype, type CoverOptionRecord, type SlotSchema, type TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, imagesEnabled, slideWriter, usingMockLLM, visionEnabled } from "../config.js";
 import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
@@ -57,7 +57,7 @@ import {
 } from "../transcripts/store.js";
 import { toAbsolute, versioned } from "../storage/paths.js";
 import { ownerWorkspaceId } from "../accounts/workspaces.js";
-import { carouselCreditCost, CREDIT_RATES, isPremiumImageTemplate } from "../credits/rates.js";
+import { carouselCreditCost, CREDIT_RATES, isPremiumImageTemplate, slideImageCreditCost } from "../credits/rates.js";
 import { normalizeToneKey } from "../tones/store.js";
 import { ToneError } from "../tones/types.js";
 import { chargeCredits, getCreditSummary, refundCharge } from "../credits/store.js";
@@ -108,6 +108,9 @@ api.get("/templates", (_req, res) => {
       visuals: t.slot_schema.visuals ?? null,
       credit_cost: carouselCreditCost(t).credits,
       is_premium: isPremiumImageTemplate(t),
+      // The slide editor shows the price of one new picture, and its hint for a photo or a cutout.
+      slide_image_cost: slideImageCreditCost(t.slot_schema.visuals?.mode).credits,
+      art_is_photo: isPhotoArtMode(t.slot_schema.visuals?.mode),
       description: t.slot_schema.description ?? "",
       kind: t.slot_schema.kind ?? "html",
       width: t.width,

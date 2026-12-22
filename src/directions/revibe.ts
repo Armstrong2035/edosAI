@@ -155,8 +155,8 @@ export const REVIBE_META: DesignDirectionMeta = {
   ],
 };
 
-/** The art modes of the Revibe editions. Film stills belong to the Cinematic theme. */
-type RevibeArtMode = Exclude<ArtMode, "film_still">;
+/** The art modes of the Revibe editions. Film stills belong to Cinematic, and comic ink to Comic Strip. */
+type RevibeArtMode = Exclude<ArtMode, "film_still" | "comic_ink">;
 
 /**
  * How the art of an edition is drawn: Revibe Shapes draws flat vector shapes in code,

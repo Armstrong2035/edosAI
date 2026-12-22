@@ -252,3 +252,21 @@ Film style (follow strictly):
 Composition:
 {composition_rule}
 - One object or one pair of hands, very close, on a real surface in the light of the scene.`;
+
+/**
+ * Comic Strip (2026-12-22): cutouts in the ink style of a printed comic book. The theme draws the
+ * panels, the halftone dots, the speed lines, the speech bubbles and the captions in code, so a
+ * drawing is one figure, one group or one object on a chroma screen, as in the 2D Flyer. The
+ * drawings of one carousel tell one story with one lead. The colours and the print of the comic
+ * come from the ink set of the style (COMIC_INK_LOOK_BLOCK).
+ * The symbol kind uses SLIDE_ART_2D_OBJECT_PROMPT with this style block.
+ */
+export const COMIC_INK_STYLE_BLOCK = `Comic-book ink drawing in the style of a printed comic: bold, confident black ink outlines with a thick-and-thin line, solid black spot shadows, flat colours with Ben-Day halftone dots in the mid-tones, expressive faces and strong poses that read at a glance, no gradients, no 3D rendering, no glossy highlights, no photographic texture, no floor plane, no cast shadow on the backdrop, no background scene, no panel border, no speech bubbles, no captions, no sound-effect words. Zero text, zero letters, zero numbers, zero watermarks, zero UI frames.`;
+
+export const ART_MEDIUM_COMIC = "comic-book ink";
+
+/** Added after the prompt of each comic drawing, so that all the drawings of a style share one set of inks. */
+export const COMIC_INK_LOOK_BLOCK = `
+
+Colours and print of the whole comic (use the same colours and the same inking in every drawing):
+{look}`;

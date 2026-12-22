@@ -20,16 +20,17 @@ does not include them.
 | Dark Editorial | `src/directions/darkEditorial.ts` | Text only. |
 | Quote Cards | `src/directions/quoteCards.ts` | Text only. |
 | Cinematic | `src/directions/cinematic.ts` | Film stills between black bars, with subtitles. Built from the list below. |
+| Comic Strip | `src/directions/comicStrip.ts` | Comic pages with panels, captions, speech bubbles and comic ink drawings. Built from the list below. |
 
 ## New directions
 
-Cinematic is built. The order of the other five is not decided.
+Cinematic and Comic Strip are built. The order of the other four is not decided.
 
 | # | Direction | Art | New slide type | Credits | Status |
 |---|---|---|---|---|---|
 | 1 | Riso Zine | AI photos as a two-ink halftone | none | premium | Mockup |
 | 2 | Scrapbook | 3D cutouts or AI photos as taped prints | Notes page | premium | Mockup |
-| 3 | Comic Strip | 2D art in a comic ink style | Three panels | premium | Mockup |
+| 3 | Comic Strip | Comic ink cutouts (`comic_ink` art mode) | Three panels | premium | Live |
 | 4 | Whiteboard Lesson | Marker sketches and simple charts | Steps on the board | premium | Mockup |
 | 5 | Cinematic | AI film stills (`film_still` art mode) | Scenes of one story | premium | Live |
 | 6 | Swiss Design | Shapes and charts drawn by code | Chart | standard | Mockup |
@@ -54,14 +55,24 @@ Cinematic is built. The order of the other five is not decided.
 
 ### 3. Comic Strip
 
-- **Look:** thick black ink lines, halftone dots, caption boxes, speech bubbles, bursts and
-  speed lines.
-- **Art:** 2D art with a new comic ink style. The style is a prompt in
-  `src/behaviour/prompts/visuals.ts`.
-- **New work:** a "three panels" slide type. Each panel has a caption and a speech bubble, and
-  the three panels show one change in three steps.
-- **Fonts to add:** Bangers (OFL). The body text can use a font that is already in
-  `templates/_fonts/`.
+Status: live. The sample slides are in `public/themes/comic_strip/comic_strip/`.
+
+- **Look:** each slide is a comic page: thick ink panels on a page of halftone dots, caption
+  boxes, speech bubbles, bursts and speed lines. Big white titles have an ink outline.
+- **Art:** the `comic_ink` art mode. The image model draws a cutout in comic ink on a chroma
+  screen, as for the 2D Flyer, and the drawing stands in a panel. The template draws the panels,
+  the dots, the bubbles and the bursts in code, so the text never sits on a busy picture. A
+  drawing costs the same as a 3D or a 2D picture.
+- **Ink sets:** Sunday Funnies, Pop Art, Noir Ink, Manga and Retro Newsprint. A set gives the
+  colours of the page, the panels, the captions and the bursts, and the colours of every
+  drawing (`visuals.look` in the schema). The brand's own two colours change the page and the
+  bursts.
+- **One story:** the writer names the lead in the same words in each brief, as in Cinematic.
+  `src/directions/story.ts` holds this rule for both themes.
+- **Slide types (7):** cover, panel grid (a list cover), panel with a caption and a speech
+  bubble, big speech bubble, three panels, sound effect and last page.
+- **Fonts:** Bangers, Luckiest Guy or Archivo Black for the titles, and Comic Neue for the
+  lettering. All are in `templates/_fonts/`.
 
 ### 4. Whiteboard Lesson
 

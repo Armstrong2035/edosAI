@@ -1,0 +1,58 @@
+{
+  "about": "The sample carousel of the Comic Strip theme form: the lesson of a talk on presenting, told as a comic with one lead. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "comic_strip": [
+      {
+        "type": "cover",
+        "kicker": "Issue 1 · A lesson from a talk",
+        "headline": "My slides put the room to sleep!",
+        "burst": "True story!",
+        "art": "cover.webp",
+        "art_brief": "scene: the lead, a young man with round glasses, a red beanie and a green bomber jacket, stands at a lectern and points at a huge screen while he sweats"
+      },
+      {
+        "type": "panel",
+        "headline": "Nobody waits for the point.",
+        "caption": "Slide 31. Still no point.",
+        "speech": "And now, at last, my big idea…",
+        "art": "panic.webp",
+        "art_brief": "portrait: the lead, a young man with round glasses, a red beanie and a green bomber jacket, stares at a sleeping audience in panic, a drop of sweat on his forehead"
+      },
+      {
+        "type": "big_quote",
+        "speaker": "The mentor",
+        "quote": "Say the point first. Then earn it with one story.",
+        "art": "mentor.webp",
+        "art_brief": "scene: an older woman with silver hair in a bun and a purple scarf sits at a small cafe table and raises one finger"
+      },
+      {
+        "type": "three_panels",
+        "headline": "Point first, in three moves.",
+        "label_1": "Move 1",
+        "line_1": "Say the point in one line.",
+        "label_2": "Move 2",
+        "line_2": "Tell one story that proves it.",
+        "label_3": "Move 3",
+        "line_3": "Say the point again, shorter."
+      },
+      {
+        "type": "sound_effect",
+        "sfx": "Click!",
+        "punchline": "If they leave early, they still leave with the point.",
+        "note": "The rule of the talk."
+      },
+      {
+        "type": "next_issue",
+        "headline": "Point first. Story second.",
+        "offer": "Open your next deck, and move the last slide to the front.",
+        "action_tag": "yourname.com",
+        "source": "a 30-minute talk on presenting"
+      }
+    ]
+  }
+}

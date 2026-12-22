@@ -33,6 +33,10 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `inter-latin-400-normal.woff2` | Inter | 400 | normal |
 | `inter-latin-600-normal.woff2` | Inter | 600 | normal |
 | `inter-latin-700-normal.woff2` | Inter | 700 | normal |
+| `bangers-latin-400-normal.woff2` | Bangers | 400 | normal |
+| `luckiest-guy-latin-400-normal.woff2` | Luckiest Guy | 400 | normal |
+| `comic-neue-latin-400-normal.woff2` | Comic Neue | 400 | normal |
+| `comic-neue-latin-700-normal.woff2` | Comic Neue | 700 | normal |
 
 ## Source and licence
 
@@ -42,7 +46,11 @@ licence texts are in `LICENSE-Cinzel.txt`, `LICENSE-EB-Garamond.txt` and `LICENS
 DM Serif Display and Inter come from `@fontsource/dm-serif-display` 5.3.1 and `@fontsource/inter`
 5.3.2. They also use the SIL Open Font License 1.1. Their licence texts are in
 `LICENSE-DM-Serif-Display.txt` and `LICENSE-Inter.txt`.
-The licence permits embedding. A template made from images can use any of these families.
+Bangers and Comic Neue come from `@fontsource/bangers` 5.3.1 and `@fontsource/comic-neue` 5.3.1.
+They also use the SIL Open Font License 1.1. Their licence texts are in `LICENSE-Bangers.txt` and
+`LICENSE-Comic-Neue.txt`. Luckiest Guy comes from `@fontsource/luckiest-guy` 5.3.1. It uses the
+Apache License 2.0, and its licence text is in `LICENSE-Luckiest-Guy.txt`.
+Both licences permit embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with
 a macron, falls back to another font. The font guard in `npm run check` does not detect a

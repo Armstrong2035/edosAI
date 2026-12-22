@@ -363,12 +363,12 @@ test("Revibe Photo uses the same slide types with photo layouts, AI photos and n
   assert.deepEqual(sampleKinds, ["scene", "scene", "symbol", "portrait", "symbol"]);
 });
 
-// tests/cinematic.test.ts checks the Cinematic theme.
-test("all five themes are live, the text themes have 5 sample slides each, and Revibe is marked premium", () => {
+// tests/cinematic.test.ts and tests/comic-strip.test.ts check the Cinematic and the Comic Strip themes.
+test("all six themes are live, the text themes have 5 sample slides each, and Revibe is marked premium", () => {
   const dirs = listDirections();
   assert.deepEqual(
     dirs.map((d) => d.id),
-    ["editorial_paper", "dark_editorial", "quote_cards", "revibe", "cinematic"],
+    ["editorial_paper", "dark_editorial", "quote_cards", "revibe", "cinematic", "comic_strip"],
   );
   assert.deepEqual(listUpcomingDirections(), []);
 

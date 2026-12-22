@@ -169,10 +169,18 @@ export interface PaletteSwatch {
 }
 
 /**
- * How an image slot gets its art: OpenAI raster art (3D, 2D, a photo or a film still) or built-in
- * flat shapes. A template may declare only these modes in `visuals.mode`.
+ * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a photo or a film still) or
+ * built-in flat shapes. A template may declare only these modes in `visuals.mode`.
  */
-export const ART_MODES = ["3d_mascot", "3d_object", "2d_object", "shape_object", "photo", "film_still"] as const;
+export const ART_MODES = [
+  "3d_mascot",
+  "3d_object",
+  "2d_object",
+  "comic_ink",
+  "shape_object",
+  "photo",
+  "film_still",
+] as const;
 export type ArtMode = (typeof ART_MODES)[number];
 
 /**
@@ -202,9 +210,9 @@ export interface TemplateVisualConfig {
   /** Optional PNG relative to the template directory holding the approved 3D character sheet. */
   character_sheet?: string;
   /**
-   * The colour grade and the film stock of every picture of the style, in words, such as the
-   * film look of a Cinematic style. The art tool adds it to the prompt of each picture, so
-   * that the pictures of one carousel match.
+   * The look of every picture of the style, in words: the colour grade and the film stock of a
+   * Cinematic style, or the colours and the print of a Comic Strip style. The art tool adds it
+   * to the prompt of each picture, so that the pictures of one carousel match.
    */
   look?: string;
 }

@@ -1706,11 +1706,12 @@ function paintLb() {
   const imageSlots = s.slots.filter((sl) => sl.kind === "image");
   const tpl = state.templates.find((x) => x.id === g.template_id);
   const artIsShape = tpl?.visuals?.mode === "shape_object";
-  const artIsPhoto = tpl?.visuals?.mode === "photo";
-  const imgCost = artIsPhoto ? state.credits?.rates?.slide_photo ?? 3 : state.credits?.rates?.slide_image ?? 2;
+  // The server reads the art mode: a photo or a film still is a full picture at the photo price.
+  const artIsPhoto = tpl?.art_is_photo === true;
+  const imgCost = tpl?.slide_image_cost ?? state.credits?.rates?.slide_image ?? 2;
   const artBtnLabel = artIsShape ? "Make a new image · Free" : `Make a new image · ${creditTag(imgCost)}`;
   const artHint = artIsPhoto
-    ? "Describe the photo and make a new one, or upload a PNG or JPEG."
+    ? "Describe the picture and make a new one, or upload a PNG or JPEG."
     : "Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.";
   const busy = lb.busy || null;
   $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Edit slide</span><h2 id="lb-title">Version ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>

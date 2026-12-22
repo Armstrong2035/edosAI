@@ -162,7 +162,13 @@ test("a new workspace has no plan and no credits, can use no AI step, and templa
   assert.equal(summary.recent[0]?.delta, 18);
 
   const tplRes = await fetch(`${base}/templates`);
-  const list = (await tplRes.json()) as Array<{ id: number; credit_cost: number; is_premium: boolean }>;
+  const list = (await tplRes.json()) as Array<{
+    id: number;
+    credit_cost: number;
+    is_premium: boolean;
+    slide_image_cost: number;
+    art_is_photo: boolean;
+  }>;
   assert.equal(list.find((t) => t.id === paperTpl.id)?.credit_cost, 0);
   assert.equal(list.find((t) => t.id === paperTpl.id)?.is_premium, false);
   assert.equal(list.find((t) => t.id === revibeShapesTpl.id)?.credit_cost, 0);
@@ -171,6 +177,11 @@ test("a new workspace has no plan and no credits, can use no AI step, and templa
   assert.equal(list.find((t) => t.id === revibe3dTpl.id)?.is_premium, true);
   assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.credit_cost, 10);
   assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.is_premium, true);
+  // The slide editor reads the price of one new picture and the kind of picture from the server.
+  assert.equal(list.find((t) => t.id === revibe3dTpl.id)?.slide_image_cost, 2);
+  assert.equal(list.find((t) => t.id === revibe3dTpl.id)?.art_is_photo, false);
+  assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.slide_image_cost, 3);
+  assert.equal(list.find((t) => t.id === revibePhotoTpl.id)?.art_is_photo, true);
 });
 
 test("standard & text actions cost 0 AI credits and log to ledger; AI art actions charge 6 / 2 and refuse overspend atomically", async () => {

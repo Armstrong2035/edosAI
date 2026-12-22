@@ -2,11 +2,14 @@ import fs from "node:fs";
 import { imagesEnabled } from "../../config.js";
 import {
   ART_MEDIUM_2D,
+  ART_MEDIUM_COMIC,
   ART_MOOD_BLOCK,
   ART_MEDIUM_3D,
   CHARACTER_SHEET_PROMPT,
   CHROMA_GREEN_BACKDROP_RULE,
   CHROMA_MAGENTA_BACKDROP_RULE,
+  COMIC_INK_LOOK_BLOCK,
+  COMIC_INK_STYLE_BLOCK,
   FILM_STILL_CLOSE_UP_PROMPT,
   FILM_STILL_COMPOSITION_RULE,
   FILM_STILL_INSERT_PROMPT,
@@ -42,8 +45,9 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
  * during brand setup.
  * The kind label at the start of the slide's brief (see `readArtBrief`) picks
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
- * in the 3D or the flat 2D style of the template. A film still reads a scene
- * as a wide shot, a portrait as a close-up and a symbol as an insert shot.
+ * in the 3D, the flat 2D or the comic ink style of the template. A film still
+ * reads a scene as a wide shot, a portrait as a close-up and a symbol as an
+ * insert shot. A film still and a comic drawing also get the look of the style.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -62,7 +66,7 @@ export interface Input {
   characterSheetPath?: string | null;
   /** How the person wants the carousel to feel (the "feel" of the run), or "" for no wish. */
   mood?: string;
-  /** The colour grade of every picture of the style (`visuals.look`). Only a film still uses it. */
+  /** The look of every picture of the style (`visuals.look`). A film still and a comic drawing use it. */
   look?: string;
   mock?: boolean;
 }
@@ -114,21 +118,40 @@ const FILM_STILL_PROMPT_FOR_KIND = {
   symbol: FILM_STILL_INSERT_PROMPT,
 } as const;
 
-function buildFilmStillPrompt(brief: ArtBrief, look: string): string {
+function buildFilmStillPrompt(brief: ArtBrief): string {
   const kind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
-  const prompt = fillPrompt(FILM_STILL_PROMPT_FOR_KIND[kind], {
+  return fillPrompt(FILM_STILL_PROMPT_FOR_KIND[kind], {
     visual_brief: brief.subject,
     style_block: FILM_STILL_STYLE_BLOCK,
     composition_rule: FILM_STILL_COMPOSITION_RULE,
   });
-  return look ? prompt + fillPrompt(FILM_STILL_LOOK_BLOCK, { look }) : prompt;
 }
+
+/** The style of a cutout mode. `flat` picks the flat prompt of a symbol. */
+interface CutoutStyle {
+  styleBlock: string;
+  medium: string;
+  flat: boolean;
+}
+
+const STUDIO_3D_STYLE: CutoutStyle = { styleBlock: REVIBE_3D_STYLE_BLOCK, medium: ART_MEDIUM_3D, flat: false };
+
+/** The cutout modes with a style of their own. The other cutout modes draw in the 3D studio style. */
+const CUTOUT_STYLES: Partial<Record<ArtMode, CutoutStyle>> = {
+  "2d_object": { styleBlock: REVIBE_2D_STYLE_BLOCK, medium: ART_MEDIUM_2D, flat: true },
+  comic_ink: { styleBlock: COMIC_INK_STYLE_BLOCK, medium: ART_MEDIUM_COMIC, flat: true },
+};
+
+/** The block that adds the look of the style (`visuals.look`) to each picture, for each mode with a look. */
+const LOOK_BLOCKS: Partial<Record<ArtMode, string>> = {
+  film_still: FILM_STILL_LOOK_BLOCK,
+  comic_ink: COMIC_INK_LOOK_BLOCK,
+};
 
 function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string): string {
   if (input.mode === "photo") return buildPhotoPrompt(brief);
-  if (input.mode === "film_still") return buildFilmStillPrompt(brief, input.look?.trim() ?? "");
-  const flat = input.mode === "2d_object";
-  const styleBlock = flat ? REVIBE_2D_STYLE_BLOCK : REVIBE_3D_STYLE_BLOCK;
+  if (input.mode === "film_still") return buildFilmStillPrompt(brief);
+  const { styleBlock, medium, flat } = CUTOUT_STYLES[input.mode] ?? STUDIO_3D_STYLE;
 
   switch (brief.kind) {
     case "mascot":
@@ -146,7 +169,7 @@ function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string
       });
     default:
       return fillPrompt(PROMPT_FOR_KIND[brief.kind], {
-        medium: flat ? ART_MEDIUM_2D : ART_MEDIUM_3D,
+        medium,
         visual_brief: brief.subject,
         style_block: styleBlock,
         backdrop_rule: backdropRule,
@@ -164,8 +187,11 @@ export function buildArtPrompt(input: Input, brief: ArtBrief): string {
       backdrop_rule: backdropRule,
     });
   }
+  const look = input.look?.trim() ?? "";
+  const lookBlock = LOOK_BLOCKS[input.mode];
   const mood = input.mood?.trim() ?? "";
-  const prompt = buildSlideArtPrompt(input, brief, backdropRule);
+  let prompt = buildSlideArtPrompt(input, brief, backdropRule);
+  if (look && lookBlock) prompt += fillPrompt(lookBlock, { look });
   return mood ? prompt + fillPrompt(ART_MOOD_BLOCK, { mood }) : prompt;
 }
 

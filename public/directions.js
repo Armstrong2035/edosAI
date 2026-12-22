@@ -14,6 +14,7 @@ export function createDirectionsModule(deps) {
     dark_editorial: { labels: ["Ground", "Accent"], defaults: ["#0D0E12", "#FF5A3C"] },
     quote_cards: { labels: ["Canvas", "Accent"], defaults: ["#ECEAE4", "#1D4ED8"] },
     cinematic: { labels: ["Subtitles", "Accent"], defaults: ["#FFE6A6", "#F0A548"] },
+    comic_strip: { labels: ["Page", "Bursts"], defaults: ["#FFD400", "#E8212E"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -43,6 +44,7 @@ export function createDirectionsModule(deps) {
       dark_editorial: [...TWO_COLOR_META.dark_editorial.defaults],
       quote_cards: [...TWO_COLOR_META.quote_cards.defaults],
       cinematic: [...TWO_COLOR_META.cinematic.defaults],
+      comic_strip: [...TWO_COLOR_META.comic_strip.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -71,6 +73,7 @@ export function createDirectionsModule(deps) {
       dark_editorial: true,
       quote_cards: true,
       cinematic: true,
+      comic_strip: true,
     },
     busy: false,
     error: "",
@@ -272,7 +275,7 @@ export function createDirectionsModule(deps) {
   function modeNote(dir) {
     if (dir && dir.usesImages === false) return "";
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D, photo and film-still images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D, comic, photo and film-still images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
     }
     return "";
   }

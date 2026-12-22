@@ -10,8 +10,8 @@ import { isPhotoArtMode, type ArtMode, type TemplateRecord } from "../types.js";
  *   styles read from a picture cost 0 AI
  *   art credits and are included with every plan (Unlimited* with fair-use
  *   ceilings).
- * - AI Art Credits meter only OpenAI image-generation actions: Revibe 3D/2D
- *   carousels (6 credits), Revibe Photo and Cinematic carousels (10 credits), single AI
+ * - AI Art Credits meter only OpenAI image-generation actions: Revibe 3D/2D and
+ *   Comic Strip carousels (6 credits), Revibe Photo and Cinematic carousels (10 credits), single AI
  *   slide image / mascot generations (2 credits) and single AI photos or film stills (3 credits).
  *   A photo is made at a higher quality and costs about 4x a cutout.
  * - Manual text edits, brand photo uploads, Revibe Shapes vector re-rolls, and
@@ -154,10 +154,10 @@ export function topupInfoFor(id: string): CreditTopupPack | null {
   return CREDIT_TOPUPS.find((p) => p.id === id) ?? null;
 }
 
-/** True when a template generates per-slide AI raster images via OpenAI. */
+/** True when a template generates per-slide AI raster images via OpenAI: every art mode but the shapes drawn in code. */
 export function isPremiumImageTemplate(template: Pick<TemplateRecord, "slot_schema">): boolean {
   const mode = template.slot_schema.visuals?.mode;
-  return mode === "3d_object" || mode === "3d_mascot" || mode === "2d_object" || isPhotoArtMode(mode);
+  return mode !== undefined && mode !== "shape_object";
 }
 
 /** Credit cost to generate one carousel variant of a template. */

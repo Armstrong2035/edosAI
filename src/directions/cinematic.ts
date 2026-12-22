@@ -1,6 +1,7 @@
 import { CREDIT_RATES } from "../credits/rates.js";
 import { normalizeHex, solveAccentOnGround } from "./contrast.js";
 import { brandInitials, escapeStaticHtml } from "./html.js";
+import { storyArtGuidance } from "./story.js";
 import { noiseTileDataUri } from "./textures.js";
 import type {
   BrandDirectionInput,
@@ -10,7 +11,7 @@ import type {
   FontPairingOption,
   PalettePreset,
 } from "./types.js";
-import type { ArtKind, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import type { PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
 
 /**
  * The "Cinematic" Design Direction.
@@ -227,27 +228,22 @@ function buildVoicePrefix(input: BrandDirectionInput): string {
   );
 }
 
-/** What each kind of still shows, for the writer. generate_slide_art reads the kind. */
-const SHOT_NOTES: Record<Extract<ArtKind, "scene" | "portrait" | "symbol">, string> = {
-  scene: "a wide or medium shot of the lead in one moment of the story",
-  portrait: "a close-up of the face of the lead or of one other character, with one clear emotion",
-  symbol: "an insert shot: a close-up of one object or one pair of hands that matters in the story",
-};
-
 /**
  * The writer's rules for the still of each slide. A film keeps one lead and changes the shot, so
  * the rules ask for continuity of the lead and for variety of the shot and the place.
  */
 function buildStillGuidance(): string {
-  const kinds = Object.entries(SHOT_NOTES).map(([kind, note]) => `${kind} (${note})`);
-  return (
-    'Start with one shot kind, a colon, then a 1-sentence shot brief, for example "scene: wide shot, the lead, a woman in her thirties with short locs and a mustard cardigan, walks out of a quiet office at night". ' +
-    `Kinds: ${kinds.join("; ")}. ` +
-    "Tell one story with one lead character. Describe the lead in the same words in every brief that shows them: age, hair and one piece of clothing. " +
-    "Use scene or portrait on slide 1, because a face or a moment stops the scroll. Never the same kind on two slides in a row. Change the place or the time of day from scene to scene, as a film does. " +
-    "When the input text does not say who the lead is, choose any age, gender and skin tone. " +
-    "Name real places, light and materials. Never ask for text, subtitles, signs, screens with words, logos or black bars in the frame."
-  );
+  return storyArtGuidance({
+    opening:
+      'Start with one shot kind, a colon, then a 1-sentence shot brief, for example "scene: wide shot, the lead, a woman in her thirties with short locs and a mustard cardigan, walks out of a quiet office at night".',
+    shotNotes: {
+      scene: "a wide or medium shot of the lead in one moment of the story",
+      portrait: "a close-up of the face of the lead or of one other character, with one clear emotion",
+      symbol: "an insert shot: a close-up of one object or one pair of hands that matters in the story",
+    },
+    pacing: "Change the place or the time of day from scene to scene, as a film does.",
+    noText: "Name real places, light and materials. Never ask for text, subtitles, signs, screens with words, logos or black bars in the frame.",
+  });
 }
 
 function buildCinematicSchema(params: {
