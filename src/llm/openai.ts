@@ -299,20 +299,28 @@ export async function generateTransparentImage(
 /** The JPEG quality of a photo. A photo PNG is about ten times larger and looks the same in a slide. */
 const PHOTO_JPEG_COMPRESSION = 90;
 
-/** A full photo for Revibe Photo: opaque, portrait, at the photo quality, as a JPEG. */
-export async function generatePhotoImage(options: { tool: ModelToolName; prompt: string }): Promise<ImageGenResult> {
+/**
+ * A full photo for Revibe Photo or a film still for Cinematic: opaque, at the photo quality, as a
+ * JPEG. The size is portrait unless the caller names another one.
+ */
+export async function generatePhotoImage(options: {
+  tool: ModelToolName;
+  prompt: string;
+  size?: ImageSize;
+}): Promise<ImageGenResult> {
   const quality = config.images.photoQuality;
+  const size = options.size ?? PHOTO_IMAGE_SIZE;
   return callImageModel({
     tool: options.tool,
     prompt: options.prompt,
     quality,
-    size: PHOTO_IMAGE_SIZE,
+    size,
     reference: null,
     send: () =>
       getClient().images.generate({
         model: config.images.model,
         prompt: options.prompt,
-        size: PHOTO_IMAGE_SIZE,
+        size,
         quality,
         background: "opaque",
         output_format: "jpeg",

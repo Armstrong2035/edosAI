@@ -10,6 +10,7 @@ import type {
   SurfaceTextureId,
 } from "./types.js";
 import type { PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import { brandInitials, escapeStaticHtml } from "./html.js";
 
 /**
  * The "Quote / Post Cards" Design Direction.
@@ -131,21 +132,6 @@ export const QUOTE_CARDS_META: DesignDirectionMeta = {
   ],
 };
 
-function escapeStaticHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function brandInitials(brandName: string): string {
-  const words = brandName.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? `${words[0]!.charAt(0)}${words[1]!.charAt(0)}` : (words[0] ?? "").slice(0, 2);
-  return letters.toUpperCase() || "QC";
-}
-
 function resolveFontPairing(id?: string): FontPairingOption {
   return QUOTE_CARDS_FONT_PAIRINGS.find((f) => f.id === id) ?? QUOTE_CARDS_FONT_PAIRINGS[0]!;
 }
@@ -244,7 +230,7 @@ function buildQuoteCardsHtml(params: {
   const avatarSrc = safePhoto || safeLogo;
   const avatarHtml = avatarSrc
     ? `<img class="pc-av-img" src="${avatarSrc}" alt="">`
-    : `<div class="pc-av-init">${escapeStaticHtml(brandInitials(brandName))}</div>`;
+    : `<div class="pc-av-init">${escapeStaticHtml(brandInitials(brandName, "QC"))}</div>`;
 
   const badgeSvg = `<svg class="pc-badge" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="var(--accent)"/><path d="M7.5 12.2l3 3 6-6.4" fill="none" stroke="var(--accent-ink)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 

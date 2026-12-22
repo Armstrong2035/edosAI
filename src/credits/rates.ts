@@ -1,4 +1,4 @@
-import type { ArtMode, TemplateRecord } from "../types.js";
+import { isPhotoArtMode, type ArtMode, type TemplateRecord } from "../types.js";
 
 /**
  * Pricing & credit rates for Edos:
@@ -11,8 +11,8 @@ import type { ArtMode, TemplateRecord } from "../types.js";
  *   art credits and are included with every plan (Unlimited* with fair-use
  *   ceilings).
  * - AI Art Credits meter only OpenAI image-generation actions: Revibe 3D/2D
- *   carousels (6 credits), Revibe Photo carousels (10 credits), single AI
- *   slide image / mascot generations (2 credits) and single AI photos (3 credits).
+ *   carousels (6 credits), Revibe Photo and Cinematic carousels (10 credits), single AI
+ *   slide image / mascot generations (2 credits) and single AI photos or film stills (3 credits).
  *   A photo is made at a higher quality and costs about 4x a cutout.
  * - Manual text edits, brand photo uploads, Revibe Shapes vector re-rolls, and
  *   ZIP downloads are always Free.
@@ -157,7 +157,7 @@ export function topupInfoFor(id: string): CreditTopupPack | null {
 /** True when a template generates per-slide AI raster images via OpenAI. */
 export function isPremiumImageTemplate(template: Pick<TemplateRecord, "slot_schema">): boolean {
   const mode = template.slot_schema.visuals?.mode;
-  return mode === "3d_object" || mode === "3d_mascot" || mode === "2d_object" || mode === "photo";
+  return mode === "3d_object" || mode === "3d_mascot" || mode === "2d_object" || isPhotoArtMode(mode);
 }
 
 /** Credit cost to generate one carousel variant of a template. */
@@ -165,7 +165,7 @@ export function carouselCreditCost(template: Pick<TemplateRecord, "slot_schema">
   action: "standard_carousel" | "premium_carousel" | "photo_carousel";
   credits: number;
 } {
-  if (template.slot_schema.visuals?.mode === "photo") {
+  if (isPhotoArtMode(template.slot_schema.visuals?.mode)) {
     return { action: "photo_carousel", credits: CREDIT_RATES.photo_carousel };
   }
   if (isPremiumImageTemplate(template)) {
@@ -174,9 +174,9 @@ export function carouselCreditCost(template: Pick<TemplateRecord, "slot_schema">
   return { action: "standard_carousel", credits: CREDIT_RATES.standard_carousel };
 }
 
-/** Credit cost of one new AI image for a slide: a photo costs more than a cutout. */
+/** Credit cost of one new AI image for a slide: a photo or a film still costs more than a cutout. */
 export function slideImageCreditCost(mode: ArtMode | undefined): { action: "slide_image" | "slide_photo"; credits: number } {
-  return mode === "photo"
+  return isPhotoArtMode(mode)
     ? { action: "slide_photo", credits: CREDIT_RATES.slide_photo }
     : { action: "slide_image", credits: CREDIT_RATES.slide_image };
 }

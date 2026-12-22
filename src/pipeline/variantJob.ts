@@ -158,6 +158,7 @@ export async function runVariantJob(
             brandName: template.slot_schema.group,
             characterBrief: template.slot_schema.visuals?.character_brief,
             characterSheetPath: sheetPath,
+            look: template.slot_schema.visuals?.look,
             mood: feel,
           });
           if (!art.ok) {

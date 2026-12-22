@@ -3,6 +3,7 @@ import path from "node:path";
 import { checkBrandName, cleanBrief, cleanHandle, cleanWebsite, readColors } from "../brands/input.js";
 import { config } from "../config.js";
 import { loadTemplateDir } from "../templates/registry.js";
+import { CINEMATIC_META, compileCinematicDirection } from "./cinematic.js";
 import { compileDarkEditorialDirection, DARK_EDITORIAL_META } from "./darkEditorial.js";
 import { compileEditorialPaperDirection, EDITORIAL_PAPER_META } from "./editorialPaper.js";
 import { compileQuoteCardsDirection, QUOTE_CARDS_META } from "./quoteCards.js";
@@ -20,9 +21,9 @@ import {
 /**
  * Registry and compiler entry point for Design Directions.
  *
- * Today `revibe` is the flagship direction; future commissioned directions plug
- * into `DIRECTIONS` with their own metadata and compiler targeting the exact
- * same TEMPLATE-CONTRACT.md output.
+ * `revibe` is the flagship direction, and `cinematic` is the first of the new ones in
+ * docs/design-directions/README.md. Each direction plugs into `DIRECTIONS` with its own
+ * metadata and compiler, and targets the exact same TEMPLATE-CONTRACT.md output.
  */
 
 const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,48}$/;
@@ -52,6 +53,10 @@ const DIRECTIONS: Record<
   revibe: {
     meta: REVIBE_META,
     compile: compileRevibeDirection,
+  },
+  cinematic: {
+    meta: CINEMATIC_META,
+    compile: compileCinematicDirection,
   },
 };
 

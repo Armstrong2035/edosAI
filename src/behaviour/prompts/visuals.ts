@@ -197,3 +197,58 @@ Photo style (follow strictly):
 Composition:
 {composition_rule}
 - One object on a real surface, in real light, with room around it.`;
+
+/**
+ * Cinematic (2026-12-22): film stills, not photos. The stills of one carousel tell one story, so
+ * they must look like frames of one film: one lead, one colour grade, one film stock. The grade
+ * comes from the film look of the style (FILM_STILL_LOOK_BLOCK), and the writer names the lead in
+ * the same words in each brief. A wide shot, a close-up and an insert are the three shots.
+ */
+export const FILM_STILL_STYLE_BLOCK = `A frame from a feature film, not a stock photo and not an advert: real locations, light that comes from a window, a lamp, a screen or the sun, the shallow depth of field of a cinema lens, fine natural film grain, and people caught in the middle of an action who do not look at the camera. No letterbox bars, no black borders, no subtitles, no captions, no title, no text, no letters, no numbers, no signs, no logos, no watermarks.`;
+
+export const FILM_STILL_COMPOSITION_RULE = `- Square frame. Keep the main subject in the middle of the frame, so that the frame can be cut to a wide shape or to a tall shape.
+- Keep the lower fifth of the frame calm and dark (a floor, a table, a shadow), because a subtitle sits over it.`;
+
+/** Added after the prompt of each film still, so that all the stills of a style share one grade. */
+export const FILM_STILL_LOOK_BLOCK = `
+
+Colour grade and film stock of the whole film (use the same look in every frame):
+{look}`;
+
+export const FILM_STILL_WIDE_PROMPT = `Create one still frame from a film: a wide or medium shot of one moment in the story.
+
+The moment:
+{visual_brief}
+
+Film style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One clear action that reads in under one second, with the people and the place both in view.
+- Invented people: never the likeness of a real, living person.`;
+
+export const FILM_STILL_CLOSE_UP_PROMPT = `Create one still frame from a film: a close-up of the face and shoulders of one character.
+
+The character and the emotion:
+{visual_brief}
+
+Film style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One face with one clear emotion, lit from one side, with a soft background that is out of focus.
+- An invented person: never the likeness of a real, living person. A historical or biblical figure is an artistic depiction, not a copy of a known painting or photo.`;
+
+export const FILM_STILL_INSERT_PROMPT = `Create one still frame from a film: an insert shot, a close-up of one object or one pair of hands that matters in the story.
+
+The object and what it means:
+{visual_brief}
+
+Film style (follow strictly):
+{style_block}
+
+Composition:
+{composition_rule}
+- One object or one pair of hands, very close, on a real surface in the light of the scene.`;

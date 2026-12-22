@@ -1,0 +1,356 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Design direction mockups</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Caveat:wght@600;700&family=DM+Serif+Display&family=Inter:wght@500;600;700&family=Permanent+Marker&family=Space+Mono:wght@400;700&family=Special+Elite&display=swap" rel="stylesheet">
+<style>
+  .board { display: flex; flex-direction: column; gap: 22px; }
+  .row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .info { flex: 1 1 140px; min-width: 140px; }
+  .info h3 { margin: 2px 0 6px; font-size: 15px; }
+  .info p { margin: 0 0 6px; font-size: 12.5px; line-height: 1.45; color: var(--muted-foreground, #5b5b5b); }
+  .info b { color: var(--foreground, #111); font-weight: 600; }
+  .pair { display: flex; gap: 10px; }
+  .frame { width: 264.6px; height: 330.75px; overflow: hidden; border-radius: 6px; flex: none;
+           box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+  .slide { width: 1080px; height: 1350px; position: relative; overflow: hidden;
+           transform: scale(.245); transform-origin: 0 0; }
+  .crop { position: absolute; overflow: hidden; }
+  .crop img { position: absolute; max-width: none; display: block; }
+  .grain::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .22;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='300' height='300'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/></filter><rect width='300' height='300' filter='url(%23n)'/></svg>"); }
+
+  /* ---------- 1. Riso Zine ---------- */
+  .riso { background: #F2EEE3; font-family: "Space Mono", monospace; }
+  .riso .label { position: absolute; left: 64px; top: 64px; font-size: 30px; font-weight: 700; color: #0078BF; letter-spacing: .04em; }
+  .riso .hook { position: absolute; left: 60px; right: 60px; top: 120px; margin: 0; font-family: Anton, sans-serif;
+    font-size: 138px; line-height: .93; text-transform: uppercase; color: #FF48B0;
+    text-shadow: 10px 8px 0 #0078BF; mix-blend-mode: multiply; }
+  .riso .duo { position: absolute; background: #F2EEE3; overflow: hidden; }
+  .riso .duo img { position: absolute; max-width: none; filter: grayscale(1) brightness(2.6) contrast(1.25); mix-blend-mode: multiply; }
+  .riso .duo .ink { position: absolute; inset: 0; mix-blend-mode: lighten; }
+  .riso .duo .dots { position: absolute; inset: 0; mix-blend-mode: multiply; opacity: .35;
+    background-image: radial-gradient(circle, #000 2.4px, transparent 2.6px); background-size: 11px 11px; }
+  .riso .foot { position: absolute; left: 64px; right: 64px; bottom: 60px; display: flex; justify-content: space-between;
+    font-size: 30px; font-weight: 700; color: #0078BF; }
+  .riso .blob { position: absolute; border-radius: 50%; mix-blend-mode: multiply; }
+  .riso .slab { position: absolute; background: #0078BF; mix-blend-mode: multiply; }
+  .riso .h2 { position: absolute; margin: 0; font-family: Anton, sans-serif; text-transform: uppercase; font-size: 118px; line-height: .95; color: #0078BF; }
+  .riso .body { position: absolute; margin: 0; font-size: 38px; line-height: 1.4; color: #1C1C3A; }
+
+  /* ---------- 2. Scrapbook ---------- */
+  .scrap { background: #CDB38D; font-family: "Special Elite", monospace; }
+  .scrap .polaroid { position: absolute; background: #FBFAF6; padding: 28px 28px 110px; box-shadow: 0 18px 30px rgba(60,40,10,.35); }
+  .scrap .tape { position: absolute; width: 190px; height: 58px; background: rgba(246,232,170,.78);
+    box-shadow: 0 2px 4px rgba(0,0,0,.12); }
+  .scrap .strip { display: inline-block; background: #FFFDF7; color: #151515; font-family: "Archivo Black", sans-serif;
+    font-size: 104px; line-height: 1.02; padding: 6px 26px 14px; margin: 0 0 12px;
+    clip-path: polygon(0 4%, 6% 0, 14% 5%, 25% 1%, 37% 4%, 49% 0, 61% 5%, 73% 1%, 86% 4%, 100% 0, 99% 96%, 90% 100%, 78% 95%, 66% 100%, 53% 96%, 41% 100%, 28% 95%, 15% 100%, 4% 96%);
+    filter: drop-shadow(0 6px 8px rgba(0,0,0,.25)); }
+  .scrap .hand { position: absolute; font-family: Caveat, cursive; font-weight: 700; color: #1F2A44; }
+  .scrap .note { position: absolute; background: repeating-linear-gradient(#FFFEFA 0 58px, #9CC3E6 58px 60px); padding: 40px 48px;
+    box-shadow: 0 14px 24px rgba(60,40,10,.3); font-size: 40px; line-height: 60px; color: #222; }
+  .scrap .foot { position: absolute; left: 64px; right: 64px; bottom: 54px; display: flex; justify-content: space-between; font-size: 32px; color: #2B2116; }
+  .scrap .mark { background: linear-gradient(transparent 52%, #FFE14D 52% 90%, transparent 90%); }
+
+  /* ---------- 3. Comic Strip ---------- */
+  .comic { background: #FFD400; font-family: Inter, sans-serif; }
+  .comic .tone { position: absolute; inset: 0; background-image: radial-gradient(circle, #F08A00 4px, transparent 4.5px); background-size: 22px 22px; opacity: .55; }
+  .comic .panel { position: absolute; border: 12px solid #111; overflow: hidden; }
+  .comic .cap { position: absolute; background: #FFF6C9; border: 8px solid #111; font-family: Bangers, cursive; font-size: 46px;
+    letter-spacing: .04em; padding: 10px 22px; color: #111; }
+  .comic .boom { position: absolute; margin: 0; font-family: Bangers, cursive; font-size: 168px; line-height: .95; letter-spacing: .02em;
+    color: #fff; -webkit-text-stroke: 12px #111; paint-order: stroke fill; text-shadow: 12px 12px 0 #111; }
+  .comic .burst { position: absolute; background: #E8212E; display: grid; place-items: center; text-align: center;
+    clip-path: polygon(50% 0, 61% 18%, 82% 8%, 79% 30%, 100% 36%, 83% 52%, 98% 70%, 75% 70%, 76% 94%, 58% 80%, 45% 100%, 38% 79%, 16% 92%, 21% 68%, 0 62%, 17% 47%, 3% 27%, 25% 27%, 22% 4%, 40% 18%);
+    font-family: Bangers, cursive; color: #fff; -webkit-text-stroke: 6px #111; paint-order: stroke fill; }
+  .comic .speed { position: absolute; inset: 0; background: repeating-conic-gradient(from 0deg at 50% 50%, #fff 0 4deg, #FFE45C 4deg 11deg); }
+  .comic .bubble { position: absolute; background: #fff; border: 8px solid #111; border-radius: 50%; display: grid; place-items: center;
+    text-align: center; font-family: Bangers, cursive; color: #111; padding: 20px 34px; }
+  .comic .bubble::after { content: ""; position: absolute; width: 60px; height: 60px; background: #fff; border-right: 8px solid #111; border-bottom: 8px solid #111;
+    bottom: -26px; left: 30%; transform: skew(30deg) rotate(30deg); }
+  .comic .meter { position: absolute; left: 40px; right: 40px; bottom: 36px; height: 46px; border: 8px solid #111; background: #fff; }
+  .comic .meter i { position: absolute; left: 0; top: 0; bottom: 0; background: #E8212E; }
+
+  /* ---------- 4. Whiteboard Lesson ---------- */
+  .board-w { background: #FBFBF8; font-family: Caveat, cursive; }
+  .board-w .rim { position: absolute; inset: 0; border: 26px solid #C7CCD3; box-shadow: inset 0 0 0 4px #AEB4BC, inset 0 0 90px rgba(120,130,150,.18); }
+  .board-w .ghost { position: absolute; border-radius: 50%; background: rgba(140,150,170,.08); filter: blur(18px); }
+  .board-w .hook { position: absolute; left: 84px; right: 84px; top: 100px; margin: 0; font-family: "Permanent Marker", cursive;
+    font-size: 112px; line-height: 1.08; color: #1D2B53; }
+  .board-w .sticky { position: absolute; background: #FFE45C; padding: 36px 34px; box-shadow: 0 12px 22px rgba(0,0,0,.18);
+    font-weight: 700; font-size: 62px; line-height: 1.05; color: #2A2A2A; }
+  .board-w .hand { position: absolute; font-weight: 700; color: #1D2B53; }
+  .board-w .foot { position: absolute; left: 84px; right: 84px; bottom: 62px; display: flex; justify-content: space-between;
+    font-family: Caveat, cursive; font-weight: 700; font-size: 48px; color: #6A7385; }
+
+  /* ---------- 5. Cinematic ---------- */
+  .cine { background: #060606; font-family: Inter, sans-serif; color: #fff; }
+  .cine .pic { position: absolute; left: 0; right: 0; top: 150px; height: 940px; overflow: hidden; }
+  .cine .pic img { position: absolute; max-width: none; filter: contrast(1.08) saturate(.85); }
+  .cine .pic::after { content: ""; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,.55)); }
+  .cine .top { position: absolute; top: 58px; left: 0; right: 0; text-align: center; font-size: 26px; font-weight: 600; letter-spacing: .42em; color: #9A9A9A; }
+  .cine .sub { position: absolute; left: 90px; right: 90px; text-align: center; font-size: 50px; font-weight: 600; line-height: 1.28;
+    color: #FFF3B0; text-shadow: 0 3px 4px #000, 0 0 18px rgba(0,0,0,.9); }
+  .cine .title { position: absolute; left: 70px; right: 70px; top: 1112px; margin: 0; text-align: center; font-family: "DM Serif Display", serif;
+    font-size: 78px; line-height: 1.04; color: #fff; }
+  .cine .meta { position: absolute; left: 70px; right: 70px; bottom: 44px; display: flex; justify-content: space-between;
+    font-family: "Space Mono", monospace; font-size: 24px; color: #8C8C8C; letter-spacing: .08em; }
+
+  /* ---------- 6. Swiss Design ---------- */
+  .swiss { background: #F4F3EF; font-family: Inter, sans-serif; color: #111; }
+  .swiss .t { position: absolute; margin: 0; font-size: 26px; line-height: 1.3; font-weight: 600; }
+  .swiss .rule { position: absolute; left: 72px; right: 72px; height: 3px; background: #111; }
+  .swiss .hook { position: absolute; margin: 0; font-weight: 700; letter-spacing: -0.045em; line-height: .94; }
+  .swiss .red { color: #E3241B; }
+  .swiss .bar { position: absolute; width: 136px; background: #111; }
+  .swiss .num { position: absolute; width: 136px; margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; }
+  .swiss .lab { position: absolute; width: 136px; margin: 0; font-size: 24px; font-weight: 500; color: #555; }
+</style>
+</head>
+<body>
+<div class="board">
+
+  <!-- 1. Riso Zine -->
+  <div class="row">
+    <div class="info">
+      <h3>1. Riso Zine</h3>
+      <p>Two bright inks print over each other on off-white paper. Where the inks cross, a third colour shows.</p>
+      <p><b>Art:</b> AI photos, printed as a two-ink halftone by code.</p>
+      <p><b>New:</b> each brand picks two inks, not a palette.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide riso grain">
+        <div class="label">ISSUE 01 / A 40-MIN TALK</div>
+        <h1 class="hook">Posting every day won't grow you.</h1>
+        <div class="duo" style="left:60px; top:700px; width:960px; height:470px;">
+          <img src="../../public/themes/revibe/photo_flyer/1.webp" style="width:960px; left:0; top:-204px;">
+          <div class="ink" style="background:#0078BF"></div><div class="dots"></div>
+        </div>
+        <div class="foot"><span>@yourname</span><span>SWIPE →</span></div>
+      </div></div>
+      <div class="frame"><div class="slide riso grain">
+        <div class="duo" style="left:330px; top:90px; width:640px; height:640px; border-radius:50%;">
+          <img src="../../public/themes/revibe/photo_flyer/3.webp" style="width:1280px; left:-330px; top:-416px;">
+          <div class="ink" style="background:#FF48B0"></div><div class="dots"></div>
+        </div>
+        <div class="slab" style="left:60px; top:560px; width:520px; height:240px;"></div>
+        <h2 class="h2" style="left:64px; top:820px; right:60px;">Good ideas travel. Filler stays home.</h2>
+        <p class="body" style="left:64px; right:120px; top:1060px;">The posts that grow you get saved and shared. That takes one clear idea.</p>
+        <div class="foot"><span>@yourname</span><span>02 / 05</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- 2. Scrapbook -->
+  <div class="row">
+    <div class="info">
+      <h3>2. Scrapbook</h3>
+      <p>Torn paper strips, tape and printed photos on kraft paper. Hand notes point at the key words.</p>
+      <p><b>Art:</b> the 3D cutouts or AI photos, shown as taped prints.</p>
+      <p><b>New:</b> a "notes page" slide on lined paper.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide scrap grain">
+        <div class="polaroid" style="left:470px; top:70px; width:500px; height:540px; transform:rotate(5deg);">
+          <div class="crop" style="left:28px; top:28px; width:500px; height:540px;">
+            <img src="../../public/themes/revibe/3d_flyer/1.webp" style="width:847px; left:-173px; top:-413px;">
+          </div>
+        </div>
+        <div class="tape" style="left:610px; top:52px; transform:rotate(-8deg);"></div>
+        <div class="tape" style="left:860px; top:600px; transform:rotate(38deg);"></div>
+        <div class="hand" style="left:80px; top:150px; width:380px; font-size:72px; line-height:1; transform:rotate(-6deg);">notes from a 40-min growth talk</div>
+        <svg style="position:absolute; left:250px; top:330px;" width="230" height="160" viewBox="0 0 230 160"><path d="M10 20 C 70 120, 140 140, 210 110 M180 88 L212 110 L178 134" fill="none" stroke="#1F2A44" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <div style="position:absolute; left:56px; top:720px;">
+          <span class="strip" style="transform:rotate(-2deg);">Posting every</span><br>
+          <span class="strip" style="transform:rotate(1.5deg);">day won't</span><br>
+          <span class="strip" style="transform:rotate(-1deg);">grow you.</span>
+        </div>
+        <svg style="position:absolute; left:262px; top:790px;" width="380" height="160" viewBox="0 0 380 160"><path d="M30 80 C 20 20, 330 10, 360 60 C 385 110, 120 150, 40 120 C 0 100, 40 50, 110 40" fill="none" stroke="#D7261E" stroke-width="8" stroke-linecap="round"/></svg>
+        <div class="foot"><span>@yourname</span><span>swipe →</span></div>
+      </div></div>
+      <div class="frame"><div class="slide scrap grain">
+        <div class="polaroid" style="left:90px; top:90px; width:600px; height:420px; padding-bottom:40px; transform:rotate(-4deg);">
+          <div class="crop" style="left:28px; top:28px; width:600px; height:420px;">
+            <img src="../../public/themes/revibe/photo_flyer/3.webp" style="width:840px; left:-120px; top:-273px;">
+          </div>
+        </div>
+        <div class="tape" style="left:80px; top:80px; transform:rotate(-40deg);"></div>
+        <div class="tape" style="left:600px; top:84px; transform:rotate(30deg);"></div>
+        <div class="hand" style="left:720px; top:250px; width:300px; font-size:64px; line-height:1; transform:rotate(7deg);">this is the post that got shared</div>
+        <div style="position:absolute; left:70px; top:600px;"><span class="strip" style="font-size:88px; transform:rotate(1deg);">Good ideas <span class="mark">travel.</span></span></div>
+        <div class="note" style="left:150px; top:790px; width:760px; transform:rotate(1.5deg);">The posts that grow you get saved and shared. That takes one clear idea, not a daily slot.</div>
+        <div class="foot"><span>@yourname</span><span>2 / 5</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- 3. Comic Strip -->
+  <div class="row">
+    <div class="info">
+      <h3>3. Comic Strip</h3>
+      <p>Thick ink lines, halftone dots, captions and speech bubbles. Big, loud and fun.</p>
+      <p><b>Art:</b> 2D ink art inside the panels.</p>
+      <p><b>New:</b> a "three panels" slide that tells a change in three steps.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide comic">
+        <div class="tone"></div>
+        <div class="panel" style="left:40px; top:40px; right:40px; bottom:40px; background:#FFE45C;">
+          <div class="speed"></div>
+          <div class="crop" style="right:-10px; bottom:90px; width:560px; height:620px;">
+            <img src="../../public/themes/revibe/2d_flyer/2.webp" style="width:1167px; left:-607px; top:-500px;">
+          </div>
+          <div class="cap" style="left:30px; top:30px;">A 40-MINUTE GROWTH TALK, IN 5 PANELS</div>
+          <h1 class="boom" style="left:40px; right:40px; top:150px;">POSTING EVERY DAY WON'T GROW YOU!</h1>
+          <div class="burst" style="left:40px; bottom:150px; width:360px; height:340px; font-size:72px; line-height:.9;">SWIPE!</div>
+          <div class="cap" style="right:30px; bottom:30px; font-size:38px;">@YOURNAME</div>
+        </div>
+      </div></div>
+      <div class="frame"><div class="slide comic">
+        <div class="tone"></div>
+        <div class="cap" style="left:40px; top:40px; right:40px; font-size:66px; text-align:center;">EACH POST STEALS FROM THE LAST ONE</div>
+        <div class="panel" style="left:40px; top:200px; right:40px; height:420px; background:#7FD3FF;">
+          <div class="cap" style="left:20px; top:20px; font-size:40px;">MONDAY</div>
+          <div class="bubble" style="right:60px; top:60px; width:520px; height:220px; font-size:62px;">POST #1 REACHES 1,000!</div>
+          <div class="meter"><i style="width:100%"></i></div>
+        </div>
+        <div class="panel" style="left:40px; top:650px; width:480px; height:560px; background:#FFB5D0;">
+          <div class="cap" style="left:20px; top:20px; font-size:40px;">WEDNESDAY</div>
+          <div class="bubble" style="left:40px; top:150px; width:330px; height:240px; font-size:58px;">POST #3: 420</div>
+          <div class="meter"><i style="width:42%"></i></div>
+        </div>
+        <div class="panel" style="right:40px; top:650px; width:480px; height:560px; background:#C9C9C9;">
+          <div class="cap" style="left:20px; top:20px; font-size:40px;">SUNDAY</div>
+          <div class="bubble" style="left:50px; top:150px; width:310px; height:240px; font-size:58px;">POST #7: 90…</div>
+          <div class="meter"><i style="width:9%"></i></div>
+        </div>
+        <div class="cap" style="left:40px; bottom:40px; font-size:34px;">@YOURNAME</div>
+        <div class="cap" style="right:40px; bottom:40px; font-size:34px;">2 / 5</div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- 4. Whiteboard Lesson -->
+  <div class="row">
+    <div class="info">
+      <h3>4. Whiteboard Lesson</h3>
+      <p>A teacher's whiteboard: marker writing, arrows, circles and a sticky note. It fits teaching talks.</p>
+      <p><b>Art:</b> marker sketches and simple charts.</p>
+      <p><b>New:</b> a "steps on the board" slide with circled numbers.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide board-w">
+        <div class="ghost" style="left:520px; top:160px; width:420px; height:160px;"></div>
+        <div class="ghost" style="left:80px; top:980px; width:520px; height:140px;"></div>
+        <div class="rim"></div>
+        <h1 class="hook">Posting every day <span style="color:#D7261E">won't</span> grow you.</h1>
+        <svg style="position:absolute; left:292px; top:346px;" width="300" height="40" viewBox="0 0 300 40"><path d="M6 22 Q 40 4, 75 22 T 150 22 T 225 22 T 294 20" fill="none" stroke="#D7261E" stroke-width="9" stroke-linecap="round"/></svg>
+        <svg style="position:absolute; left:84px; top:560px;" width="600" height="520" viewBox="0 0 600 520" fill="none" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M40 20 L40 470 L580 470" stroke="#1D2B53" stroke-width="9"/>
+          <path d="M30 40 L40 18 L52 40 M560 458 L582 470 L560 482" stroke="#1D2B53" stroke-width="9"/>
+          <path d="M60 430 C 140 300, 200 250, 260 250 C 330 250, 420 255, 560 252" stroke="#2457C5" stroke-width="11"/>
+          <path d="M330 150 C 300 190, 300 215, 316 236 M300 220 L318 240 L338 222" stroke="#D7261E" stroke-width="8"/>
+          <text x="250" y="130" font-family="Caveat" font-weight="700" font-size="58" fill="#D7261E" stroke="none">flat after week 2</text>
+          <text x="70" y="515" font-family="Caveat" font-weight="700" font-size="46" fill="#6A7385" stroke="none">posts per week →</text>
+        </svg>
+        <div class="sticky" style="left:700px; top:620px; width:260px; transform:rotate(5deg);">A 40-min growth talk, in 5 slides</div>
+        <div class="foot"><span>@yourname</span><span>swipe →</span></div>
+      </div></div>
+      <div class="frame"><div class="slide board-w">
+        <div class="ghost" style="left:600px; top:900px; width:380px; height:200px;"></div>
+        <div class="rim"></div>
+        <h1 class="hook" style="font-size:104px;">The 3-step fix</h1>
+        <svg style="position:absolute; left:84px; top:240px;" width="560" height="30" viewBox="0 0 560 30"><path d="M4 16 C 120 6, 300 26, 556 10" fill="none" stroke="#2457C5" stroke-width="9" stroke-linecap="round"/></svg>
+        <svg style="position:absolute; left:84px; top:330px;" width="140" height="900" viewBox="0 0 140 900" fill="none" stroke="#D7261E" stroke-width="8" stroke-linecap="round">
+          <path d="M70 18 C 20 14, 12 100, 66 110 C 124 116, 130 30, 80 16"/>
+          <path d="M70 318 C 20 314, 12 400, 66 410 C 124 416, 130 330, 80 316"/>
+          <path d="M70 618 C 20 614, 12 700, 66 710 C 124 716, 130 630, 80 616"/>
+          <path d="M70 140 L70 280 M54 262 L70 284 L86 262 M70 440 L70 580 M54 562 L70 584 L86 562"/>
+          <text x="48" y="90" font-family="Permanent Marker" font-size="64" fill="#1D2B53" stroke="none">1</text>
+          <text x="46" y="390" font-family="Permanent Marker" font-size="64" fill="#1D2B53" stroke="none">2</text>
+          <text x="46" y="690" font-family="Permanent Marker" font-size="64" fill="#1D2B53" stroke="none">3</text>
+        </svg>
+        <div class="hand" style="left:250px; top:330px; right:90px; font-size:76px; line-height:1.05;">Pick one idea from the talk.</div>
+        <div class="hand" style="left:250px; top:630px; right:90px; font-size:76px; line-height:1.05;">Make it worth a save.</div>
+        <div class="hand" style="left:250px; top:930px; right:90px; font-size:76px; line-height:1.05;">Post it when it's ready, <span style="color:#D7261E">not when it's due.</span></div>
+        <div class="foot"><span>@yourname</span><span>3 / 5</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- 5. Cinematic -->
+  <div class="row">
+    <div class="info">
+      <h3>5. Cinematic</h3>
+      <p>Each slide is a still from a film. A subtitle tells the story, and the title sits in the black bar.</p>
+      <p><b>Art:</b> AI photos, the same as Revibe Photo.</p>
+      <p><b>New:</b> the slides read as scenes of one story.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide cine grain">
+        <div class="top">A LESSON IN 5 SCENES</div>
+        <div class="pic"><img src="../../public/themes/revibe/photo_flyer/1.webp" style="width:1400px; left:-160px; top:-40px;"></div>
+        <div class="sub" style="top:900px;">I posted every day for a year.<br>Nothing changed.</div>
+        <h1 class="title">Posting every day won't grow you.</h1>
+        <div class="meta"><span>SCENE 01</span><span>@YOURNAME</span><span>SWIPE →</span></div>
+      </div></div>
+      <div class="frame"><div class="slide cine grain">
+        <div class="top">SCENE 02</div>
+        <div class="pic"><img src="../../public/themes/revibe/photo_flyer/3.webp" style="width:1880px; left:-400px; top:-611px;"></div>
+        <div class="sub" style="top:930px;">Then one post went to a group chat.</div>
+        <h1 class="title">Good ideas travel. Filler stays home.</h1>
+        <div class="meta"><span>00:02:14</span><span>@YOURNAME</span><span>2 / 5</span></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- 6. Swiss Design -->
+  <div class="row">
+    <div class="info">
+      <h3>6. Swiss Design</h3>
+      <p>A strict grid, flush-left sans type, black and white with one red. Big plain shapes and small text in columns.</p>
+      <p><b>Art:</b> shapes and charts drawn by code. No image model, so it costs standard credits.</p>
+      <p><b>New:</b> a "chart" slide made from the numbers in the talk.</p>
+    </div>
+    <div class="pair">
+      <div class="frame"><div class="slide swiss">
+        <p class="t" style="left:72px; top:72px;">@yourname</p>
+        <p class="t" style="left:392px; top:72px;">Notes on growth</p>
+        <p class="t" style="left:872px; top:72px;">1 / 5</p>
+        <div class="rule" style="top:124px;"></div>
+        <div style="position:absolute; left:420px; top:110px; width:780px; height:780px; border-radius:50%; background:#E3241B;"></div>
+        <p class="t" style="left:72px; top:190px; width:296px; font-size:34px; font-weight:500; line-height:1.25;">The lesson of a 40-minute growth talk, in five slides.</p>
+        <div style="position:absolute; left:72px; top:560px; width:296px; height:24px; background:#111;"></div>
+        <h1 class="hook" style="left:66px; right:72px; top:800px; font-size:134px;">Posting every day won't grow you.</h1>
+        <div class="rule" style="top:1236px; height:2px;"></div>
+        <p class="t" style="left:72px; top:1262px;">yourname.com</p>
+        <p class="t red" style="left:872px; top:1262px;">Swipe →</p>
+      </div></div>
+      <div class="frame"><div class="slide swiss">
+        <p class="t" style="left:72px; top:72px;">@yourname</p>
+        <p class="t" style="left:392px; top:72px;">Reach per post</p>
+        <p class="t" style="left:872px; top:72px;">2 / 5</p>
+        <div class="rule" style="top:124px;"></div>
+        <h2 class="hook" style="left:68px; width:800px; top:170px; font-size:96px;">Each post steals from the last one.</h2>
+        <p class="t" style="left:72px; top:470px; width:456px; font-size:32px; font-weight:500;">Post every day and each post reaches fewer people.</p>
+        <p class="num red" style="left:72px; top:578px;">1,000</p><div class="bar" style="left:72px; top:620px; height:560px; background:#E3241B;"></div>
+        <p class="num" style="left:232px; top:735px;">720</p><div class="bar" style="left:232px; top:777px; height:403px;"></div>
+        <p class="num" style="left:392px; top:903px;">420</p><div class="bar" style="left:392px; top:945px; height:235px;"></div>
+        <p class="num" style="left:552px; top:992px;">260</p><div class="bar" style="left:552px; top:1034px; height:146px;"></div>
+        <p class="num" style="left:712px; top:1054px;">150</p><div class="bar" style="left:712px; top:1096px; height:84px;"></div>
+        <p class="num" style="left:872px; top:1088px;">90</p><div class="bar" style="left:872px; top:1130px; height:50px;"></div>
+        <div class="rule" style="top:1180px; height:2px;"></div>
+        <p class="lab" style="left:72px; top:1196px;">Mon</p><p class="lab" style="left:232px; top:1196px;">Tue</p><p class="lab" style="left:392px; top:1196px;">Wed</p>
+        <p class="lab" style="left:552px; top:1196px;">Thu</p><p class="lab" style="left:712px; top:1196px;">Fri</p><p class="lab" style="left:872px; top:1196px;">Sat</p>
+        <p class="t" style="left:72px; top:1262px; color:#777; font-weight:500;">One week of daily posts. Sample numbers.</p>
+        <p class="t red" style="left:872px; top:1262px;">Swipe →</p>
+      </div></div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { ART_KINDS, type ArtKind, type ArtMode } from "../../types.js";
+import { ART_KINDS, isPhotoArtMode, type ArtKind, type ArtMode } from "../../types.js";
 
 /** The art brief of one slide, split into its kind and the subject that the image shows. */
 export interface ArtBrief {
@@ -23,8 +23,8 @@ export function readArtBrief(brief: string, mode: ArtMode, characterBrief: strin
   const label = ART_KINDS.find((kind) => kind === match?.[1]?.toLowerCase());
   if (!match || !label) return { kind: fallback, subject: brief.trim() };
 
-  // A photo has no drawn diagram, so a diagram brief becomes a still life.
-  const drawable = (label === "mascot" && !hasMascot) || (label === "diagram" && mode === "photo");
+  // A photo or a film still has no drawn diagram, so a diagram brief becomes a still life.
+  const drawable = (label === "mascot" && !hasMascot) || (label === "diagram" && isPhotoArtMode(mode));
   const kind: ArtKind = drawable ? "symbol" : label;
   return { kind, subject: brief.slice(match[0].length).trim() };
 }

@@ -13,6 +13,7 @@ export function createDirectionsModule(deps) {
     editorial_paper: { labels: ["Paper", "Accent"], defaults: ["#F7F3EC", "#B84A27"] },
     dark_editorial: { labels: ["Ground", "Accent"], defaults: ["#0D0E12", "#FF5A3C"] },
     quote_cards: { labels: ["Canvas", "Accent"], defaults: ["#ECEAE4", "#1D4ED8"] },
+    cinematic: { labels: ["Subtitles", "Accent"], defaults: ["#FFE6A6", "#F0A548"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -41,6 +42,7 @@ export function createDirectionsModule(deps) {
       editorial_paper: [...TWO_COLOR_META.editorial_paper.defaults],
       dark_editorial: [...TWO_COLOR_META.dark_editorial.defaults],
       quote_cards: [...TWO_COLOR_META.quote_cards.defaults],
+      cinematic: [...TWO_COLOR_META.cinematic.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -68,6 +70,7 @@ export function createDirectionsModule(deps) {
       paper_editorial: true,
       dark_editorial: true,
       quote_cards: true,
+      cinematic: true,
     },
     busy: false,
     error: "",
@@ -236,7 +239,7 @@ export function createDirectionsModule(deps) {
             <span class="xs muted">${esc(d.tagline)}</span>
             ${
               isPremium
-                ? `<span class="xs dir-token-hint">${esc(creditRangeLabel(d))} / carousel (Shapes included)</span>`
+                ? `<span class="xs dir-token-hint">${esc(creditRangeLabel(d))} / carousel${esc(includedStyleNote(d))}</span>`
                 : `<span class="xs muted">Included · 0 AI credits</span>`
             }
           </div>
@@ -269,7 +272,7 @@ export function createDirectionsModule(deps) {
   function modeNote(dir) {
     if (dir && dir.usesImages === false) return "";
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D and photo images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D, photo and film-still images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
     }
     return "";
   }
@@ -360,6 +363,12 @@ export function createDirectionsModule(deps) {
         <p class="small muted">Optional: <a href="#/design/brands/${made.brand_id}">add a writing style to ${esc(made.brand_name)}</a>, so that the slides sound like you.</p>
       </section>
     </div>`;
+  }
+
+  /** " (Revibe Shapes included)" when a style of a premium theme costs no AI credits, else "". */
+  function includedStyleNote(dir) {
+    const free = dir.editions.find((ed) => !ed.credits);
+    return free ? ` (${free.label} included)` : "";
   }
 
   /** The AI credits of one carousel in the styles of a theme that make images, such as "6–10 AI credits". */
@@ -642,12 +651,16 @@ export function createDirectionsModule(deps) {
               <span class="hint">${esc((dir.fontPairings.find((x) => x.id === f.fontPairingId) || dir.fontPairings[0]).note)}</span>
             </div>
 
-            ${textureField(f)}
+            ${
+              dir.surfaceOptions === false
+                ? ""
+                : `${textureField(f)}
 
             <label class="rc-check small">
               <input type="checkbox" id="dir-round" ${f.roundedCorners ? "checked" : ""}>
               Rounded corners
-            </label>
+            </label>`
+            }
           </div>
         </div>
 
@@ -656,11 +669,13 @@ export function createDirectionsModule(deps) {
           <p class="small muted">${
             dir.editions.length > 1
               ? "Pick the styles to make. You can make more than one at once."
-              : "Pure typography — ready to run right away with no image key."
+              : usesImages
+                ? "This theme makes one style, with AI images on its slides."
+                : "Pure typography — ready to run right away with no image key."
           }</p>
 
           ${
-            usesImages
+            dir.mascotOption
               ? `<div class="field">
                   <span class="label" id="dir-vmode-lbl">Images</span>
                   <div class="seg" role="group" aria-labelledby="dir-vmode-lbl">
@@ -673,7 +688,7 @@ export function createDirectionsModule(deps) {
           }
 
           ${
-            usesImages && f.visualMode === "3d_mascot"
+            dir.mascotOption && f.visualMode === "3d_mascot"
               ? `<div class="dir-mascot-box">
                   <div class="field" style="flex:1;min-width:240px">
                     <label class="label" for="dir-char">Describe your mascot</label>

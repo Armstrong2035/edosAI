@@ -9,8 +9,12 @@
  * and art, and writes small WebP images to public/themes/<theme>/<edition>/.
  *
  * With --make-art, the script first makes each art file that is missing, with the slide
- * art tool, the art_brief of its slide and the art mode of its style (3D, 2D or photo). This needs
- * images on (OPENAI_API_KEY).
+ * art tool, the brief of its slot and the art mode of its style (3D, 2D, photo or film still).
+ * This needs images on (OPENAI_API_KEY).
+ *
+ * In sample.json, an image slot of a slide names its art file, and "<slot>_brief" holds the
+ * brief for the art tool, for example "art" and "art_brief". A slide can fill more than one
+ * image slot, such as the two stills of a Cinematic split screen.
  *
  * Run it again after a change to the layout of a theme. A slide with text that does not
  * fit stops the script, so the form never shows a broken sample.
@@ -28,7 +32,7 @@ import { renderSlide } from "../src/render/renderer.js";
 import { imageMimeOf } from "../src/llm/imageType.js";
 import { readTemplateHtml, templateRecordFromDir } from "../src/templates/registry.js";
 import { TOOLS } from "../src/tools/registry.js";
-import type { ArtMode, SlideContent } from "../src/types.js";
+import type { ArtMode, SlideContent, SlotSchema } from "../src/types.js";
 
 const SAMPLES_DIR = path.resolve("scripts", "fixtures", "theme-previews");
 /** The width of a sample slide in the form. The form shows it at about 200px, so this is sharp on a 2x screen. */
@@ -39,11 +43,15 @@ const WEBP_QUALITY = 0.86;
 
 interface SampleSlide {
   type: string;
-  /** The art file in the art/ folder of the sample. */
-  art?: string;
-  /** The brief for the slide art tool, used with --make-art. */
-  art_brief?: string;
+  /** A text slot, an art file in the art/ folder of the sample, or the "<slot>_brief" of an image slot. */
   [slot: string]: string | undefined;
+}
+
+/** The image slots that a sample slide fills: each image slot of the style that is not a collage card. */
+function imageSlotsOf(schema: SlotSchema): string[] {
+  return Object.entries(schema.slots)
+    .filter(([, def]) => def.type === "image" && !def.collage)
+    .map(([name]) => name);
 }
 
 interface ThemeSample {
@@ -80,35 +88,55 @@ async function encodeWebp(image: Buffer, mime: string, maxSide: number): Promise
   return Buffer.from(dataUrl.slice("data:image/webp;base64,".length), "base64");
 }
 
-/** Makes each missing art file of the slides of one style with the slide art tool, in the art mode of the style. */
-async function makeMissingArt(themeId: string, brandName: string, slides: SampleSlide[], mode: ArtMode): Promise<void> {
+/**
+ * Makes each missing art file of the slides of one style with the slide art tool, in the art
+ * mode and with the look of the style.
+ */
+async function makeMissingArt(
+  themeId: string,
+  brandName: string,
+  slides: SampleSlide[],
+  schema: SlotSchema,
+  mode: ArtMode,
+): Promise<void> {
   const artDir = path.join(SAMPLES_DIR, themeId, "art");
   fs.mkdirSync(artDir, { recursive: true });
   for (const slide of slides) {
-    if (!slide.art || !slide.art_brief || fs.existsSync(path.join(artDir, slide.art))) continue;
-    console.log(`  making ${slide.art} (${mode}): ${slide.art_brief}`);
-    const made = await TOOLS.generate_slide_art({ kind: "slide_art", mode, visualBrief: slide.art_brief, brandName });
-    if (!made.ok) throw new Error(`The art for ${slide.art} failed (${made.error.code}): ${made.error.message}`);
-    if (made.mocked) {
-      throw new Error("Images are off, so the art would be a placeholder. Set OPENAI_API_KEY and run again.");
+    for (const slot of imageSlotsOf(schema)) {
+      const file = slide[slot];
+      const brief = slide[`${slot}_brief`];
+      if (!file || !brief || fs.existsSync(path.join(artDir, file))) continue;
+      console.log(`  making ${file} (${mode}): ${brief}`);
+      const made = await TOOLS.generate_slide_art({
+        kind: "slide_art",
+        mode,
+        visualBrief: brief,
+        brandName,
+        look: schema.visuals?.look,
+      });
+      if (!made.ok) throw new Error(`The art for ${file} failed (${made.error.code}): ${made.error.message}`);
+      if (made.mocked) {
+        throw new Error("Images are off, so the art would be a placeholder. Set OPENAI_API_KEY and run again.");
+      }
+      // A photo or a film still comes as a JPEG, and the other art as a PNG.
+      fs.writeFileSync(path.join(artDir, file), await encodeWebp(made.imageBuffer, imageMimeOf(made.imageBuffer), ART_MAX_SIDE));
     }
-    // A photo comes as a JPEG, and the other art as a PNG.
-    fs.writeFileSync(path.join(artDir, slide.art), await encodeWebp(made.imageBuffer, imageMimeOf(made.imageBuffer), ART_MAX_SIDE));
   }
 }
 
-/** The content of a sample slide for the renderer, with its art resolved for its art mode. */
-function slideContent(themeId: string, slide: SampleSlide, slideIndex: number, artMode?: ArtMode): SlideContent {
-  const { art, art_brief: _brief, ...slots } = slide;
-  const content: SlideContent = { slide_index: slideIndex, ...slots };
-  if (art) {
-    if (artMode === "shape_object") {
-      content.art = art;
-    } else {
-      const file = path.join(SAMPLES_DIR, themeId, "art", art);
-      if (!fs.existsSync(file)) throw new Error(`${file} is missing. Run the script with --make-art.`);
-      content.art = `data:image/webp;base64,${fs.readFileSync(file).toString("base64")}`;
-    }
+/** The content of a sample slide for the renderer, with each art file resolved for its art mode. */
+function slideContent(themeId: string, slide: SampleSlide, slideIndex: number, schema: SlotSchema): SlideContent {
+  const artMode = schema.visuals?.mode;
+  const content: SlideContent = { slide_index: slideIndex };
+  for (const [slot, value] of Object.entries(slide)) {
+    if (value !== undefined && !slot.endsWith("_brief")) content[slot] = value;
+  }
+  for (const slot of imageSlotsOf(schema)) {
+    const art = slide[slot];
+    if (!art || artMode === "shape_object") continue;
+    const file = path.join(SAMPLES_DIR, themeId, "art", art);
+    if (!fs.existsSync(file)) throw new Error(`${file} is missing. Run the script with --make-art.`);
+    content[slot] = `data:image/webp;base64,${fs.readFileSync(file).toString("base64")}`;
   }
   return content;
 }
@@ -134,7 +162,7 @@ async function renderTheme(theme: DesignDirectionMeta, sample: ThemeSample, make
       const slides = sample.editions[bundle.edition] ?? [];
       const artMode = bundle.schema.visuals?.mode;
       if (makeArt && artMode && artMode !== "shape_object") {
-        await makeMissingArt(theme.id, sample.brand.name, slides, artMode);
+        await makeMissingArt(theme.id, sample.brand.name, slides, bundle.schema, artMode);
       }
       const template = templateRecordFromDir(path.join(workDir, bundle.slug));
       const html = readTemplateHtml(template);
@@ -143,7 +171,7 @@ async function renderTheme(theme: DesignDirectionMeta, sample: ThemeSample, make
       fs.mkdirSync(outDir, { recursive: true });
 
       for (const [index, slide] of slides.entries()) {
-        const content = slideContent(theme.id, slide, index + 1, artMode);
+        const content = slideContent(theme.id, slide, index + 1, bundle.schema);
         const pngFile = path.join(workDir, `${bundle.edition}-${index + 1}.png`);
         const rendered = await renderSlide(template, html, content, slides.length, pngFile);
         const over = rendered.overflow.offenders.map((o) => o.slot);

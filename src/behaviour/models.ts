@@ -63,3 +63,7 @@ export const IMAGE_QUALITY: "low" | "medium" | "high" = "low";
 export const PHOTO_IMAGE_QUALITY: "low" | "medium" | "high" = "medium";
 // Portrait, so that the photo fills a 4:5 slide with a small crop. No environment variable.
 export const PHOTO_IMAGE_SIZE = "1024x1536" as const;
+// The film stills of Cinematic (2026-12-22). One still fills a wide frame between two black bars,
+// a full 4:5 slide or half of a split screen. A square frame loses the least in each of these
+// crops, and it costs less than a portrait at the same quality. No environment variable.
+export const FILM_STILL_IMAGE_SIZE = "1024x1024" as const;

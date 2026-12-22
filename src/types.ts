@@ -169,11 +169,22 @@ export interface PaletteSwatch {
 }
 
 /**
- * How an image slot gets its art: OpenAI raster art (3D, 2D or a photo) or built-in flat shapes.
- * A template may declare only these modes in `visuals.mode`.
+ * How an image slot gets its art: OpenAI raster art (3D, 2D, a photo or a film still) or built-in
+ * flat shapes. A template may declare only these modes in `visuals.mode`.
  */
-export const ART_MODES = ["3d_mascot", "3d_object", "2d_object", "shape_object", "photo"] as const;
+export const ART_MODES = ["3d_mascot", "3d_object", "2d_object", "shape_object", "photo", "film_still"] as const;
 export type ArtMode = (typeof ART_MODES)[number];
+
+/**
+ * The art modes that make a full, opaque photograph: the photos of Revibe Photo and the film
+ * stills of Cinematic. Such a picture has no chroma screen to cut out, and it costs a photo.
+ */
+export const PHOTO_ART_MODES: readonly ArtMode[] = ["photo", "film_still"];
+
+/** True for an art mode of PHOTO_ART_MODES. */
+export function isPhotoArtMode(mode: ArtMode | undefined): boolean {
+  return mode !== undefined && PHOTO_ART_MODES.includes(mode);
+}
 
 /**
  * What the art of one slide shows. The writer starts each art brief with a kind and a colon,
@@ -190,6 +201,12 @@ export interface TemplateVisualConfig {
   character_brief?: string;
   /** Optional PNG relative to the template directory holding the approved 3D character sheet. */
   character_sheet?: string;
+  /**
+   * The colour grade and the film stock of every picture of the style, in words, such as the
+   * film look of a Cinematic style. The art tool adds it to the prompt of each picture, so
+   * that the pictures of one carousel match.
+   */
+  look?: string;
 }
 
 /** templates/<slug>/schema.json — tells the LLM what to fill. Never describes design. */

@@ -90,6 +90,9 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
     if (s.visuals.character_sheet !== undefined && typeof s.visuals.character_sheet !== "string") {
       fail("visuals.character_sheet must be a string");
     }
+    if (s.visuals.look !== undefined && typeof s.visuals.look !== "string") {
+      fail("visuals.look must be a string");
+    }
   }
   if (typeof s.width !== "number" || typeof s.height !== "number") {
     fail("width and height must be numbers");

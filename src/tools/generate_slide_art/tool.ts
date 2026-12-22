@@ -7,6 +7,12 @@ import {
   CHARACTER_SHEET_PROMPT,
   CHROMA_GREEN_BACKDROP_RULE,
   CHROMA_MAGENTA_BACKDROP_RULE,
+  FILM_STILL_CLOSE_UP_PROMPT,
+  FILM_STILL_COMPOSITION_RULE,
+  FILM_STILL_INSERT_PROMPT,
+  FILM_STILL_LOOK_BLOCK,
+  FILM_STILL_STYLE_BLOCK,
+  FILM_STILL_WIDE_PROMPT,
   PHOTO_COMPOSITION_RULE,
   PHOTO_STYLE_BLOCK,
   REVIBE_2D_STYLE_BLOCK,
@@ -21,8 +27,9 @@ import {
   SLIDE_PHOTO_SCENE_PROMPT,
   SLIDE_PHOTO_STILL_LIFE_PROMPT,
 } from "../../behaviour/prompts/visuals.js";
+import { FILM_STILL_IMAGE_SIZE } from "../../behaviour/models.js";
 import { fillPrompt } from "../../llm/fill.js";
-import type { ArtMode } from "../../types.js";
+import { isPhotoArtMode, type ArtMode } from "../../types.js";
 import { generatePhotoImage, generateTransparentImage } from "../../llm/openai.js";
 import { failure, messageOf, type Failure } from "../contract.js";
 import { readArtBrief, type ArtBrief } from "./brief.js";
@@ -30,11 +37,13 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
 
 /**
  * generate_slide_art: renders one transparent cutout PNG for a slide's
- * `"image"` slot, one full JPEG photo for a slide of Revibe Photo, or a 3D
- * brand character sheet during brand setup.
+ * `"image"` slot, one full JPEG photo for a slide of Revibe Photo, one square
+ * JPEG film still for a slide of Cinematic, or a 3D brand character sheet
+ * during brand setup.
  * The kind label at the start of the slide's brief (see `readArtBrief`) picks
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
- * in the 3D or the flat 2D style of the template.
+ * in the 3D or the flat 2D style of the template. A film still reads a scene
+ * as a wide shot, a portrait as a close-up and a symbol as an insert shot.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
@@ -53,6 +62,8 @@ export interface Input {
   characterSheetPath?: string | null;
   /** How the person wants the carousel to feel (the "feel" of the run), or "" for no wish. */
   mood?: string;
+  /** The colour grade of every picture of the style (`visuals.look`). Only a film still uses it. */
+  look?: string;
   mock?: boolean;
 }
 
@@ -96,8 +107,26 @@ function buildPhotoPrompt(brief: ArtBrief): string {
   });
 }
 
+/** The film-still prompt of each kind. readArtBrief gives a film still no mascot and no diagram. */
+const FILM_STILL_PROMPT_FOR_KIND = {
+  scene: FILM_STILL_WIDE_PROMPT,
+  portrait: FILM_STILL_CLOSE_UP_PROMPT,
+  symbol: FILM_STILL_INSERT_PROMPT,
+} as const;
+
+function buildFilmStillPrompt(brief: ArtBrief, look: string): string {
+  const kind = brief.kind === "portrait" || brief.kind === "scene" ? brief.kind : "symbol";
+  const prompt = fillPrompt(FILM_STILL_PROMPT_FOR_KIND[kind], {
+    visual_brief: brief.subject,
+    style_block: FILM_STILL_STYLE_BLOCK,
+    composition_rule: FILM_STILL_COMPOSITION_RULE,
+  });
+  return look ? prompt + fillPrompt(FILM_STILL_LOOK_BLOCK, { look }) : prompt;
+}
+
 function buildSlideArtPrompt(input: Input, brief: ArtBrief, backdropRule: string): string {
   if (input.mode === "photo") return buildPhotoPrompt(brief);
+  if (input.mode === "film_still") return buildFilmStillPrompt(brief, input.look?.trim() ?? "");
   const flat = input.mode === "2d_object";
   const styleBlock = flat ? REVIBE_2D_STYLE_BLOCK : REVIBE_3D_STYLE_BLOCK;
 
@@ -145,7 +174,7 @@ export async function run(input: Input): Promise<Output> {
   const prompt = buildArtPrompt(input, brief);
   const isMascot = input.kind === "character_sheet" || brief.kind === "mascot";
 
-  const photo = input.kind === "slide_art" && input.mode === "photo";
+  const photo = input.kind === "slide_art" && isPhotoArtMode(input.mode);
   if (input.mock || !imagesEnabled) {
     const seed = `${input.brandName ?? ""}:${input.visualBrief}`;
     return {
@@ -157,7 +186,8 @@ export async function run(input: Input): Promise<Output> {
   }
 
   if (photo) {
-    const res = await generatePhotoImage({ tool: "generate_slide_art", prompt });
+    const size = input.mode === "film_still" ? FILM_STILL_IMAGE_SIZE : undefined;
+    const res = await generatePhotoImage({ tool: "generate_slide_art", prompt, size });
     if (!res.ok) return failure(res.code === "refused" ? "refused" : "failed", res.message);
     return { ok: true, imageBuffer: res.imageBuffer, prompt, mocked: false };
   }

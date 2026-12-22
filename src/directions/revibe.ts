@@ -12,6 +12,7 @@ import type {
   SurfaceTextureId,
 } from "./types.js";
 import type { ArtKind, ArtMode, PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import { brandInitials, escapeStaticHtml } from "./html.js";
 
 /**
  * The "Revibe" Design Direction (built from Koladele Olaitan's Unvibe + Flyer Carousel kit).
@@ -112,6 +113,7 @@ export const REVIBE_META: DesignDirectionMeta = {
   description:
     "Bold, flyer-style carousels. Each slide gets its own bright colour, with 3D images, flat 2D illustrations, AI photos or flat shape art, plus checklists, worked numbers and side-by-side comparisons.",
   tier: "premium",
+  mascotOption: true,
   defaultTexture: "none",
   usageNote:
     "Uses more tokens per carousel because 3D, 2D and Photo slides generate custom images. Pick Revibe Shapes for standard token usage.",
@@ -153,25 +155,19 @@ export const REVIBE_META: DesignDirectionMeta = {
   ],
 };
 
+/** The art modes of the Revibe editions. Film stills belong to the Cinematic theme. */
+type RevibeArtMode = Exclude<ArtMode, "film_still">;
+
 /**
  * How the art of an edition is drawn: Revibe Shapes draws flat vector shapes in code,
  * the 2D Flyer draws flat 2D illustrations, Revibe Photo makes photographs, and the
  * 3D Flyer draws 3D objects or the brand mascot.
  */
-function artModeFor(input: BrandDirectionInput, edition: DirectionEditionKey): ArtMode {
+function artModeFor(input: BrandDirectionInput, edition: DirectionEditionKey): RevibeArtMode {
   if (edition === "shapes_flyer") return "shape_object";
   if (edition === "2d_flyer") return "2d_object";
   if (edition === "photo_flyer") return "photo";
   return input.visualMode === "3d_mascot" ? "3d_mascot" : "3d_object";
-}
-
-function escapeStaticHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function resolveFontPairing(id?: string): FontPairingOption {
@@ -246,16 +242,6 @@ function buildPhotoArtGuidance(): string {
     `${ART_VARIETY_RULE} ` +
     "Name real places, light and materials. Never ask for text, signs, logos or a collage in the photo."
   );
-}
-
-/**
- * The two letters of the logo tile on the close, when the brand has no logo: the first
- * letters of the first two words ("Crumb House" is "CH"), or the first two letters of one word.
- */
-function brandInitials(brandName: string): string {
-  const words = brandName.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? `${words[0]!.charAt(0)}${words[1]!.charAt(0)}` : (words[0] ?? "").slice(0, 2);
-  return letters.toUpperCase() || "RV";
 }
 
 function buildPaletteCss(palette: PaletteSwatch[]): string {
@@ -405,7 +391,7 @@ function buildRevibeHtml(params: {
   const closeBrandHtml = `<div class="brand-lockup">${
     safeLogo
       ? `<img class="brand-lockup-img" src="${safeLogo}" alt="">`
-      : `<div class="brand-lockup-tile">${escapeStaticHtml(brandInitials(brandName))}</div>`
+      : `<div class="brand-lockup-tile">${escapeStaticHtml(brandInitials(brandName, "RV"))}</div>`
   }<div class="brand-lockup-meta"><div class="brand-lockup-name">${safeBrand}</div></div></div>`;
 
   const ctaLinksHtml = `<div class="cta-links">${[
@@ -1140,7 +1126,7 @@ ${textLayoutsHtml}
 }
 
 /** The words for the art of each art mode: in the style name, in the slide guidance and in the description. */
-const EDITION_WORDS: Record<ArtMode, { editionName: string; medium: string; artLabel: string }> = {
+const EDITION_WORDS: Record<RevibeArtMode, { editionName: string; medium: string; artLabel: string }> = {
   "3d_mascot": { editionName: "3D", medium: "3D", artLabel: "3D mascot" },
   "3d_object": { editionName: "3D", medium: "3D", artLabel: "3D objects" },
   "2d_object": { editionName: "2D", medium: "2D", artLabel: "2D illustrations" },

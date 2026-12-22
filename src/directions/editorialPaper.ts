@@ -10,6 +10,7 @@ import type {
   SurfaceTextureId,
 } from "./types.js";
 import type { PaletteSwatch, SlideTypeDef, SlotDef, SlotSchema } from "../types.js";
+import { brandInitials, escapeStaticHtml } from "./html.js";
 
 /**
  * The "Editorial Paper" Design Direction.
@@ -138,21 +139,6 @@ export const EDITORIAL_PAPER_META: DesignDirectionMeta = {
   ],
 };
 
-function escapeStaticHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function brandInitials(brandName: string): string {
-  const words = brandName.trim().split(/\s+/).filter(Boolean);
-  const letters = words.length > 1 ? `${words[0]!.charAt(0)}${words[1]!.charAt(0)}` : (words[0] ?? "").slice(0, 2);
-  return letters.toUpperCase() || "EP";
-}
-
 function resolveFontPairing(id?: string): FontPairingOption {
   return EDITORIAL_PAPER_FONT_PAIRINGS.find((f) => f.id === id) ?? EDITORIAL_PAPER_FONT_PAIRINGS[0]!;
 }
@@ -251,12 +237,12 @@ function buildEditorialPaperHtml(params: {
 
   const smallMarkHtml = safeLogo
     ? `<img class="masthead-logo" src="${safeLogo}" alt="">`
-    : `<span class="masthead-monogram">${escapeStaticHtml(brandInitials(brandName))}</span>`;
+    : `<span class="masthead-monogram">${escapeStaticHtml(brandInitials(brandName, "EP"))}</span>`;
 
   const closeLockupHtml = `<div class="close-brand">${
     safeLogo
       ? `<img class="close-logo" src="${safeLogo}" alt="">`
-      : `<div class="close-monogram">${escapeStaticHtml(brandInitials(brandName))}</div>`
+      : `<div class="close-monogram">${escapeStaticHtml(brandInitials(brandName, "EP"))}</div>`
   }<div class="close-meta"><div class="close-name">${safeBrand}</div><div class="close-handle">${safeHandle}</div></div></div>`;
 
   const quoteMarkSvg = `<svg class="quote-glyph" viewBox="0 0 88 68" aria-hidden="true"><path d="M22.4 0C9.8 6.8 1.6 19.6 1.6 36.2c0 17.4 10.6 29.8 25.4 29.8 12.2 0 21.4-8.8 21.4-20.4 0-11-8.2-19.2-19.2-19.2-3.4 0-6.2.8-8.2 2 1.4-10.2 7.2-18.2 16.4-22.8L22.4 0Zm44.2 0C54 6.8 45.8 19.6 45.8 36.2c0 17.4 10.6 29.8 25.4 29.8 12.2 0 21.4-8.8 21.4-20.4 0-11-8.2-19.2-19.2-19.2-3.4 0-6.2.8-8.2 2 1.4-10.2 7.2-18.2 16.4-22.8L66.6 0Z"/></svg>`;

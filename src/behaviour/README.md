@@ -20,9 +20,10 @@ This folder holds everything that shapes how the AI behaves. There is one file f
     chooses the fonts, the texture and the corners of a style. The code reads the colours.
   - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
     It also finds the writing style of the top posts, as rules that the slide writer can follow.
-  - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot, flat 2D illustrations or the
-    photographs of Revibe Photo) and the character-sheet generator (OpenAI GPT Image). The feel
-    of a run reaches each slide image as its mood.
+  - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot, flat 2D illustrations, the
+    photographs of Revibe Photo or the film stills of Cinematic) and the character-sheet
+    generator (OpenAI GPT Image). The feel of a run reaches each slide image as its mood. The
+    film look of a Cinematic style reaches each of its stills as its colour grade.
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
 `import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.

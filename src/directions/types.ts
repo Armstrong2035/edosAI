@@ -7,7 +7,8 @@ export type DirectionEditionKey =
   | "photo_flyer"
   | "paper_editorial"
   | "dark_editorial"
-  | "quote_cards";
+  | "quote_cards"
+  | "cinematic";
 
 export interface FontPairingOption {
   id: string;
@@ -54,6 +55,13 @@ export interface DesignDirectionMeta {
   usageNote?: string;
   /** False when the theme is pure typography and needs no image model or mascot controls. */
   usesImages?: boolean;
+  /** True when the theme offers a 3D mascot, so the form shows the "3D objects / 3D mascot" choice. */
+  mascotOption?: boolean;
+  /**
+   * False when the theme draws its own surface, such as the black bars and the film grain of
+   * Cinematic. The form then hides the texture and the corner options.
+   */
+  surfaceOptions?: boolean;
   /** Short hint for Step 2 (Colours and fonts) in the theme form. */
   colorHint?: string;
   /** Default surface texture for this theme. */

@@ -28,12 +28,20 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `radio-canada-big-latin-400-normal.woff2` | Radio Canada Big | 400 | normal |
 | `radio-canada-big-latin-600-normal.woff2` | Radio Canada Big | 600 | normal |
 | `radio-canada-big-latin-700-normal.woff2` | Radio Canada Big | 700 | normal |
+| `dm-serif-display-latin-400-normal.woff2` | DM Serif Display | 400 | normal |
+| `dm-serif-display-latin-400-italic.woff2` | DM Serif Display | 400 | italic |
+| `inter-latin-400-normal.woff2` | Inter | 400 | normal |
+| `inter-latin-600-normal.woff2` | Inter | 600 | normal |
+| `inter-latin-700-normal.woff2` | Inter | 700 | normal |
 
 ## Source and licence
 
 The files come from the npm packages `@fontsource/cinzel` 5.3.0, `@fontsource/eb-garamond`
 5.3.0 and `@fontsource/geist-sans` 5.3.0. The fonts use the SIL Open Font License 1.1. The
 licence texts are in `LICENSE-Cinzel.txt`, `LICENSE-EB-Garamond.txt` and `LICENSE-Geist.txt`.
+DM Serif Display and Inter come from `@fontsource/dm-serif-display` 5.3.1 and `@fontsource/inter`
+5.3.2. They also use the SIL Open Font License 1.1. Their licence texts are in
+`LICENSE-DM-Serif-Display.txt` and `LICENSE-Inter.txt`.
 The licence permits embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with

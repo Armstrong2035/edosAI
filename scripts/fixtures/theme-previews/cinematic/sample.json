@@ -1,0 +1,58 @@
+{
+  "about": "The sample carousel of the Cinematic theme form: the lesson of a talk on audience growth, told as scenes of one story with one lead. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "cinematic": [
+      {
+        "type": "opening_shot",
+        "kicker": "A lesson in five scenes",
+        "headline": "Posting every day won't grow you.",
+        "twist": "I posted every day for a year. Nothing changed.",
+        "art": "opening.webp",
+        "art_brief": "scene: wide shot, the lead, a woman in her thirties with short locs and a mustard cardigan, sits alone on the edge of her bed at night, lit only by her phone"
+      },
+      {
+        "type": "scene",
+        "subtitle": "Each new post took the reach of the one before it.",
+        "headline": "Each post steals from the last one.",
+        "art": "bus.webp",
+        "art_brief": "portrait: close-up, the lead, a woman in her thirties with short locs and a mustard cardigan, frowns at her phone on a crowded morning bus"
+      },
+      {
+        "type": "close_up",
+        "speaker": "THE COACH",
+        "quote": "Your audience sees three of your posts a week. Make those three count.",
+        "art": "coach.webp",
+        "art_brief": "portrait: close-up, an older man with a grey beard and a tweed jacket leans across a cafe table to speak, warm window light"
+      },
+      {
+        "type": "split_screen",
+        "headline": "Busy is not the same as good.",
+        "top_label": "Before",
+        "top_line": "Seven quick posts that nobody saved.",
+        "bottom_label": "After",
+        "bottom_line": "One clear idea that people sent to friends.",
+        "art": "before.webp",
+        "art_brief": "scene: medium shot, the lead, a woman in her thirties with short locs and a mustard cardigan, types fast and tired at a cluttered desk at midnight",
+        "art_2": "after.webp",
+        "art_2_brief": "scene: medium shot, the lead, a woman in her thirties with short locs and a mustard cardigan, laughs with a friend at a sunny cafe window, two coffees on the table"
+      },
+      {
+        "type": "intertitle",
+        "line": "Good ideas travel. Filler stays home.",
+        "note": "The rule of the talk, in six words."
+      },
+      {
+        "type": "end_credits",
+        "headline": "Post less. Say more.",
+        "offer": "Pick one idea from your last talk, and give it a whole week.",
+        "action_tag": "yourname.com",
+        "source": "a 40-minute talk on growth"
+      }
+    ]
+  }
+}

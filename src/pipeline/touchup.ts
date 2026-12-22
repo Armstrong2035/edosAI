@@ -25,7 +25,15 @@ import { nextShapeId, resolveShapeId, slotsForSlide } from "../templates/inject.
 import { sameCards, withCollage } from "../templates/collage.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
-import type { CarouselVariant, SlideAddition, SlideContent, SlideRecord, SlotFit, TemplateRecord } from "../types.js";
+import {
+  isPhotoArtMode,
+  type CarouselVariant,
+  type SlideAddition,
+  type SlideContent,
+  type SlideRecord,
+  type SlotFit,
+  type TemplateRecord,
+} from "../types.js";
 import { isDone, settleRun } from "./runner.js";
 
 /**
@@ -179,7 +187,8 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
     let chargeId: number | null = null;
 
     // A photo keeps its own background, so only a cutout upload loses a green or magenta screen.
-    const uploaded = change.upload && visualMode !== "photo" ? stripChromaBackground(change.upload) : change.upload;
+    const photo = isPhotoArtMode(visualMode);
+    const uploaded = change.upload && !photo ? stripChromaBackground(change.upload) : change.upload;
     let image = uploaded ?? null;
     if (!image) {
       if (workspaceId !== null) {
@@ -188,7 +197,7 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
           chargeId = chargeCredits(workspaceId, {
             amount: cost.credits,
             action: cost.action,
-            note: `New slide ${visualMode === "photo" ? "photo" : "image"} (${template.name})`,
+            note: `New slide ${photo ? "photo" : "image"} (${template.name})`,
             refType: "variant",
             refId: variantId,
           }).ledgerId;
@@ -205,6 +214,7 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
         brandName: template.slot_schema.group,
         characterBrief: template.slot_schema.visuals?.character_brief,
         characterSheetPath: characterSheetPath(template),
+        look: template.slot_schema.visuals?.look,
         mood: run?.feel ?? "",
       });
       if (!art.ok) {
