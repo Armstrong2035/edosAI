@@ -23,10 +23,11 @@ does not include them.
 | Comic Strip | `src/directions/comicStrip.ts` | Comic pages with panels, captions, speech bubbles and comic ink drawings. Built from the list below. |
 | Riso Zine | `src/directions/risoZine.ts` | Zine pages in two inks, with AI photos printed as a two-ink halftone. Built from the list below. |
 | Archive | `src/directions/archive.ts` | Old photos from an album, each with a big label and captions in pills. Built from the list below. |
+| Scrapbook | `src/directions/scrapbook.ts` | Taped photos, titles on torn paper strips and hand-written notes on a sheet of paper. Built from the list below. |
 
 ## New directions
 
-Cinematic, Comic Strip, Riso Zine and Archive are built. The order of the other three is not decided.
+Cinematic, Comic Strip, Riso Zine, Archive and Scrapbook are built. The order of the other two is not decided.
 Archive was not in the first plan. It comes from reference slides of a carousel about a life at
 every age. A theme names a design, not a kind of content. Thus the theme has the name Archive,
 and the story year by year is the Timeline format (`archetypes/starters.json`).
@@ -34,7 +35,7 @@ and the story year by year is the Timeline format (`archetypes/starters.json`).
 | # | Direction | Art | New slide type | Credits | Status |
 |---|---|---|---|---|---|
 | 1 | Riso Zine | AI photos as a two-ink halftone (`photo` art mode) | Contact sheet, statement page | premium | Live |
-| 2 | Scrapbook | 3D cutouts or AI photos as taped prints | Notes page | premium | Mockup |
+| 2 | Scrapbook | AI photos as taped prints (`photo` art mode) | Notes page, checklist | premium | Live |
 | 3 | Comic Strip | Comic ink cutouts (`comic_ink` art mode) | Three panels | premium | Live |
 | 4 | Whiteboard Lesson | Marker sketches and simple charts | Steps on the board | premium | Mockup |
 | 5 | Cinematic | AI film stills (`film_still` art mode) | Scenes of one story | premium | Live |
@@ -65,12 +66,30 @@ Status: live. The sample slides are in `public/themes/riso_zine/riso_zine/`.
 
 ### 2. Scrapbook
 
-- **Look:** kraft paper, torn white paper strips, tape, printed photos and hand notes. A marker
-  circle points at a key word.
-- **Art:** the `3d_object` or `photo` art mode, shown as a taped print.
-- **New work:** a "notes page" slide type on lined paper.
-- **Fonts to add:** Caveat (OFL), Special Elite (Apache 2.0). Archivo Black is already in
-  `templates/_fonts/`.
+Status: live. The sample slides are in `public/themes/scrapbook/scrapbook/`.
+
+- **Look:** a sheet of paper with grain, printed photos with washi tape, titles on strips of torn
+  paper, hand-written notes with arrows, typed notes on lined paper, a sticky note with ticks, a
+  rubber stamp with the slide number and a label from a label maker.
+- **Art:** the `photo` art mode, shown as a taped print. The paper of the style gives the light
+  of the photos (`visuals.look`). The plan also named 3D cutouts. A sticker edition with the 3D
+  cutouts can come later.
+- **Papers:** Kraft, Black Album, Grid Paper, Blush and Navy Card. A paper sets the ink of the
+  hand notes and the colour of the strips.
+- **Colours:** the first colour of the brand is the marker: the circles, the arrows, the ticks,
+  the stamp and the label. It must reach 3:1 on the paper, because it draws only lines and big
+  text. The second colour is the tape and the sticky note, with black or white text.
+- **Strips:** each line of a title gets its own strip with torn edges. The strip is the
+  background of an inline span (`box-decoration-break: clone`). A tall face, such as Anton,
+  gets a larger line height and a smaller size, so each box keeps its height with every font.
+- **Turned boxes:** auto-fit measures the text with `getBoundingClientRect`, which includes the
+  turn of a box. Each turned box gets more height: its width times the sine of the turn.
+- **Lined paper:** the lines are the background of the text box, in em, so they stay under the
+  text when auto-fit shrinks it.
+- **Slide types (8):** cover, collage (a list cover with a pile of taped photos), taped photo,
+  notes page, quote on an index card, checklist, statement and back cover.
+- **Fonts:** Archivo Black, Anton or DM Serif Display for the strips, Caveat for the hand notes and
+  Special Elite for the typed notes. All are in `templates/_fonts/`.
 
 ### 3. Comic Strip
 

@@ -98,20 +98,29 @@ export function solveAccessibleGround(rawHex: string): { ground: string; ink: st
 /**
  * Ensures an accent colour passes >= 4.55:1 against a fixed ground (such as warm paper),
  * darkening or lightening minimally while preserving its hue.
+ *
+ * A light ground darkens the accent, and a dark ground lightens it. On a mid-tone ground, such
+ * as the kraft paper of Scrapbook, one way cannot reach the contrast, so the accent then goes
+ * the other way.
  */
 export function solveAccentOnGround(rawAccent: string, ground: string, minContrast = MIN_CONTRAST): string {
   const accent = normalizeHex(rawAccent) ?? "#B84A27";
   const bg = normalizeHex(ground) ?? "#F7F3EC";
   if (contrastRatio(accent, bg) >= minContrast) return accent;
 
-  const bgLight = relativeLuminance(bg) > 0.45;
-  const target: [number, number, number] = bgLight ? [16, 14, 12] : [250, 248, 244];
+  const dark: [number, number, number] = [16, 14, 12];
+  const light: [number, number, number] = [250, 248, 244];
   const rgb = hexToRgb(accent);
-  for (let step = 1; step <= 24; step++) {
-    const candidate = mixRgb(rgb, target, step / 24);
-    if (contrastRatio(candidate, bg) >= minContrast) return candidate;
-  }
-  return bgLight ? "#181614" : "#FAF8F4";
+  const mixToward = (target: [number, number, number]): string | null => {
+    for (let step = 1; step <= 24; step++) {
+      const candidate = mixRgb(rgb, target, step / 24);
+      if (contrastRatio(candidate, bg) >= minContrast) return candidate;
+    }
+    return null;
+  };
+  const bgLight = relativeLuminance(bg) > 0.45;
+  const [first, second] = bgLight ? [dark, light] : [light, dark];
+  return mixToward(first) ?? mixToward(second) ?? (bgLight ? "#181614" : "#FAF8F4");
 }
 
 /**

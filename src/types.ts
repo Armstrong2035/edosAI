@@ -186,9 +186,9 @@ export const ART_MODES = [
 export type ArtMode = (typeof ART_MODES)[number];
 
 /**
- * The art modes that make a full, opaque photograph: the photos of Revibe Photo and Riso Zine,
- * the film stills of Cinematic and the old photos of Archive. Such a picture has no chroma
- * screen to cut out, and it costs a photo.
+ * The art modes that make a full, opaque photograph: the photos of Revibe Photo, Riso Zine and
+ * Scrapbook, the film stills of Cinematic and the old photos of Archive. Such a picture has no
+ * chroma screen to cut out, and it costs a photo.
  */
 export const PHOTO_ART_MODES: readonly ArtMode[] = ["photo", "film_still", "archive_photo"];
 

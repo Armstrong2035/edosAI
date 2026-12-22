@@ -43,6 +43,8 @@ The renderer embeds each file as a data URI. No font loads from the network.
 | `anton-latin-400-normal.woff2` | Anton | 400 | normal |
 | `space-mono-latin-400-normal.woff2` | Space Mono | 400 | normal |
 | `space-mono-latin-700-normal.woff2` | Space Mono | 700 | normal |
+| `caveat-latin-700-normal.woff2` | Caveat | 700 | normal |
+| `special-elite-latin-400-normal.woff2` | Special Elite | 400 | normal |
 
 ## Source and licence
 
@@ -59,6 +61,9 @@ Apache License 2.0, and its licence text is in `LICENSE-Luckiest-Guy.txt`.
 Anton and Space Mono come from `@fontsource/anton` 5.3.1 and `@fontsource/space-mono` 5.3.1.
 They also use the SIL Open Font License 1.1. Their licence texts are in `LICENSE-Anton.txt` and
 `LICENSE-Space-Mono.txt`.
+Caveat comes from `@fontsource/caveat` 5.3.1. It uses the SIL Open Font License 1.1, and its
+licence text is in `LICENSE-Caveat.txt`. Special Elite comes from `@fontsource/special-elite`
+5.3.1. It uses the Apache License 2.0, and its licence text is in `LICENSE-Special-Elite.txt`.
 Both licences permit embedding. A template made from images can use any of these families.
 
 The files hold the Latin subset only. A character outside that subset, such as a letter with

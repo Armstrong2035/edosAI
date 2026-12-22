@@ -276,7 +276,8 @@ Colours and print of the whole comic (use the same colours and the same inking i
  * A halftone keeps only the light and the shadow of a photo, so a dark or a busy photo prints as
  * a blot. The look of a Riso Zine style asks for bright light, a plain background and one clear
  * subject. Revibe Photo has no look, so its photo prompts do not change.
- * Archive (2026-12-22) adds the archive look of its style with this block too.
+ * Archive (2026-12-22) adds the archive look of its style with this block too, and Scrapbook
+ * (2026-12-22) adds the light of its paper.
  */
 export const PHOTO_LOOK_BLOCK = `
 

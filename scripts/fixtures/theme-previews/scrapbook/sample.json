@@ -1,0 +1,54 @@
+{
+  "about": "The sample carousel of the Scrapbook theme form: a talk on how we remember what we learn. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "scrapbook": [
+      {
+        "type": "cover",
+        "headline": "You forget most of what you hear.",
+        "note": "Notes from a talk on memory",
+        "art": "cover.webp",
+        "art_brief": "portrait: a young woman with curly hair and a yellow cardigan writes in a notebook at a sunny cafe table"
+      },
+      {
+        "type": "taped_photo",
+        "headline": "Your phone is not a notebook.",
+        "note": "Guilty. 2,000 screenshots.",
+        "body": "Saving a post feels like learning. It is not. We remember what we put in our own words.",
+        "art": "phone.webp",
+        "art_brief": "scene: a man on a morning train scrolls through a long grid of screenshots on his phone"
+      },
+      {
+        "type": "notes_page",
+        "headline": "The one-page rule",
+        "body": "After a talk, a book or a meeting, write one page by hand. No copying. Only what you can say back in your own words. If it does not fit on one page, you did not get it yet.",
+        "tag": "own words"
+      },
+      {
+        "type": "quote",
+        "quote": "You do not remember what you read. You remember what you write.",
+        "speaker": "A teacher of 30 years",
+        "art": "teacher.webp",
+        "art_brief": "portrait: an older woman with short grey hair and round glasses smiles in a classroom full of books"
+      },
+      {
+        "type": "checklist",
+        "headline": "Try it this week",
+        "step_1": "Pick one talk that you loved",
+        "step_2": "Write one page from memory",
+        "step_3": "Read it again on Sunday"
+      },
+      {
+        "type": "back_cover",
+        "headline": "Write it down.",
+        "offer": "Pick one thing that you learned today. Put it on paper before you sleep.",
+        "action_tag": "yourname.com",
+        "source": "a talk on how we remember"
+      }
+    ]
+  }
+}

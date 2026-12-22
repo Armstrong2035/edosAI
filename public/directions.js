@@ -17,6 +17,7 @@ export function createDirectionsModule(deps) {
     comic_strip: { labels: ["Page", "Bursts"], defaults: ["#FFD400", "#E8212E"] },
     riso_zine: { labels: ["Key ink", "Spot ink"], defaults: ["#0078BF", "#FF48B0"] },
     archive: { labels: ["Label", "Caption pills"], defaults: ["#FFE11A", "#FFFFFF"] },
+    scrapbook: { labels: ["Marker", "Tape"], defaults: ["#A3140F", "#F3E2A0"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -49,6 +50,7 @@ export function createDirectionsModule(deps) {
       comic_strip: [...TWO_COLOR_META.comic_strip.defaults],
       riso_zine: [...TWO_COLOR_META.riso_zine.defaults],
       archive: [...TWO_COLOR_META.archive.defaults],
+      scrapbook: [...TWO_COLOR_META.scrapbook.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -80,6 +82,7 @@ export function createDirectionsModule(deps) {
       comic_strip: true,
       riso_zine: true,
       archive: true,
+      scrapbook: true,
     },
     busy: false,
     error: "",

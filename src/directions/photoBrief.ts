@@ -1,8 +1,8 @@
 import type { ArtKind } from "../types.js";
 
 /**
- * The writer's rules for the art briefs of a theme. Revibe Photo, Riso Zine and Archive use the
- * photo rules, so this file holds them for the three themes.
+ * The writer's rules for the art briefs of a theme. Revibe Photo, Riso Zine, Scrapbook and
+ * Archive use the photo rules, so this file holds them for the four themes.
  */
 
 /**

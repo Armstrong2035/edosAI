@@ -53,8 +53,8 @@ import { generateMockArtPng, generateMockPhotoPng } from "./mock.js";
  * the prompt: the mascot, a symbol, a diagram, a portrait or a scene, drawn
  * in the 3D, the flat 2D or the comic ink style of the template. A film still
  * reads a scene as a wide shot, a portrait as a close-up and a symbol as an
- * insert shot. A film still, a comic drawing, a Riso Zine photo and an old
- * photo also get the look of the style.
+ * insert shot. A film still, a comic drawing, a Riso Zine or Scrapbook photo
+ * and an old photo also get the look of the style.
  *
  * When OPENAI_API_KEY is present, it calls OpenAI GPT Image with native alpha
  * transparency (and passes the brand's character sheet PNG when available so
