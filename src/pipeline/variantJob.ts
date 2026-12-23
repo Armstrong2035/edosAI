@@ -22,7 +22,7 @@ import { zipSlides } from "../storage/zip.js";
 import { getArchetype } from "../archetypes/store.js";
 import { compileTonePrompt } from "../tones/compile.js";
 import { TOOLS } from "../tools/registry.js";
-import type { CarouselVariant, SlideContent, TemplateRecord } from "../types.js";
+import { isCodeArtMode, type CarouselVariant, type SlideContent, type TemplateRecord } from "../types.js";
 
 /**
  * The brand of a style: the values that its fixed text can name, and the
@@ -131,10 +131,10 @@ export async function runVariantJob(
     contentByIndex.set(slide.slide_index, slide);
   }
 
-  // --- 1b. Cutout visuals for any "image" slots (skipped for code-drawn flat shapes) ---
+  // --- 1b. Cutout visuals for any "image" slots (skipped for the art that code draws) ---
   const hasImageSlots = Object.values(template.slot_schema.slots).some((d) => d.type === "image");
   const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
-  if (hasImageSlots && visualMode !== "shape_object") {
+  if (hasImageSlots && !isCodeArtMode(visualMode)) {
     fs.mkdirSync(outDir, { recursive: true });
     const sheetPath = characterSheetPath(template);
 

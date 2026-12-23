@@ -1705,14 +1705,22 @@ function paintLb() {
   const textSlots = s.slots.filter((sl) => sl.kind !== "image");
   const imageSlots = s.slots.filter((sl) => sl.kind === "image");
   const tpl = state.templates.find((x) => x.id === g.template_id);
-  const artIsShape = tpl?.visuals?.mode === "shape_object";
   // The server reads the art mode: a photo or a film still is a full picture at the photo price.
+  // Code draws the shapes and the charts, so a new one is free. A chart draws the numbers in the box.
   const artIsPhoto = tpl?.art_is_photo === true;
+  const artIsCode = tpl?.art_is_code === true;
+  const artIsChart = tpl?.visuals?.mode === "chart";
   const imgCost = tpl?.slide_image_cost ?? state.credits?.rates?.slide_image ?? 2;
-  const artBtnLabel = artIsShape ? "Make a new image · Free" : `Make a new image · ${creditTag(imgCost)}`;
-  const artHint = artIsPhoto
-    ? "Describe the picture and make a new one, or upload a PNG or JPEG."
-    : "Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.";
+  const artBtnLabel = artIsChart
+    ? "Draw the chart again · Free"
+    : artIsCode
+      ? "Make a new image · Free"
+      : `Make a new image · ${creditTag(imgCost)}`;
+  const artHint = artIsChart
+    ? 'Change the numbers, then draw the chart again. Write each bar as a label, "=" and a number, with "|" between the bars.'
+    : artIsPhoto
+      ? "Describe the picture and make a new one, or upload a PNG or JPEG."
+      : "Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.";
   const busy = lb.busy || null;
   $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Edit slide</span><h2 id="lb-title">Version ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
     <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
@@ -1728,7 +1736,7 @@ function paintLb() {
                     ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="The image of the slide"></div>` : ""}
                     <div class="xs muted">${artHint}</div>
                   </div>
-                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="Describe the image">${esc(sl.text)}</textarea>
+                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="${artIsChart ? "The numbers of the chart" : "Describe the image"}">${esc(sl.text)}</textarea>
                   <div class="od-cluster" style="--od-gap:8px">
                     <button type="button" class="btn btn-sm btn-primary" data-art-reroll="${esc(sl.name)}" ${busy ? "disabled" : ""}>
                       ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Making…` : artBtnLabel}
@@ -1744,7 +1752,7 @@ function paintLb() {
           : ""
       }
       ${lbTextForm(v, s, textSlots)}
-      ${s.slide_index === 1 ? lbCovers(v, imageSlots, artIsShape ? "Free" : creditTag(imgCost)) : ""}</aside></div>
+      ${s.slide_index === 1 ? lbCovers(v, imageSlots, artIsCode ? "Free" : creditTag(imgCost)) : ""}</aside></div>
     <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="xs muted">Arrow keys move. Escape closes.</span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
 }
 

@@ -162,6 +162,12 @@ export function validateSchema(slug: string, raw: unknown, kind: TemplateKind): 
       }
       if (def.quote && def.fixed !== undefined) fail(`slot "${name}" cannot be a quote and have fixed text`);
     }
+    if (def.figures !== undefined) {
+      if (typeof def.figures !== "boolean") fail(`slot "${name}" has a figures value that is not true or false`);
+      // An image slot holds figures only in a chart, where its brief holds the numbers.
+      if (def.figures && def.type === "auto") fail(`slot "${name}" is auto, so it holds no figures of the writer`);
+      if (def.figures && def.fixed !== undefined) fail(`slot "${name}" cannot hold figures and have fixed text`);
+    }
 
     if (kind !== "image") continue;
 

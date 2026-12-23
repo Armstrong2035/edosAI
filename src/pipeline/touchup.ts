@@ -21,11 +21,12 @@ import { overflowDetail, slotFits } from "../render/fitReport.js";
 import { renderSlide, type RenderedSlide } from "../render/renderer.js";
 import { toAbsolute, toStorageRelative, variantDir, variantZipPath } from "../storage/paths.js";
 import { zipSlides } from "../storage/zip.js";
-import { nextShapeId, resolveShapeId, slotsForSlide } from "../templates/inject.js";
+import { redrawCodeArtBrief, slotsForSlide } from "../templates/inject.js";
 import { sameCards, withCollage } from "../templates/collage.js";
 import { characterSheetPath, readTemplateHtml } from "../templates/registry.js";
 import { TOOLS } from "../tools/registry.js";
 import {
+  isCodeArtMode,
   isPhotoArtMode,
   type CarouselVariant,
   type SlideAddition,
@@ -161,17 +162,12 @@ export function replaceSlideArt(variantId: number, slideIndex: number, change: A
     const oldArt = content[mediaKey];
     const visualMode = template.slot_schema.visuals?.mode ?? "3d_object";
 
-    // Flat shape styles draw vector art in code: re-rolling picks a matching or next shape without OpenAI.
-    if (!change.upload && visualMode === "shape_object") {
+    // Code draws the flat shapes and the charts, so a redraw needs no image model and no credits.
+    if (!change.upload && isCodeArtMode(visualMode)) {
       const currentBrief = typeof row.content_json[change.slot] === "string" ? (row.content_json[change.slot] as string) : "";
-      const currentShape = resolveShapeId(currentBrief);
-      const nextBrief = change.brief?.trim() ?? "";
-      if (nextBrief && nextBrief !== currentBrief.trim()) {
-        const matched = resolveShapeId(nextBrief);
-        content[change.slot] = matched === currentShape ? nextShapeId(currentShape) : matched;
-      } else {
-        content[change.slot] = nextShapeId(currentShape);
-      }
+      const redrawn = redrawCodeArtBrief(visualMode, currentBrief, change.brief);
+      if (!redrawn.ok) return fail("invalid", redrawn.error);
+      content[change.slot] = redrawn.brief;
       delete content[mediaKey];
       const result = await applySlide(ctx, content, row.edited);
       if (!result.ok) return result;

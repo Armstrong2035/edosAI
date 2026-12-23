@@ -158,9 +158,9 @@ export const REVIBE_META: DesignDirectionMeta = {
 
 /**
  * The art modes of the Revibe editions. Film stills belong to Cinematic, comic ink to Comic Strip,
- * marker sketches to Whiteboard and old photos to Archive.
+ * marker sketches to Whiteboard, old photos to Archive and charts to Swiss Design.
  */
-type RevibeArtMode = Exclude<ArtMode, "film_still" | "comic_ink" | "marker_sketch" | "archive_photo">;
+type RevibeArtMode = Exclude<ArtMode, "film_still" | "comic_ink" | "marker_sketch" | "archive_photo" | "chart">;
 
 /**
  * How the art of an edition is drawn: Revibe Shapes draws flat vector shapes in code,

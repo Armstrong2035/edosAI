@@ -3,8 +3,8 @@
  *
  * A fixed slot takes its text from the brand, and the writer never writes it.
  * The writer may add things that the speaker did not say. The writer lists
- * each addition, and a check in code marks a reference or a quotation that is
- * not in the input text.
+ * each addition, and a check in code marks a reference, a quotation or a
+ * figure that is not in the input text.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -126,6 +126,10 @@ test("the schema check refuses bad fixed text and a bad quote flag", () => {
   assert.throws(withSlot({ type: "short_text", quote: "yes" }), /not true or false/);
   assert.throws(withSlot({ type: "image", quote: true }), /short_text or paragraph/);
   assert.throws(withSlot({ type: "short_text", quote: true, fixed: "{brand.name}" }), /cannot be a quote/);
+  assert.throws(withSlot({ type: "short_text", figures: "yes" }), /figures value that is not true or false/);
+  assert.throws(withSlot({ type: "auto", figures: true }), /holds no figures/);
+  assert.throws(withSlot({ type: "short_text", figures: true, fixed: "{brand.name}" }), /cannot hold figures/);
+  assert.doesNotThrow(withSlot({ type: "image", figures: true }));
   assert.doesNotThrow(withSlot({ type: "short_text", fixed: "Join the study" }));
 });
 
@@ -173,6 +177,47 @@ test("the check marks a verse, a reference and a quotation that the speaker did 
   assert.equal(at(4, "headline"), undefined, "the quotation is the speaker's own words");
   assert.equal(at(5, "headline")!.note, "The quoted words are not in the transcript.");
   assert.ok(marks.every((m) => m.by === "check"));
+});
+
+test("the check marks a figure that is not in the input text, in digits or in words", () => {
+  const figures = validateSchema(
+    "figures-test",
+    {
+      template_id: "figures-test",
+      width: 1080,
+      height: 1350,
+      min_slides: 3,
+      max_slides: 6,
+      visuals: { mode: "chart" },
+      slots: {
+        headline: { type: "short_text", applies_to: "all_slides" },
+        figure: { type: "short_text", applies_to: "middle_slides", figures: true },
+        chart: { type: "image", applies_to: "middle_slides", figures: true },
+      },
+    },
+    "html",
+  );
+  const input =
+    "On Monday one post reached a thousand people, on Tuesday seven hundred and twenty, and by Wednesday 420. " +
+    "Twenty five percent of them came back. We spent $4,500 on it.";
+  const content = reply([
+    { slide_index: 1, headline: "Week 1 of 52" },
+    { slide_index: 2, headline: "h", figure: "25%", chart: "Mon = 1,000 | Tue = 720 | Wed = 420*" },
+    { slide_index: 3, headline: "h", figure: "$4.5k", chart: "Week 1 = 12 | Week 2 = 19" },
+    { slide_index: 4, headline: "h", figure: "3x", chart: "Mon = 1,000 | Tue = 650" },
+    { slide_index: 5, headline: "End" },
+  ]);
+  const marks = checkAgainstInput(content, figures, input);
+  const at = (slide: number, slot: string) => marks.find((m) => m.slide_index === slide && m.slot === slot);
+
+  assert.equal(at(1, "headline"), undefined, "a slot without the figures flag is free text");
+  assert.equal(at(2, "figure"), undefined, "twenty five in words is 25");
+  assert.equal(at(2, "chart"), undefined, "a thousand and seven hundred and twenty are 1,000 and 720");
+  assert.equal(at(3, "figure"), undefined, "4.5k is 4,500");
+  // The numbers of the labels, such as the 1 of "Week 1", are not figures. Only the values count.
+  assert.equal(at(3, "chart")!.note, "These numbers are not in the transcript: 12, 19. Check them.");
+  assert.equal(at(4, "figure")!.note, "These numbers are not in the transcript: 3. Check them.");
+  assert.equal(at(4, "chart")!.note, "These numbers are not in the transcript: 650. Check them.");
 });
 
 test("a verse that the speaker read is not marked", () => {

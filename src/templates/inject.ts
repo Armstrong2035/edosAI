@@ -1,7 +1,15 @@
-import type { AppliesTo, PaletteSwatch, SlideContent, SlotDef, SlotSchema } from "../types.js";
-import { nextShapeId, renderShapeDataUri, resolveShapeId, SHAPE_IDS, type ShapeId } from "./shapes.js";
+import { isCodeArtMode, type AppliesTo, type PaletteSwatch, type SlideContent, type SlotDef, type SlotSchema } from "../types.js";
+import { renderCodeArtDataUri } from "./codeArt.js";
 
-export { nextShapeId, renderShapeDataUri, resolveShapeId, SHAPE_IDS, type ShapeId };
+export { nextShapeId, renderShapeDataUri, resolveShapeId, SHAPE_IDS, type ShapeId } from "./shapes.js";
+export {
+  codeArtBriefError,
+  codeArtFigureText,
+  mockCodeArtBrief,
+  redrawCodeArtBrief,
+  renderCodeArtDataUri,
+  type RedrawnBrief,
+} from "./codeArt.js";
 
 export type SlideRole = "first" | "middle" | "last";
 
@@ -268,10 +276,11 @@ export function injectSlide(
         values[name] = EMPTY_IMAGE_DATA_URI;
         continue;
       }
+      const mode = schema.visuals?.mode;
       const uri = rawStr.startsWith("data:image/")
         ? rawStr
-        : schema.visuals?.mode === "shape_object"
-          ? renderShapeDataUri(rawStr, schema.palette?.[paletteIndex])
+        : isCodeArtMode(mode)
+          ? renderCodeArtDataUri(mode, rawStr, schema.palette?.[paletteIndex])
           : placeholderArtDataUri(rawStr, schema.palette?.[paletteIndex]);
       values[name] = escapeHtml(uri);
       continue;

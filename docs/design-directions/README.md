@@ -25,10 +25,12 @@ does not include them.
 | Archive | `src/directions/archive.ts` | Old photos from an album, each with a big label and captions in pills. Built from the list below. |
 | Scrapbook | `src/directions/scrapbook.ts` | Taped photos, titles on torn paper strips and hand-written notes on a sheet of paper. Built from the list below. |
 | Whiteboard | `src/directions/whiteboard.ts` | Titles in marker, AI marker sketches, charts drawn in code and sticky notes on a board. Built from the list below. |
+| Swiss Design | `src/directions/swiss.ts` | A strict grid, big flush-left type, one colour, and bar charts that code draws from the numbers of the talk. Built from the list below. |
 
 ## New directions
 
-Cinematic, Comic Strip, Riso Zine, Archive, Scrapbook and Whiteboard are built. Swiss Design is the last one on the list.
+All the directions on the list are built: Cinematic, Comic Strip, Riso Zine, Archive, Scrapbook,
+Whiteboard and Swiss Design.
 Archive was not in the first plan. It comes from reference slides of a carousel about a life at
 every age. A theme names a design, not a kind of content. Thus the theme has the name Archive,
 and the story year by year is the Timeline format (`archetypes/starters.json`).
@@ -40,7 +42,7 @@ and the story year by year is the Timeline format (`archetypes/starters.json`).
 | 3 | Comic Strip | Comic ink cutouts (`comic_ink` art mode) | Three panels | premium | Live |
 | 4 | Whiteboard | AI marker sketches (`marker_sketch` art mode) and charts drawn in code | Steps on the board, chart, T-chart | premium | Live |
 | 5 | Cinematic | AI film stills (`film_still` art mode) | Scenes of one story | premium | Live |
-| 6 | Swiss Design | Shapes and charts drawn by code | Chart | standard | Mockup |
+| 6 | Swiss Design | Shapes and bar charts drawn by code (`chart` art mode) | Chart, stat | standard | Live |
 | 7 | Archive | AI old photos (`archive_photo` art mode) | Photo with captions, two photos | premium | Live |
 
 ### 1. Riso Zine
@@ -160,13 +162,31 @@ Status: live. The sample slides are in `public/themes/cinematic/cinematic/`.
 
 ### 6. Swiss Design
 
-- **Look:** a strict six-column grid, flush-left sans type, black and white with one red. Big
-  plain shapes and small text in columns.
-- **Art:** shapes and charts drawn by code, so the direction needs no image model.
-- **New work:** a "chart" slide type. The writer gives the numbers, and code draws the bars,
-  because a template cannot run a script. `src/templates/shapes.ts` draws the Revibe Shapes art
-  in the same way.
-- **Fonts to add:** Inter (OFL), or Geist, which is already in `templates/_fonts/`.
+Status: live. The sample slides are in `public/themes/swiss/swiss/`.
+
+- **Look:** a poster on a strict grid of six columns: big flush-left sans type, small text in
+  columns, rules, and plain shapes in the ink and one colour. A row of facts runs along the top
+  of each slide: the handle, the label of the slide and its number.
+- **Art:** the `chart` art mode. The writer gives the numbers of a bar chart in the brief of the
+  image slot, such as "Mon = 1,000 | Tue = 720". Code draws the bars as an SVG on the same six
+  columns, because a template cannot run a script (`src/templates/chart.ts`). The SVG carries
+  its own Inter, because an image cannot use the fonts of the page. The theme needs no image
+  model, so a carousel costs no credits.
+- **Honest numbers:** the run refuses chart data that code cannot draw honestly: fewer than 2 or
+  more than 6 bars, a value below zero, or bars with different units, such as "4 h" against
+  "20 min". The model then tries again. The chart slot and the figure of a stat have the
+  `figures` flag, so the additions check marks each number that is not in the input text.
+- **Colours:** Paper and Red, Black and Red, Paper and Blue, and Yellow and Black. The first
+  colour of the brand is the ground, with black or white type. The second colour is the one
+  colour. It must reach 3:1 on the ground, because it colours only shapes, bars and big type.
+  The back cover is in the one colour.
+- **Fonts:** Inter Bold, Inter Black, or Archivo Black for the big type, always over Inter, so
+  that the small type matches the chart. A wider face gets a smaller size, so that a line holds
+  the same words with each pairing.
+- **Cover photo:** an optional photo of the speaker fills the big circle of the cover in black
+  and white, printed into the one colour.
+- **Slide types (8):** cover (a big circle), point (with the big number of the slide), stat,
+  chart, steps, versus (the right column on a black block), quote and back cover.
 
 ### 7. Archive
 

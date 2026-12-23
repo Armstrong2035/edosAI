@@ -19,6 +19,7 @@ export function createDirectionsModule(deps) {
     archive: { labels: ["Label", "Caption pills"], defaults: ["#FFE11A", "#FFFFFF"] },
     scrapbook: { labels: ["Marker", "Tape"], defaults: ["#A3140F", "#F3E2A0"] },
     whiteboard: { labels: ["Marker", "Sticky note"], defaults: ["#D7261E", "#FFE45C"] },
+    swiss: { labels: ["Ground", "Colour"], defaults: ["#F4F3EF", "#E3241B"] },
   };
 
   const FALLBACK_TEXTURES = [
@@ -53,6 +54,7 @@ export function createDirectionsModule(deps) {
       archive: [...TWO_COLOR_META.archive.defaults],
       scrapbook: [...TWO_COLOR_META.scrapbook.defaults],
       whiteboard: [...TWO_COLOR_META.whiteboard.defaults],
+      swiss: [...TWO_COLOR_META.swiss.defaults],
     },
     fontPairingId: "garamond_radio",
     surfaceTexture: "paper_grain",
@@ -86,6 +88,7 @@ export function createDirectionsModule(deps) {
       archive: true,
       scrapbook: true,
       whiteboard: true,
+      swiss: true,
     },
     busy: false,
     error: "",
@@ -470,6 +473,7 @@ export function createDirectionsModule(deps) {
     if (dirId === "dark_editorial") return "Appears as a moody monochrome backdrop behind the Slide 1 headline.";
     if (dirId === "editorial_paper") return "Appears in a crisp editorial portrait frame on Slide 1.";
     if (dirId === "quote_cards") return "Appears as the circular speaker avatar on every post card.";
+    if (dirId === "swiss") return "Appears in black and white inside the big circle of Slide 1.";
     return "Optional photo embedded in your style with no AI image credits.";
   }
 

@@ -1,7 +1,7 @@
 import { clampToLimit } from "../../llm/text.js";
 import { effectiveRange, planTypes } from "../../templates/archetype.js";
-import { isTyped, SHAPE_IDS, slotsForSlide, softLimitFor } from "../../templates/inject.js";
-import { ART_KINDS, type Archetype, type LLMSlideResponse, type SlideContent, type SlotSchema } from "../../types.js";
+import { isTyped, mockCodeArtBrief, slotsForSlide, softLimitFor } from "../../templates/inject.js";
+import { ART_KINDS, isCodeArtMode, type Archetype, type LLMSlideResponse, type SlideContent, type SlotSchema } from "../../types.js";
 
 /**
  * Offline stand-in for the DeepSeek call.
@@ -97,10 +97,10 @@ export function generateMockContent(
       if (def.type === "paragraph") {
         slide[name] = packSentences(pool, cursor, limit);
       } else if (def.type === "image") {
-        slide[name] =
-          schema.visuals?.mode === "shape_object"
-            ? SHAPE_IDS[(slideIndex - 1 + variantIndex * 3) % SHAPE_IDS.length]!
-            : clampToLimit(`${mockArtKind(schema, slideIndex)}: 3D studio visual: ${pool[cursor]!}`, limit);
+        const mode = schema.visuals?.mode;
+        slide[name] = isCodeArtMode(mode)
+          ? mockCodeArtBrief(mode, slideIndex - 1 + variantIndex * 3)
+          : clampToLimit(`${mockArtKind(schema, slideIndex)}: 3D studio visual: ${pool[cursor]!}`, limit);
       } else if (name === "cta") {
         const ctas = ["Save this for later", "Share it forward", "Start here", "Try it today"];
         slide[name] = clampToLimit(ctas[variantIndex % ctas.length]!, limit);

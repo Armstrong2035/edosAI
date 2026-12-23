@@ -30,7 +30,7 @@ Compile brand templates from a Design Direction.
   npm run new-direction -- --brand "<Brand Name>" [options]
 
 Options
-  --direction <id>      Theme id: revibe | cinematic | comic_strip | riso_zine | archive | scrapbook | whiteboard | editorial_paper | dark_editorial | quote_cards (default: revibe)
+  --direction <id>      Theme id: revibe | cinematic | comic_strip | riso_zine | archive | scrapbook | whiteboard | swiss | editorial_paper | dark_editorial | quote_cards (default: revibe)
   --brand "<name>"      Brand or series name (required)
   --brief "<text>"      One-line description and voice
   --handle "<@handle>"  Social handle for the slide footer
@@ -42,6 +42,7 @@ Options
                         archive print look: yearbook | faded_colour | sepia | flash | through_the_years
                         scrapbook paper:    kraft | black_album | grid_paper | blush | navy_card
                         whiteboard board:   white_board | grid_board | glass_board | flip_chart | lightboard
+                        swiss colours:      paper_red | black_red | paper_blue | yellow_black
   --colors "<hex,...>"  Comma-separated brand hex colours (overrides --palette)
   --fonts <id>          Font pairing: archivo_radio | bricolage_radio | dela_radio
                         cinematic: dm_serif_inter | cinzel_inter | garamond_inter
@@ -50,9 +51,10 @@ Options
                         archive: inter_black | archivo_inter | dm_serif_inter
                         scrapbook: archivo_caveat | anton_caveat | dm_serif_caveat
                         whiteboard: marker_caveat | kalam | gochi_patrick
+                        swiss: inter_bold | inter_black | archivo_inter
   --visuals <mode>      3d_object | 3d_mascot, for the 3D Flyer (default: 3d_object)
   --character "<text>"  Recurring 3D mascot description (when --visuals 3d_mascot)
-  --editions "<list>"   revibe: 3d_flyer,2d_flyer,shapes_flyer | cinematic | comic_strip | riso_zine | archive | scrapbook | whiteboard | editorial_paper | dark_editorial | quote_cards
+  --editions "<list>"   revibe: 3d_flyer,2d_flyer,shapes_flyer | cinematic | comic_strip | riso_zine | archive | scrapbook | whiteboard | swiss | editorial_paper | dark_editorial | quote_cards
   --rounded             Use rounded card and tile corners
   --overwrite           Overwrite existing template folders with the same slug
 `;

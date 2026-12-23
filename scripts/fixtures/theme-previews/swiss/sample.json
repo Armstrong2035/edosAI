@@ -1,0 +1,55 @@
+{
+  "about": "The sample carousel of the Swiss Design theme form: a talk on social media growth. Code draws the chart from the numbers in the chart slot, so the theme has no art files. scripts/render-theme-previews.ts reads this file.",
+  "brand": {
+    "name": "Your Name",
+    "handle": "@yourname",
+    "website": "yourname.com"
+  },
+  "editions": {
+    "swiss": [
+      {
+        "type": "cover",
+        "label": "Notes on growth",
+        "headline": "Posting every day won't grow you.",
+        "lead": "The lesson of a 40-minute talk on growth, in six slides."
+      },
+      {
+        "type": "chart",
+        "label": "Reach per post",
+        "headline": "Each post steals from the last one.",
+        "caption": "The reach of one post on each day of a week of daily posts, from the talk.",
+        "chart": "Mon = 1,000 | Tue = 720 | Wed = 420 | Thu = 260 | Fri = 150 | Sat = 90"
+      },
+      {
+        "type": "point",
+        "label": "The problem",
+        "headline": "Your followers can only see so much.",
+        "body": "Each new post pushes the last one down the feed. Post twice as often, and each post gets about half the time. The total barely moves."
+      },
+      {
+        "type": "stat",
+        "label": "The number",
+        "figure": "3x",
+        "figure_label": "the reach of a post that people save, against one that they only like",
+        "body": "A save tells the app that a post is worth a second look. So it shows the post to more people, for longer."
+      },
+      {
+        "type": "versus",
+        "label": "Two plans",
+        "headline": "Seven a week, or three",
+        "left_title": "Every day",
+        "left_body": "Seven quick posts. Each one is gone by morning. Reach per post falls all week.",
+        "right_title": "Three a week",
+        "right_body": "Three strong posts. Each one has two days to spread. People save them."
+      },
+      {
+        "type": "back_cover",
+        "label": "Next",
+        "headline": "Post less. Say more.",
+        "offer": "Pick your three best ideas for next week. Give each one its own day.",
+        "action_tag": "yourname.com",
+        "source": "a talk on social media growth"
+      }
+    ]
+  }
+}

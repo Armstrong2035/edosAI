@@ -1,7 +1,7 @@
 import { SchemaViolation } from "./json.js";
 import { describeSteps, effectiveRange, followsSteps } from "../templates/archetype.js";
-import { isTyped, slotsForSlide } from "../templates/inject.js";
-import type { Archetype, LLMSlideResponse, SlideContent, SlotSchema } from "../types.js";
+import { codeArtBriefError, isTyped, slotsForSlide } from "../templates/inject.js";
+import { isCodeArtMode, type Archetype, type LLMSlideResponse, type SlideContent, type SlotSchema } from "../types.js";
 
 /**
  * Spec section 9, parsing rule: always validate the model response against the
@@ -77,7 +77,9 @@ export function validateResponse(
             : `slide ${slideIndex} is missing required slot "${name}" (applies_to: ${schema.slots[name]?.applies_to})`,
         );
       }
-      out[name] = value.trim();
+      const text = value.trim();
+      checkCodeArtBrief(schema, name, text, slideIndex);
+      out[name] = text;
     }
 
     normalized.push(out);
@@ -95,6 +97,17 @@ export function validateResponse(
   }
 
   return { slide_count: slideCount, slides: normalized };
+}
+
+/**
+ * Code draws the art of a code art mode from the brief, so the brief must be something that code
+ * can draw, such as the numbers of a chart.
+ */
+function checkCodeArtBrief(schema: SlotSchema, slot: string, brief: string, slideIndex: number): void {
+  const mode = schema.visuals?.mode;
+  if (schema.slots[slot]?.type !== "image" || !isCodeArtMode(mode)) return;
+  const error = codeArtBriefError(mode, brief);
+  if (error) throw new SchemaViolation(`slide ${slideIndex} slot "${slot}": ${error}`);
 }
 
 /** Keys on a slide that are never slots. */

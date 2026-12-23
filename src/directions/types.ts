@@ -13,7 +13,8 @@ export type DirectionEditionKey =
   | "riso_zine"
   | "archive"
   | "scrapbook"
-  | "whiteboard";
+  | "whiteboard"
+  | "swiss";
 
 export interface FontPairingOption {
   id: string;

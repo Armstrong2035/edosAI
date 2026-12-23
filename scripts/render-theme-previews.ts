@@ -32,7 +32,7 @@ import { renderSlide } from "../src/render/renderer.js";
 import { imageMimeOf } from "../src/llm/imageType.js";
 import { readTemplateHtml, templateRecordFromDir } from "../src/templates/registry.js";
 import { TOOLS } from "../src/tools/registry.js";
-import type { ArtMode, SlideContent, SlotSchema } from "../src/types.js";
+import { isCodeArtMode, type ArtMode, type SlideContent, type SlotSchema } from "../src/types.js";
 
 const SAMPLES_DIR = path.resolve("scripts", "fixtures", "theme-previews");
 /** The width of a sample slide in the form. The form shows it at about 200px, so this is sharp on a 2x screen. */
@@ -133,7 +133,7 @@ function slideContent(themeId: string, slide: SampleSlide, slideIndex: number, s
   }
   for (const slot of imageSlotsOf(schema)) {
     const art = slide[slot];
-    if (!art || artMode === "shape_object") continue;
+    if (!art || isCodeArtMode(artMode)) continue;
     const file = path.join(SAMPLES_DIR, themeId, "art", art);
     if (!fs.existsSync(file)) throw new Error(`${file} is missing. Run the script with --make-art.`);
     content[slot] = `data:image/webp;base64,${fs.readFileSync(file).toString("base64")}`;
@@ -161,7 +161,7 @@ async function renderTheme(theme: DesignDirectionMeta, sample: ThemeSample, make
     for (const bundle of compileSampleTemplates(theme, sample, workDir)) {
       const slides = sample.editions[bundle.edition] ?? [];
       const artMode = bundle.schema.visuals?.mode;
-      if (makeArt && artMode && artMode !== "shape_object") {
+      if (makeArt && artMode && !isCodeArtMode(artMode)) {
         await makeMissingArt(theme.id, sample.brand.name, slides, bundle.schema, artMode);
       }
       const template = templateRecordFromDir(path.join(workDir, bundle.slug));

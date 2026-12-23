@@ -1,18 +1,20 @@
 import { ADDITION_NOTE_CHARS, MIN_QUOTE_MATCH } from "../behaviour/limits.js";
 import { cleanText } from "./text.js";
-import { slotsForSlide } from "../templates/inject.js";
-import type { LLMSlideResponse, SlideAddition, SlotSchema } from "../types.js";
+import { codeArtFigureText, slotsForSlide } from "../templates/inject.js";
+import { isCodeArtMode, type LLMSlideResponse, type SlideAddition, type SlotSchema } from "../types.js";
 
 /**
  * The marks of slide text that goes beyond the input text.
  *
  * The writer may add things that the speaker did not say, but each addition
  * must show. The writer lists its own additions. This module reads that list,
- * and then checks two things in code that the writer can miss:
+ * and then checks three things in code that the writer can miss:
  *
  * - a Bible reference, such as "Matthew 16:3", that is not in the input text;
  * - a quotation that is not in the input text: a slot that the template marks
- *   as `quote`, or words in double quotation marks.
+ *   as `quote`, or words in double quotation marks;
+ * - a number that is not in the input text, in a slot that the template marks
+ *   as `figures`, such as the values of a chart.
  *
  * A slot that the writer already listed keeps the writer's note.
  */
@@ -59,11 +61,12 @@ export function markAdditions(
   return [...listed, ...checked].sort((a, b) => a.slide_index - b.slide_index);
 }
 
-/** The marks of the check in code: references and quotations that are not in the input text. */
+/** The marks of the check in code: references, quotations and figures that are not in the input text. */
 export function checkAgainstInput(content: LLMSlideResponse, schema: SlotSchema, inputText: string): MarkedAddition[] {
   const source = normalizeForReferences(inputText);
   const sourceWords = wordsOf(inputText);
   const sourceRuns = new Set(runsOf(sourceWords));
+  const sourceFigures = new Set(figuresIn(inputText).flatMap((figure) => figure.readings));
   const out: MarkedAddition[] = [];
 
   for (const slide of content.slides) {
@@ -75,7 +78,8 @@ export function checkAgainstInput(content: LLMSlideResponse, schema: SlotSchema,
         referenceNote(text, source) ??
         (schema.slots[slot]?.quote && !quoteFound(text, sourceWords, sourceRuns)
           ? "These words are not in the transcript."
-          : quotedSpanNote(text, sourceWords, sourceRuns));
+          : quotedSpanNote(text, sourceWords, sourceRuns)) ??
+        (schema.slots[slot]?.figures ? figuresNote(figureTextOf(schema, slot, text), sourceFigures) : null);
       if (note) out.push({ slide_index: slide.slide_index, slot, note, by: "check" });
     }
   }
@@ -122,6 +126,78 @@ function quotedSpanNote(text: string, sourceWords: string[], sourceRuns: Set<str
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------- figures --
+
+/** A number in digits, with an optional scale, as in "1,000", "4.5k" or "20 thousand". The "m" of "20 min" is no scale. */
+const DIGITS = /(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d+))?(?:\s*(thousand|million|billion|bn|k|m|b)(?![a-z]))?/gi;
+
+const SCALE_VALUES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, billion: 1e9, bn: 1e9, b: 1e9 };
+
+const SMALL_NUMBER_WORDS = [
+  "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
+  "eleven", "twelve", "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen",
+];
+const TENS_WORDS: Record<string, number> = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+const SCALE_WORDS: Record<string, number> = { hundred: 100, thousand: 1e3, million: 1e6, billion: 1e9 };
+
+/** One number of a text, and the values that it can mean: "4.5k" can be 4.5 or 4500. */
+interface Figure {
+  text: string;
+  readings: string[];
+}
+
+/** A value as a key: rounded, so that 1.2 * 1000 and 1200 are the same key. */
+const figureKey = (n: number) => String(Math.round(n * 1000) / 1000);
+
+/** The numbers of a text: in digits, and in words, as a speaker says "twenty five" or "a thousand". */
+function figuresIn(text: string): Figure[] {
+  const figures: Figure[] = [];
+  for (const match of text.matchAll(DIGITS)) {
+    const base = Number.parseFloat(`${match[1]!.replace(/,/g, "")}${match[2] ? `.${match[2]}` : ""}`);
+    const scale = match[3] ? SCALE_VALUES[match[3].toLowerCase()]! : 1;
+    figures.push({ text: match[0].trim(), readings: [figureKey(base), figureKey(base * scale)] });
+  }
+  let words: string[] = [];
+  let total = 0;
+  let current = 0;
+  const flush = () => {
+    if (words.length) figures.push({ text: words.join(" "), readings: [figureKey(total + current)] });
+    words = [];
+    total = 0;
+    current = 0;
+  };
+  for (const word of wordsOf(text)) {
+    const small = SMALL_NUMBER_WORDS.indexOf(word);
+    if (small >= 0) current += small;
+    else if (TENS_WORDS[word] !== undefined) current += TENS_WORDS[word]!;
+    else if (word === "hundred") current = (current || 1) * 100;
+    else if (SCALE_WORDS[word] !== undefined) {
+      total += (current || 1) * SCALE_WORDS[word]!;
+      current = 0;
+    } else if (word === "and" && words.length) continue;
+    else {
+      flush();
+      continue;
+    }
+    words.push(word);
+  }
+  flush();
+  return figures;
+}
+
+/** A note that names the numbers of a slot that are not in the input text, or null. */
+function figuresNote(text: string, sourceFigures: Set<string>): string | null {
+  const missing = figuresIn(text).filter((figure) => !figure.readings.some((reading) => sourceFigures.has(reading)));
+  if (missing.length === 0) return null;
+  return `These numbers are not in the transcript: ${missing.map((figure) => figure.text).join(", ")}. Check them.`;
+}
+
+/** The text of a slot that holds its figures: the values of a chart, or all of the text. */
+function figureTextOf(schema: SlotSchema, slot: string, text: string): string {
+  const mode = schema.visuals?.mode;
+  return schema.slots[slot]?.type === "image" && isCodeArtMode(mode) ? codeArtFigureText(mode, text) : text;
 }
 
 // ------------------------------------------------------- Bible references --

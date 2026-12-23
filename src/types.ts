@@ -90,6 +90,13 @@ export interface SlotDef {
   quote?: boolean;
 
   /**
+   * The slot holds numbers from the input text, such as the figure of a stat
+   * or the values of a chart. When a number is not in the input text, the run
+   * marks the slot, so that a person checks it before the post goes out.
+   */
+  figures?: boolean;
+
+  /**
    * An image slot of a cover that shows the art of a later slide, such as a
    * card on a list cover. Edos fills it in from the other slides of the
    * carousel (src/templates/collage.ts). The writer never writes it, and an
@@ -170,8 +177,9 @@ export interface PaletteSwatch {
 
 /**
  * How an image slot gets its art: OpenAI raster art (3D, 2D, comic ink, a marker sketch, a photo,
- * a film still or an old photo from an archive) or built-in flat shapes. A template may declare
- * only these modes in `visuals.mode`.
+ * a film still or an old photo from an archive), or art that code draws: the flat shapes of Revibe
+ * Shapes and the bar charts of Swiss Design. A template may declare only these modes in
+ * `visuals.mode`.
  */
 export const ART_MODES = [
   "3d_mascot",
@@ -180,6 +188,7 @@ export const ART_MODES = [
   "comic_ink",
   "marker_sketch",
   "shape_object",
+  "chart",
   "photo",
   "film_still",
   "archive_photo",
@@ -196,6 +205,19 @@ export const PHOTO_ART_MODES: readonly ArtMode[] = ["photo", "film_still", "arch
 /** True for an art mode of PHOTO_ART_MODES. */
 export function isPhotoArtMode(mode: ArtMode | undefined): boolean {
   return mode !== undefined && PHOTO_ART_MODES.includes(mode);
+}
+
+/**
+ * The art modes that code draws from the brief of the slot, with no image model: the flat shapes
+ * of Revibe Shapes and the bar charts of Swiss Design. Their art is free, and src/templates/codeArt.ts
+ * draws it at each render.
+ */
+export const CODE_ART_MODES = ["shape_object", "chart"] as const satisfies readonly ArtMode[];
+export type CodeArtMode = (typeof CODE_ART_MODES)[number];
+
+/** True for an art mode of CODE_ART_MODES. */
+export function isCodeArtMode(mode: ArtMode | undefined): mode is CodeArtMode {
+  return mode !== undefined && (CODE_ART_MODES as readonly ArtMode[]).includes(mode);
 }
 
 /**

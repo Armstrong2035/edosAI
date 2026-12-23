@@ -1,4 +1,4 @@
-import { isPhotoArtMode, type ArtMode, type TemplateRecord } from "../types.js";
+import { isCodeArtMode, isPhotoArtMode, type ArtMode, type TemplateRecord } from "../types.js";
 
 /**
  * Pricing & credit rates for Edos:
@@ -154,10 +154,10 @@ export function topupInfoFor(id: string): CreditTopupPack | null {
   return CREDIT_TOPUPS.find((p) => p.id === id) ?? null;
 }
 
-/** True when a template generates per-slide AI raster images via OpenAI: every art mode but the shapes drawn in code. */
+/** True when a template generates per-slide AI raster images via OpenAI: every art mode but the art that code draws. */
 export function isPremiumImageTemplate(template: Pick<TemplateRecord, "slot_schema">): boolean {
   const mode = template.slot_schema.visuals?.mode;
-  return mode !== undefined && mode !== "shape_object";
+  return mode !== undefined && !isCodeArtMode(mode);
 }
 
 /** Credit cost to generate one carousel variant of a template. */

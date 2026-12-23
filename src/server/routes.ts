@@ -11,8 +11,8 @@ import {
   parseArchetypeInput,
   updateArchetype,
 } from "../archetypes/store.js";
-import { renderShapeDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import { isPhotoArtMode, type Archetype, type CoverOptionRecord, type SlotSchema, type TemplateRecord } from "../types.js";
+import { renderCodeArtDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
+import { isCodeArtMode, isPhotoArtMode, type Archetype, type CoverOptionRecord, type SlotSchema, type TemplateRecord } from "../types.js";
 import fs from "node:fs";
 import { config, imagesEnabled, slideWriter, usingMockLLM, visionEnabled } from "../config.js";
 import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
@@ -111,6 +111,8 @@ api.get("/templates", (_req, res) => {
       // The slide editor shows the price of one new picture, and its hint for a photo or a cutout.
       slide_image_cost: slideImageCreditCost(t.slot_schema.visuals?.mode).credits,
       art_is_photo: isPhotoArtMode(t.slot_schema.visuals?.mode),
+      // Code draws the shapes and the charts, so a new one is free.
+      art_is_code: isCodeArtMode(t.slot_schema.visuals?.mode),
       description: t.slot_schema.description ?? "",
       kind: t.slot_schema.kind ?? "html",
       width: t.width,
@@ -904,6 +906,7 @@ function archetypeInfo(workspaceId: number, key: string | null) {
  */
 function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideCount: number, edited: string[]) {
   const index = Number(content.slide_index);
+  const artMode = schema.visuals?.mode;
   const type = typeof content.type === "string" ? content.type : undefined;
   return slotsForSlide(schema, index, slideCount, type).map((name) => {
     const slotDef = schema.slots[name];
@@ -913,8 +916,8 @@ function slideSlots(schema: SlotSchema, content: Record<string, unknown>, slideC
     const mediaUrl =
       mediaRel && fs.existsSync(mediaAbs)
         ? versioned(`/storage/${mediaRel}`, mediaAbs)
-        : slotDef?.type === "image" && schema.visuals?.mode === "shape_object"
-          ? renderShapeDataUri(text, schema.palette?.[slidePaletteIndex(schema, index)])
+        : slotDef?.type === "image" && isCodeArtMode(artMode)
+          ? renderCodeArtDataUri(artMode, text, schema.palette?.[slidePaletteIndex(schema, index)])
           : null;
     return {
       name,
