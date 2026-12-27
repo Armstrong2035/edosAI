@@ -31,7 +31,7 @@
     "archiver": "^7.0.1",
     "better-auth": "^1.7.30",
     "better-sqlite3": "^11.7.0",
-    "express": "^4.21.2",
+    "express": "^4.22.3",
     "kysely": "^0.29.10",
     "openai": "^7.4.0",
     "pixelmatch": "^8.0.0",
