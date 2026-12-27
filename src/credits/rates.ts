@@ -114,7 +114,7 @@ export const CREDIT_PLANS: readonly CreditPlanInfo[] = [
     standardMonthlyLimit: 3000,
     standardUnlimited: true,
     standardLabel: "Unlimited*",
-    summary: "Unlimited standard carousels (3,000/mo fair use), unlimited brands + 650 AI art credits/month.",
+    summary: "Unlimited standard carousels (3,000/mo fair use) + 650 AI art credits/month.",
   },
 ];
 
@@ -139,7 +139,7 @@ export const CREDIT_TOPUPS: readonly CreditTopupPack[] = [
     name: "50 AI art credits",
     credits: 50,
     priceUsd: 7,
-    summary: "8 Revibe 3D/2D carousels or 25 AI slide images. Never expires.",
+    summary: "8 Revibe 3D/2D carousels or 25 AI slide images.",
   },
   {
     id: "topup_150",

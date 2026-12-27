@@ -10,6 +10,8 @@ import { createTonesModule } from "./tones.js";
 import { createBrandsModule } from "./brands.js";
 import { STYLE_SLUG, createNewStyleModule, slugFrom } from "./newStyle.js";
 import { createBoardModule } from "./board.js";
+import { isYouTubeLink } from "./youtubeLink.js";
+import { keepFromLanding, takeWaitingLink, takeWaitingTry, waitingLink, waitingTry } from "./landingHandoff.js";
 
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -48,7 +50,8 @@ async function authCall(path, payload) {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = body.message || body.error || `${res.status} ${res.statusText}`;
-    throw new Error(sentence(msg));
+    // Better Auth's code, for example INVALID_EMAIL_OR_PASSWORD, so that the form can explain the error.
+    throw Object.assign(new Error(sentence(msg)), { code: body.code || "" });
   }
   return body;
 }
@@ -105,15 +108,14 @@ const state = {
   templates: [],
   archetypes: [],
   transcripts: [],
-  // brandId is a brand id, "none" for the styles with no brand, or null until the form picks one.
-  create: { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false },
+  create: { text: "", styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false },
   focus: {}, // transcript id → index of the arc or idea in view
   done: {}, // transcript id → true after the last decision
   editing: false,
   runView: {},
   cmp: {},
   openText: {},
-  lib: { q: "", f: "all", brand: "all", view: localStorage.getItem("edos2:libView") === "board" ? "board" : "list" },
+  lib: { f: "all", view: localStorage.getItem("edos2:libView") === "board" ? "board" : "list" },
   t: null, // the open transcript
   run: null, // the open run
   results: null, // the runs on the results page
@@ -122,6 +124,7 @@ const state = {
   poll: null,
   pending: {}, // arc or idea id → the promise of its last save
   rc: null, // a template from images, while the person works on it
+  afterStyles: null, // a transcript id: the new styles of a workspace with no styles go to it
 };
 
 /* ---------- Shared bits ---------- */
@@ -152,7 +155,11 @@ const fitFor = (a, style) => (a && style ? a.fits.find((f) => f.template_id === 
 /** The styles of a list of ids that still exist. */
 const stylesIn = (ids) => (ids || []).map(styleById).filter(Boolean);
 /** The names of a list of styles, such as "Bold Quote + Dark Gradient". */
-const styleNames = (list) => (list.length <= 2 ? list.map((s) => s.name).join(" + ") : `${list[0].name} + ${list.length - 1} more`);
+/** The name of a style as the app shows it: without the name of its brand, because the app shows no brands for now. */
+const styleName = (t) => brands.shortName(t);
+/** The name of the style of a run group. A deleted style keeps the name that the server sent. */
+const groupName = (g) => (styleById(g.template_id) ? styleName(styleById(g.template_id)) : g.template_name);
+const styleNames = (list) => (list.length <= 2 ? list.map(styleName).join(" + ") : `${styleName(list[0])} + ${list.length - 1} more`);
 
 /** The fit of an archetype to a list of styles. It fits when it fits each style. Its count spans the counts of the styles. */
 function fitAll(a, styles) {
@@ -214,17 +221,6 @@ function confirmDlg(title, body, okLabel, onOk, onCancel) {
   };
 }
 
-/** Every style, under the name of its brand, as [brand name, styles] pairs. The styles with no brand come last. */
-function stylesByBrand() {
-  const groups = new Map();
-  for (const t of state.templates) {
-    const g = brands.brandOfStyle(t.id)?.name || "No brand";
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(t);
-  }
-  return [...groups.entries()].sort(([a], [b]) => (a === "No brand") - (b === "No brand"));
-}
-
 /** The archetype options for a list of styles. One that a style of the list cannot use is disabled, or left out. */
 function archOptions(styles, sel, opts = {}) {
   const unfit = styles.length > 1 ? "doesn't fit all these styles" : "doesn't fit this style";
@@ -243,7 +239,7 @@ function archOptions(styles, sel, opts = {}) {
 
 function updateNavCount() {
   const n = state.transcripts.reduce((a, t) => a + t.counts.draft, 0);
-  $("#nav-count").innerHTML = n ? ` <span class="count" aria-label="${plural(n, "idea")} to review">${n}</span>` : "";
+  $("#nav-count").innerHTML = n ? ` <span class="count" title="${plural(n, "idea")} to review" aria-label="${plural(n, "idea")} to review">${n}</span>` : "";
 }
 
 async function loadTranscripts() {
@@ -253,6 +249,11 @@ async function loadTranscripts() {
     state.transcripts = [];
   }
   updateNavCount();
+}
+/** Reads the transcripts and the carousel cards. My Carousels shows them, and Create uses them for its examples. */
+async function loadCarousels() {
+  const cards = board.load().catch((err) => toast(`Couldn't load your carousels. ${err.message}`));
+  await Promise.all([loadTranscripts(), cards]);
 }
 async function loadArchetypes() {
   try {
@@ -265,13 +266,11 @@ async function loadArchetypes() {
 /* ---------- Slide strips ---------- */
 function thumbs(run, g, v, label) {
   const ar = ratioOf(g.width, g.height);
-  const count = v.slide_count || v.slides.length;
   const withImages = v.slides.filter((s) => s.image_url);
   if (!withImages.length) {
     const n = v.slides.length || 5;
     return `<div class="od-rail strip" role="list" aria-label="${esc(label)}, waiting">${Array.from({ length: n }, (_, k) => {
-      const s = v.slides[k];
-      return `<div class="skel" role="listitem" aria-label="Slide ${k + 1}, not ready yet" style="--ar:${ar}"><div class="skel-box"></div><span class="cap">${pad2(k + 1)} ${s ? esc(typeLabel(s.type, s.slide_index, count)) : ""}</span></div>`;
+      return `<div class="skel" role="listitem" aria-label="Slide ${k + 1}, not ready yet" style="--ar:${ar}"><div class="skel-box"></div><span class="cap">${pad2(k + 1)}</span></div>`;
     }).join("")}</div>`;
   }
   const failedAt = failedSlides(v);
@@ -281,10 +280,9 @@ function thumbs(run, g, v, label) {
       const k = s.slide_index;
       const failed = failedAt.has(k);
       const flag = flags.get(k);
-      const tl = typeLabel(s.type, k, count);
       const edited = s.edited && s.edited.length;
       const added = additionsOf(s).length;
-      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}, ${esc(tl)}${failed ? ", text too long" : ""}${flag ? ", flagged" : ""}${edited ? ", edited" : ""}${added ? ", added by Edos" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span><span class="t">${esc(tl)}</span>${failed ? '<span class="flag">· Too long</span>' : ""}${flag ? '<span class="flag">· Flagged</span>' : ""}${edited ? '<span class="ed">· Edited</span>' : ""}${added ? '<span class="add">· Added by Edos</span>' : ""}</span></button></div>`;
+      return `<div role="listitem"><button type="button" class="thumb ${failed ? "is-failed" : ""} ${flag ? "is-flag" : ""}" data-open="${run.id}:${g.template_id}:${v.id}:${k}" aria-label="Open slide ${k}${failed ? ", text too long" : ""}${flag ? ", flagged" : ""}${edited ? ", edited" : ""}${added ? ", added by Edos" : ""}"><img class="slimg" src="${esc(s.image_url)}" alt="" loading="lazy" style="--ar:${ar}"><span class="cap"><span class="mono">${pad2(k)}</span>${failed ? '<span class="flag">Too long</span>' : ""}${flag ? '<span class="flag">Flagged</span>' : ""}${edited ? '<span class="ed">Edited</span>' : ""}${added ? '<span class="add" title="Edos added words that the speaker did not say">Added</span>' : ""}</span></button></div>`;
     })
     .join("")}</div>`;
 }
@@ -328,86 +326,98 @@ const EXAMPLE_SINGLE =
 
 const routeOf = (c) => c.route || (c.text.trim().length >= SPLIT_AT ? "split" : "single");
 const minFor = (route) => (route === "split" ? 200 : 40);
-/** A field that holds one YouTube link and nothing else. */
-const YOUTUBE_LINK = /^(https?:\/\/)?((www|m|music)\.)?(youtube\.com\/(watch\?\S*v=|shorts\/|live\/|embed\/)|youtu\.be\/)[\w-]{6,}\S*$/i;
-const isYouTubeLink = (text) => YOUTUBE_LINK.test(text.trim());
 
 function viewCreate() {
   if (!state.templates.length) return viewStart();
   const c = state.create;
+  // The examples help a person who has made nothing yet. After that, they only add text to the page.
+  const examples = libItems().length
+    ? ""
+    : `<div class="od-cluster" style="--od-gap:10px"><button type="button" class="btn btn-sm" id="cf-ex-t">Try an example talk</button><button type="button" class="btn btn-sm" id="cf-ex-s">Try a short example</button></div>`;
+  // One box, as in a chat app: the text on top, then a tray with the styles and the button.
+  // The heading stays for screen readers and for the focus after a route change.
+  // The page has only the box. My Carousels shows what the box makes.
   return `<div class="wrap create">
-    <div class="pagehead"><div><p class="eyebrow">My Carousels</p><h1 tabindex="-1" class="pfocus">Turn one talk into a week of carousels</h1></div>
-      <div class="lede"><p>Paste a talk or a YouTube link. Edos pulls out the ideas worth posting, and you choose which ones become carousels.</p>${jumpToListHTML()}</div></div>
-    <form id="cf" class="create-grid" novalidate>
-      <section class="card compose" aria-label="Your text">
-        <label class="sr-only" for="cf-text">A transcript, notes, a short post or a YouTube link</label>
-        <textarea class="textarea" id="cf-text" placeholder="Paste a transcript, notes, a short post or a YouTube link…" aria-describedby="cf-route cf-err">${esc(c.text)}</textarea>
+    <h1 tabindex="-1" class="pfocus sr-only">New carousel</h1>
+    <form id="cf" class="card composer" novalidate>
+      <label class="sr-only" for="cf-text">A talk, notes or a YouTube link</label>
+      <textarea class="composer-text" id="cf-text" placeholder="Paste a talk, notes or a YouTube link…" aria-describedby="cf-route cf-err">${esc(c.text)}</textarea>
+      <div class="composer-under">
         <p class="err" id="cf-err" hidden></p>
         <p id="cf-route" class="route-line" aria-live="polite"></p>
-        <div class="compose-meta">
-          <span id="cf-count" class="count-text"></span>
-          <div class="od-cluster"><button type="button" class="btn btn-sm" id="cf-ex-t">Try an example talk</button><button type="button" class="btn btn-sm" id="cf-ex-s">Try a short example</button></div>
+        ${examples}
+      </div>
+      <div class="composer-tray">
+        <div id="cf-setline" class="composer-set"></div>
+        <div class="composer-bar">
+          <p class="composer-note"><span id="cf-count"></span><span id="cf-sum"></span></p>
+          <button class="btn btn-primary btn-lg" type="submit" id="cf-go">Find ideas</button>
         </div>
-      </section>
-      <aside class="card output" aria-labelledby="out-h">
-        <div class="output-head"><h2 class="eyebrow" id="out-h">Brand and styles</h2><a href="#/design/brands">Manage brands</a></div>
-        <div id="cf-setline" class="od-stack" style="--od-gap:18px"></div>
-        <div class="output-foot"><p id="cf-sum"></p><button class="btn btn-primary btn-lg" type="submit" id="cf-go">Find ideas</button></div>
-      </aside>
+      </div>
     </form>
-    ${libSectionHTML()}
   </div>`;
+}
+
+/** My Carousels: the list or the board. A workspace with no styles sees the first steps. */
+function viewCarousels() {
+  if (!state.templates.length) return viewStart();
+  return `<div class="wrap">${libSectionHTML(true)}</div>`;
 }
 
 /**
  * The first screen of a workspace with no styles. A carousel needs a style,
- * so the screen asks for the brand first, and the text second.
+ * so the screen asks for the style first, and the text second.
  */
 function viewStart() {
-  const brand = brands.ui.brands[0] || null;
-  const base = brand ? `#/design/new-style/${brand.id}` : "#/design/new-style";
+  const base = newStyleBase();
+  const link = waitingLink();
+  const linkNote = link ? `<p class="small mono" style="overflow-wrap:anywhere" title="Edos keeps this link for step 2">${ic("play")} ${esc(link)}</p>` : "";
   return `<div class="wrap narrow start">
-    <div class="pagehead"><div><p class="eyebrow">Welcome to Edos</p><h1 tabindex="-1" class="pfocus">Two steps to your first carousel</h1></div></div>
+    <div class="pagehead"><h1 tabindex="-1" class="pfocus">Two steps to your first carousel</h1></div>
     <ol class="start-steps">
       <li class="card start-step" aria-current="step">
         <span class="start-num" aria-hidden="true">1</span>
         <div class="start-body">
-          <h2>${brand ? `Add a style to ${esc(brand.name)}` : "Set up your brand"}</h2>
-          <p class="muted">Pick a theme, then add your name, colours and logo. Edos makes the slide styles from them. It takes about two minutes, and you need no design files.</p>
-          <div class="od-cluster"><a class="btn btn-primary" href="${base}/direction">${brand ? "Pick a theme" : "Set up my brand"}</a><a class="btn" href="${base}/screenshots">I already have a design</a></div>
+          <h2>Make your first style <span class="soon-pill">2 min</span></h2>
+          <div class="od-cluster"><a class="btn btn-primary" href="${base}/direction">Pick a theme</a><a class="btn" href="${base}/screenshots">I already have a design</a></div>
         </div>
       </li>
       <li class="card start-step is-next">
         <span class="start-num" aria-hidden="true">2</span>
         <div class="start-body">
           <h2>Paste your first talk</h2>
-          <p class="muted">Paste a transcript or a YouTube link. Edos finds the ideas worth posting, and you pick the ones that become carousels.</p>
+          ${linkNote}
         </div>
       </li>
     </ol>
-    ${libItems().length ? libSectionHTML() : ""}
+    ${libItems().length ? libSectionHTML(false) : ""}
   </div>`;
 }
 
-const styleFacts = (t) => `${shapeOf(t.width, t.height)} · ${t.min_slides}–${t.max_slides} slides`;
-
-/** The brand of the Create form: the brand it picked, or the brand of its first style. */
-function createBrandKey(c) {
-  const options = brands.choices();
-  if (c.brandId !== null && options.some((o) => brands.sameKey(o.key, c.brandId))) return c.brandId;
-  const styles = stylesIn(c.styleIds);
-  if (styles.length) return brands.keyOfStyle(styles[0].id);
-  return options.length ? options[0].key : "none";
+/** The first page of a new style. The style goes to the main brand, or to a new one when there is none. */
+function newStyleBase() {
+  const brand = brands.main();
+  return brand ? `#/design/new-style/${brand.id}` : "#/design/new-style";
 }
 
 /**
- * Keeps the styles of the Create form inside its brand. A list of null means
- * that the person did not choose yet, so the form takes the first style of
- * the brand. It returns the styles of the brand.
+ * The note of a review in a workspace with no styles, such as the first transcript of a new
+ * account from the try on the landing page. A carousel needs a style, so the note asks for a theme.
  */
-function fitCreateToBrand(c) {
-  c.brandId = createBrandKey(c);
-  const list = brands.stylesFor(c.brandId);
+const firstThemeNoteHTML = (t) => `<div class="card card-pad od-stack" role="note" style="--od-gap:12px;margin-top:var(--s4)">
+    <p><strong>${t.ideas.length === 1 ? "Your idea is saved." : `Your ${t.ideas.length} ideas are saved.`}</strong> Pick a theme to turn them into carousels.</p>
+    <div class="od-cluster"><a class="btn btn-primary" href="${newStyleBase()}/direction">Pick a theme</a></div>
+  </div>`;
+
+const styleFacts = (t) => `${shapeOf(t.width, t.height)} · ${t.min_slides}–${t.max_slides} slides`;
+
+/**
+ * Keeps the styles of the Create form among the styles that exist. A list of
+ * null means that the person did not choose yet, so the form takes the first
+ * style. It returns every style of the workspace.
+ */
+function fitCreateStyles(c) {
+  const list = state.templates;
   if (c.styleIds === null) {
     const first = list.find(isTyped) || list[0];
     c.styleIds = first ? [first.id] : [];
@@ -418,59 +428,60 @@ function fitCreateToBrand(c) {
   return list;
 }
 
-/** The brand picker of the output card: the avatar, the brand and its facts. */
-function brandPickHTML(key) {
-  const brand = brands.sameKey(key, "none") ? null : brands.byId(key);
-  const options = brands
-    .choices()
-    .map((o) => `<option value="${o.key}" ${brands.sameKey(o.key, key) ? "selected" : ""}>${esc(o.label)}</option>`)
-    .join("");
-  return `<div class="brandpick">${brands.avatar(brand, 40)}<div class="brandpick-text"><label class="sr-only" for="cf-brand">Brand</label><select class="brandpick-select" id="cf-brand">${options}</select><span class="hint">${esc(brands.meta(brand, key))}</span></div></div>`;
+/**
+ * One style as a picture with a tick, as in a photo picker. The
+ * shape of the picture shows the format of the slides, so the tile needs no
+ * words for it. The cost shows only for a style that uses AI credits.
+ */
+function styleTileHTML(t, on) {
+  const cost = creditCostOfStyle(t);
+  const cover = t.thumbnail_url || (t.previews || []).find((p) => p.image_url)?.image_url || "";
+  return `<label class="stile" title="${esc(`${styleName(t)} · ${shapeOf(t.width, t.height)}`)}">
+    <input type="checkbox" class="sr-only" id="cf-style-${t.id}" data-style="${t.id}" ${on ? "checked" : ""}>
+    <span class="stile-art" style="--ar:${ratioOf(t.width, t.height)}">${cover ? `<img src="${esc(cover)}" alt="" loading="lazy">` : ""}<span class="stile-tick" aria-hidden="true">${ic("check")}</span></span>
+    <span class="stile-name">${esc(styleName(t))}</span>
+    ${cost > 0 ? `<span class="stile-cost">${plural(cost, "AI credit")}</span>` : ""}
+  </label>`;
+}
+
+function addStyleTileHTML() {
+  return `<a class="stile stile-add" href="${newStyleBase()}"><span class="stile-art" style="--ar:4 / 5">${ic("plus")}</span><span class="stile-name">Add a style</span></a>`;
 }
 
 /**
- * The settings of the output card. The brand and its styles stay in view. The
- * versions and the format wait under "More options", because most people keep
- * the defaults. The panel redraws often, so each control keeps an id for focus.
+ * The settings in the tray of the Create form: the styles and the options.
+ * The styles stay in view, because a person often mixes them. The
+ * versions, the format and the tone wait behind "Options", because most people
+ * keep the defaults. Each control keeps an id, so that a redraw can give focus back.
  */
 function setlineHTML(c, list) {
-  if (!brands.choices().length) {
-    return `<p class="hint">No brands or styles yet. <a href="#/design/new-style/direction">Create your first brand from a theme</a> or <a href="#/design/brands">open Brands</a>.</p>`;
-  }
-  const pick = brandPickHTML(c.brandId);
-  if (!list.length) {
-    const brand = brands.byId(c.brandId);
-    return `${pick}<p class="hint">${esc(brand ? brand.name : "This brand")} has no styles yet. <a href="#/design/new-style${brand ? `/${brand.id}` : ""}">Add a style to it</a>.</p>`;
-  }
+  if (!list.length) return `<div class="stiles">${addStyleTileHTML()}</div>`;
+  const brand = brands.main();
   const split = routeOf(c) === "split";
   const chosen = stylesIn(c.styleIds);
-  const styleList = `<fieldset class="stylelist"><legend class="label">Styles · ${chosen.length} of ${list.length}</legend><div class="od-scroll" style="max-height:260px">${list
-    .map((t) => {
-      const cost = creditCostOfStyle(t);
-      const costLabel = cost > 0 ? `${plural(cost, "AI credit")}` : "Included";
-      return `<label><input type="checkbox" id="cf-style-${t.id}" data-style="${t.id}" ${c.styleIds.includes(t.id) ? "checked" : ""}>${esc(t.name)}<span class="meta">${styleFacts(t)} · ${esc(costLabel)}</span></label>`;
-    })
-    .join("")}</div>${split ? `<span class="hint">You can change these for each idea later.</span>` : ""}</fieldset>`;
+  const tiles = list.map((t) => styleTileHTML(t, c.styleIds.includes(t.id))).join("");
   const arch = archByKey(c.archetype);
-  const brand = brands.byId(c.brandId);
   const defaultToneLabel = brand?.tone_name || tones.labelFor(tones.ui.defaultToneId);
-  const choices = [`${plural(c.variants, "version")}${split ? " per idea" : ""}`];
-  if (!split) choices.push(arch ? arch.name : "Edos picks the format");
+  // The button names only the choices that the person changed. The defaults need no words.
+  const choices = [];
+  if (c.variants > 1) choices.push(`${plural(c.variants, "version")}${split ? " per idea" : ""}`);
+  if (!split && arch) choices.push(arch.name);
   if (c.toneKey) choices.push(tones.labelFor(c.toneKey));
   if (c.feel.trim()) choices.push(`Feel: ${c.feel.trim()}`);
+  const optionsButton = `<button type="button" class="chipbtn" id="cf-opts" aria-expanded="${c.moreOpen}" aria-controls="cf-opts-panel">${ic("gear")}<span>Options</span>${
+    !c.moreOpen && choices.length ? `<span class="chipbtn-sum">${esc(choices.join(" · "))}</span>` : ""
+  }</button>`;
   const archField = split
     ? ""
     : `<div class="field"><label class="label" for="cf-arch">Format</label><select class="select" id="cf-arch" ${chosen.length ? "" : "disabled"}>${archOptions(chosen, c.archetype)}</select></div>`;
-  const toneField = `<div class="field"><label class="label" for="cf-tone">Writing tone</label><select class="select" id="cf-tone">${tones.selectOptionsHTML(c.toneKey, `Brand default (${defaultToneLabel})`)}</select></div>`;
-  return `${pick}${styleList}
-    <details class="disc more-opts" id="cf-more" ${c.moreOpen ? "open" : ""}><summary id="cf-more-sum">More options <span class="more-sum">· ${esc(choices.join(" · "))}</span></summary>
-      <div class="two-up">
-        <div class="field"><label class="label" for="cf-var">${split ? "Versions per idea" : "Versions"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer versions">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More versions">${ic("plus")}</button></div></div>
-        ${archField || toneField}
-      </div>
-      ${archField ? `<div style="margin-top:10px">${toneField}</div>` : ""}
-      <div class="field" style="margin-top:10px"><label class="label" for="cf-feel">Feel (optional)</label><input class="input" id="cf-feel" type="text" maxlength="${MAX_FEEL_CHARS}" placeholder="e.g. calm and hopeful, like a quiet Sunday morning" value="${esc(c.feel)}"><span class="hint">Say how the carousel must feel. Edos uses it for the words and the art.</span></div>
-    </details>`;
+  return `<div class="composer-sethead">${optionsButton}</div>
+    <div class="stiles" role="group" aria-label="Styles">${tiles}${addStyleTileHTML()}</div>
+    <div class="opts-panel" id="cf-opts-panel" ${c.moreOpen ? "" : "hidden"}>
+      <div class="field"><label class="label" for="cf-var">${split ? "Versions per idea" : "Versions"}</label><div class="stepper"><button type="button" class="btn" data-step="-1" aria-label="Fewer versions">${ic("minus")}</button><input class="input" id="cf-var" type="number" min="1" max="10" value="${c.variants}"><button type="button" class="btn" data-step="1" aria-label="More versions">${ic("plus")}</button></div></div>
+      ${archField}
+      <div class="field"><label class="label" for="cf-tone">Writing tone</label><select class="select" id="cf-tone">${tones.selectOptionsHTML(c.toneKey, `Default (${defaultToneLabel})`)}</select></div>
+      <div class="field"><label class="label" for="cf-feel">Feel (optional)</label><input class="input" id="cf-feel" type="text" maxlength="${MAX_FEEL_CHARS}" placeholder="e.g. calm and hopeful" value="${esc(c.feel)}" title="Edos uses it for the words and the art"></div>
+    </div>`;
 }
 
 /**
@@ -489,11 +500,16 @@ function routeLineHTML(c, n, link, fetching) {
   return `${from}<span>Edos will make one carousel from this text.</span>${other}`;
 }
 
-/** What one approval or one run makes: styles × variants = carousels. */
+/**
+ * The note next to the button: a missing style, or how many carousels each idea makes.
+ * One run needs no note, because its button names the number.
+ */
 function outputSummary(c) {
   const styles = stylesIn(c.styleIds).length;
-  if (!styles) return brands.stylesFor(c.brandId).length ? "Pick at least one style." : "";
-  return `${routeOf(c) === "split" ? "Per idea: " : ""}<b>${plural(styles, "style")} × ${plural(c.variants, "version")}</b> = ${plural(styles * c.variants, "carousel")}`;
+  if (!styles) return state.templates.length ? "Pick a style" : "";
+  const total = styles * c.variants;
+  if (total === 1 || routeOf(c) !== "split") return "";
+  return `${plural(total, "carousel")} per idea`;
 }
 
 function bindCreate() {
@@ -515,32 +531,36 @@ function bindCreate() {
       painting = false;
     }
   };
+  // The settings redraw only when their HTML changes, so typing does not reload the style pictures.
+  let setlineNow = "";
   const paintNow = (keepFocus) => {
+    const list = fitCreateStyles(c);
     const text = ta.value.trim();
     const n = text.length;
     const link = isYouTubeLink(text);
     const r = routeOf(c);
     const min = minFor(r);
-    $("#cf-count").textContent = !n || link ? "" : n < min ? `${n} characters · at least ${min}` : `${n.toLocaleString()} characters`;
+    // The count shows only while the text is too short. A long text needs no number.
+    $("#cf-count").textContent = n && !link && n < min ? `${n} characters · at least ${min}` : "";
     $("#cf-route").innerHTML = routeLineHTML(c, n, link, fetching);
     const runCost = creditCostOfRun(c.styleIds, c.variants);
     const extractCost = state.credits?.rates?.extract_ideas ?? 0;
-    const hasStyles = stylesIn(c.styleIds).length > 0;
+    const total = stylesIn(c.styleIds).length * c.variants;
+    const make = total > 1 ? `Make ${total} carousels` : "Make a carousel";
     $("#cf-go").textContent = link
       ? "Get the transcript"
       : r === "split"
         ? `Find ideas · ${creditTag(extractCost)}`
-        : !hasStyles
-          ? "Make carousels"
-          : runCost > 0
-            ? `Make carousels · ${creditTag(runCost)}`
-            : "Make carousels · Free (Included)";
+        : !total
+          ? make
+          : `${make} · ${runCost > 0 ? creditTag(runCost) : "Free (Included)"}`;
+    $("#cf-sum").textContent = outputSummary(c);
+    const html = setlineHTML(c, list);
+    if (html === setlineNow) return;
     // The redraw replaces the settings controls. Give focus back to the control that had it.
     const focused = document.activeElement;
     const fid = focused && $("#cf-setline").contains(focused) ? focused.id : "";
-    const list = fitCreateToBrand(c);
-    $("#cf-setline").innerHTML = setlineHTML(c, list);
-    $("#cf-sum").innerHTML = outputSummary(c);
+    $("#cf-setline").innerHTML = setlineNow = html;
     if (keepFocus && fid && $("#" + fid)) $("#" + fid).focus();
   };
   const err = (m) => {
@@ -585,6 +605,13 @@ function bindCreate() {
     ta.focus();
   };
   paint(false);
+  // A visitor who pasted a link on the landing page finds it here, and Edos gets its transcript at once.
+  // The link never takes the place of text that the person already wrote.
+  const fromLanding = takeWaitingLink();
+  if (fromLanding && !ta.value.trim()) {
+    ta.value = c.text = fromLanding;
+    fetchYouTube();
+  }
   ta.addEventListener("input", (e) => {
     c.text = ta.value;
     if (!ta.value.trim()) {
@@ -603,8 +630,8 @@ function bindCreate() {
     const min = minFor(routeOf(c));
     if (text.length > 0 && text.length < min) err(`Add ${min - text.length} more characters. Edos needs at least ${min}.`);
   });
-  $("#cf-ex-t").addEventListener("click", () => useExample(EXAMPLE_TRANSCRIPT));
-  $("#cf-ex-s").addEventListener("click", () => useExample(EXAMPLE_SINGLE));
+  $("#cf-ex-t")?.addEventListener("click", () => useExample(EXAMPLE_TRANSCRIPT));
+  $("#cf-ex-s")?.addEventListener("click", () => useExample(EXAMPLE_SINGLE));
   $("#cf-route").addEventListener("click", (e) => {
     if (e.target.closest('[data-act="yt"]')) {
       fetchYouTube();
@@ -621,11 +648,7 @@ function bindCreate() {
   });
   $("#cf-setline").addEventListener("change", (e) => {
     const id = e.target.id;
-    if (id === "cf-brand") {
-      // The new brand starts from its first style. fitCreateToBrand picks it.
-      c.brandId = e.target.value === "none" ? "none" : Number(e.target.value);
-      c.styleIds = null;
-    } else if (e.target.dataset && e.target.dataset.style) {
+    if (e.target.dataset && e.target.dataset.style) {
       const sid = Number(e.target.dataset.style);
       const rest = c.styleIds.filter((x) => x !== sid);
       c.styleIds = e.target.checked ? [...rest, sid] : rest;
@@ -635,11 +658,12 @@ function bindCreate() {
     else if (id === "cf-feel") c.feel = e.target.value;
     paint(true);
   });
-  // The toggle event does not bubble, so the listener catches it on the way down.
-  $("#cf-setline").addEventListener("toggle", (e) => {
-    if (e.target.id === "cf-more") c.moreOpen = e.target.open;
-  }, true);
   $("#cf-setline").addEventListener("click", (e) => {
+    if (e.target.closest("#cf-opts")) {
+      c.moreOpen = !c.moreOpen;
+      paint(true);
+      return;
+    }
     const b = e.target.closest("[data-step]");
     if (!b) return;
     c.variants = clamp(c.variants + Number(b.dataset.step), 1, 10);
@@ -663,7 +687,7 @@ function bindCreate() {
       return;
     }
     if (!stylesIn(c.styleIds).length) {
-      err(brands.stylesFor(c.brandId).length ? "Pick at least one style." : "This brand has no styles yet. Add one on the Brands page.");
+      err(state.templates.length ? "Pick at least one style." : "Add a style first.");
       return;
     }
     if (r === "split") startSplit();
@@ -677,7 +701,7 @@ async function startSplit() {
   const steps = ["Reading the transcript", "Finding the main parts", "Picking the ideas"];
   let k = 0;
   const paintW = () => {
-    main.innerHTML = `<div class="wrap narrow"><div class="waiting" role="status" aria-live="polite"><h1 tabindex="-1" class="pfocus">Finding ideas</h1><p class="muted">This can take a minute. Keep this page open.</p><ol>${steps
+    main.innerHTML = `<div class="wrap narrow"><div class="waiting" role="status" aria-live="polite"><h1 tabindex="-1" class="pfocus">Finding ideas</h1><p class="muted">About a minute</p><ol>${steps
       .map((s, i) => `<li class="${i < k ? "done" : i === k ? "now" : ""}">${i < k ? ic("check") : i === k ? ic("spin", "ic-spin") : ic("clock")}${s}</li>`)
       .join("")}</ol></div></div>`;
   };
@@ -791,7 +815,8 @@ function viewReview(t) {
         <div class="morepop"><button class="link" id="t-more" aria-expanded="false" aria-controls="t-more-pop">${ic("more")}More</button>
           <div class="pop" id="t-more-pop" hidden><button class="link" id="t-rename">Rename</button><button class="link danger" id="t-del">Delete transcript</button></div></div>
         ${ap ? `<a class="btn" href="#/t/${t.id}/results">See the carousels</a>` : ""}</div>
-      <p class="small muted">${t.characters.toLocaleString()} characters · ${plural(t.segments.length, "part")}${t.timed ? ` · ${t.duration_text} long` : " · no timestamps"} · ${esc(when(t.created_at))}</p>
+      <p class="small muted">${t.timed ? `${esc(t.duration_text)} · ` : ""}${esc(when(t.created_at))}</p>
+      ${state.templates.length ? "" : firstThemeNoteHTML(t)}
       <details class="disc setcard" id="t-set"><summary id="t-set-sum">${setSummary(t)}</summary>
         <div class="setpanel" style="max-width:560px">${transcriptStylesHTML(t)}
         <div class="field"><label class="label" for="t-var">Versions per idea</label><input class="input" id="t-var" type="number" min="1" max="10" value="${t.variants}" style="max-width:96px"><span class="hint">For ideas you approve from now on.</span></div></div></details>
@@ -816,48 +841,39 @@ const setSummary = (t) => {
   return `${esc(styleNames(list))} · ${plural(t.variants, "version")} per idea${ownText}`;
 };
 
-/** The style checklist of the transcript settings: every style, under the name of its brand. */
+/** The style checklist of the transcript settings: every style of the workspace. */
 function transcriptStylesHTML(t) {
   const chosen = t.template_ids;
-  return `<fieldset class="stylelist" id="t-styles"><legend class="label">Styles · ${stylesIn(chosen).length}</legend><div class="od-scroll" style="max-height:320px">${stylesByBrand()
-    .map(
-      ([g, list]) =>
-        `<span class="sect-label stylelist-group">${esc(g)}</span>${list
-          .map((s) => `<label><input type="checkbox" id="t-style-${s.id}" data-tstyle="${s.id}" ${chosen.includes(s.id) ? "checked" : ""}>${esc(s.name)}<span class="meta">${styleFacts(s)}</span></label>`)
-          .join("")}`,
-    )
-    .join("")}</div><span class="hint">Every idea uses these, unless you pick others for it.</span></fieldset>`;
+  return `<fieldset class="stylelist" id="t-styles"><legend class="label">Styles · ${stylesIn(chosen).length}</legend><div class="od-scroll" style="max-height:320px">${state.templates
+    .map((s) => `<label><input type="checkbox" id="t-style-${s.id}" data-tstyle="${s.id}" ${chosen.includes(s.id) ? "checked" : ""}>${esc(styleName(s))}<span class="meta">${styleFacts(s)}</span></label>`)
+    .join("")}</div></fieldset>`;
 }
 
 /**
  * The style chips of a draft arc. A pressed chip is a style of the arc. The
- * chips offer the styles of the brands of the arc, in the order of the style
- * list, so that a chip stays in its place when it changes.
+ * chips offer every style, in the order of the style list, so that a chip
+ * stays in its place when it changes.
  */
 function arcStylesHTML(t, i) {
   const chosen = ideaStyles(t, i);
   const ids = chosen.map((s) => s.id);
-  const keys = [...new Set(ids.map((id) => String(brands.keyOfStyle(id))))];
-  const offered = chosen.length
-    ? state.templates.filter((s) => ids.includes(s.id) || keys.includes(String(brands.keyOfStyle(s.id))))
-    : state.templates;
+  // The line under the chips shows only what is not plain from the chips: a sum of more than one carousel, and a way back to the defaults.
   const n = chosen.length;
-  const count = n ? `${plural(n, "style")} × ${plural(t.variants, "version")} = ${plural(n * t.variants, "carousel")}` : "No style yet";
-  const source = i.template_ids
-    ? `Custom styles · <button type="button" class="link" id="i-styles-reset">Use the defaults</button>`
-    : "Default styles";
-  return `<div class="arc-styles"><span class="sect-label" id="i-styles-l">Styles for this idea</span>
-    <div class="stylechips" role="group" aria-labelledby="i-styles-l">${offered
+  const parts = [];
+  if (n * t.variants > 1) parts.push(`${plural(n, "style")} × ${plural(t.variants, "version")} = ${plural(n * t.variants, "carousel")}`);
+  if (i.template_ids) parts.push(`<button type="button" class="link" id="i-styles-reset">Use the defaults</button>`);
+  return `<div class="arc-styles"><span class="sect-label" id="i-styles-l">Styles</span>
+    <div class="stylechips" role="group" aria-labelledby="i-styles-l">${state.templates
       .map((s) => {
         const on = ids.includes(s.id);
-        return `<button type="button" class="stylechip" id="i-style-${s.id}" data-arcstyle="${s.id}" aria-pressed="${on}">${ic(on ? "check" : "plus")}${esc(s.name)}</button>`;
+        return `<button type="button" class="stylechip" id="i-style-${s.id}" data-arcstyle="${s.id}" aria-pressed="${on}">${ic(on ? "check" : "plus")}${esc(styleName(s))}</button>`;
       })
       .join("")}</div>
-    <p class="small muted">${count} · ${source}</p></div>`;
+    ${parts.length ? `<p class="small muted">${parts.join(" · ")}</p>` : ""}</div>`;
 }
 const progressHTML = (t) => {
   const left = drafts(t);
-  return `<strong>${approvedCount(t)} of ${t.ideas.length} approved</strong><span class="muted">${left ? plural(left, "idea") + " to review" : `All ideas reviewed`}</span>`;
+  return `<strong>${approvedCount(t)} of ${t.ideas.length} approved</strong>${left ? "" : `<span class="muted">${ic("check")}</span>`}`;
 };
 function timelineButtons(t) {
   const c = curIdx(t);
@@ -893,19 +909,24 @@ function excerptHTML(t, i) {
 function contextHTML(i) {
   if (!i.context_text) return "";
   const when = i.context_time_text ? ` · <span class="mono">${esc(i.context_time_text)}</span>` : "";
-  return `<details class="disc"><summary>Context${when}</summary><p class="small muted" style="margin-top:8px">${esc(i.context_text)}</p><p class="hint">Background for you. It doesn't go on the slides.</p></details>`;
+  return `<details class="disc"><summary title="Background for you. It doesn't go on the slides.">Context${when}</summary><p class="small muted" style="margin-top:8px">${esc(i.context_text)}</p></details>`;
 }
 
+/**
+ * The format of an idea: a menu in plain view, so that a click on it does what it shows.
+ * The menu lists only the formats that each style of the idea can use.
+ */
 function planHTML(i, styles) {
   const a = archByKey(i.archetype);
-  const sug = archByKey(i.suggested);
-  let why;
-  if (i.archetype && i.archetype === i.suggested) why = `Edos suggests this.${i.suggested_reason ? " " + esc(i.suggested_reason) : ""}`;
-  else if (sug && i.archetype !== i.suggested) why = `You changed this from ${esc(sug.name)}.`;
-  else why = a ? "" : "Edos picks the format when it makes the carousels.";
-  if (!a) return `<div class="plan"><span class="sect-label">Format</span><p><strong>Edos picks</strong></p>${why ? `<p class="why">${why}</p>` : ""}</div>`;
-  const fit = fitAll(a, styles);
-  return `<div class="plan"><span class="sect-label">Format</span><p><strong>${esc(a.name)}</strong> <span class="muted small">· ${fit.ok ? countText(fit.count) : esc(a.range_text)} slides</span></p>${a.steps ? orderChips(a.steps) : a.description ? `<p class="desc">${esc(a.description)}</p>` : ""}${fit.problem ? `<p class="err">${esc(fit.problem)}</p>` : ""}${why ? `<p class="why">${why}</p>` : ""}</div>`;
+  // A suggestion shows as a badge. Its reason waits in the tooltip.
+  const suggested = i.archetype && i.archetype === i.suggested
+    ? `<span class="badge" data-tone="info" title="${esc(i.suggested_reason || "")}">Suggested</span>`
+    : "";
+  const fit = a ? fitAll(a, styles) : null;
+  const menu = styles.length
+    ? `<select class="select plan-select" id="i-arch">${archOptions(styles, i.archetype || "", { suggested: i.suggested, hideUnfit: true })}</select>`
+    : `<select class="select plan-select" id="i-arch" disabled><option>Pick a style first</option></select>`;
+  return `<div class="plan"><label class="sect-label" for="i-arch">Format</label><div class="od-cluster" style="--od-gap:10px">${menu}${suggested}</div>${a && a.steps ? orderChips(a.steps) : ""}${fit && fit.problem ? `<p class="err">${esc(fit.problem)}</p>` : ""}</div>`;
 }
 
 function nextDraftBtn(t) {
@@ -916,7 +937,7 @@ function nextDraftBtn(t) {
 function focusHTML(t) {
   if (!t.ideas.length) return `<div class="done-state"><h2>No ideas found</h2><p class="muted">Edos couldn't find any ideas in this transcript.</p></div>`;
   if (!t.ideas.some((x) => x.status === "draft") && state.done[t.id]) {
-    return `<div class="done-state"><h2>All done</h2><p class="muted">You approved ${plural(approvedCount(t), "idea")}. Edos is making the carousels.</p><a class="btn btn-primary btn-lg" href="#/t/${t.id}/results">See the carousels</a></div>`;
+    return `<div class="done-state"><h2>All done</h2><a class="btn btn-primary btn-lg" href="#/t/${t.id}/results">See the carousels</a></div>`;
   }
   const i = t.ideas[curIdx(t)];
   const styles = ideaStyles(t, i);
@@ -926,22 +947,23 @@ function focusHTML(t) {
     return `<div class="idea">${head}${i.run ? `<div class="od-row" data-live-run="${i.run.id}">${runLine(i.run)}</div>` : ""}<div class="acts">${i.run ? `<a class="btn btn-primary" href="#/runs/${i.run.id}">See the carousels</a>` : ""}${nextDraftBtn(t)}</div></div>`;
   }
   if (i.status === "rejected") {
-    return `<div class="idea">${head}<p class="muted">You skipped this idea.</p><div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
+    return `<div class="idea">${head}<div class="acts"><button class="btn" id="i-restore">Restore</button>${nextDraftBtn(t)}</div></div>`;
   }
   const approveCost = creditCostOfRun(styles.map((s) => s.id), t.variants);
+  // A long excerpt folds to a few lines, like a long post in a feed. "Show all" opens it.
   return `<div class="idea">${head}
-    <div><span class="sect-label">From the transcript</span><div class="excerpt">${excerptHTML(t, i)}</div></div>
+    <div><span class="sect-label">From the transcript</span><div class="excerpt is-folded" id="i-excerpt">${excerptHTML(t, i)}</div><button type="button" class="link small" id="i-unfold" hidden>Show all</button></div>
     ${contextHTML(i)}
     ${planHTML(i, styles)}
     ${arcStylesHTML(t, i)}
     <p class="err idea-err" id="i-err"></p>
     <div class="acts"><button class="btn btn-primary btn-lg" id="i-approve">${approveCost > 0 ? `Approve · ${creditTag(approveCost)}` : "Approve · Free (Included)"}</button><button class="btn btn-lg" id="i-skip">Skip</button><button class="link" id="i-edit" aria-expanded="${state.editing}" aria-controls="i-editp">${state.editing ? "Close" : "Edit"}</button></div>
     <p class="keys"><span><kbd>A</kbd> approve</span><span><kbd>S</kbd> skip</span><span><kbd>E</kbd> edit</span><span><kbd>↑</kbd> <kbd>↓</kbd> other ideas</span></p>
-    ${state.editing ? editHTML(t, i, styles) : ""}
+    ${state.editing ? editHTML(t, i) : ""}
   </div>`;
 }
 
-function editHTML(t, i, styles) {
+function editHTML(t, i) {
   const span = [i.ranges[0][0], i.ranges[i.ranges.length - 1][1]];
   const partOpt = (sel) =>
     t.segments
@@ -954,7 +976,6 @@ function editHTML(t, i, styles) {
       <div class="field"><label class="label" for="e-from">From</label><select class="select" id="e-from">${partOpt(span[0])}</select></div>
       <div class="field"><label class="label" for="e-to">To</label><select class="select" id="e-to">${partOpt(span[1])}</select></div>
       ${i.ranges.length > 1 ? `<p class="hint full">This idea comes from ${i.ranges.length} separate parts. Changing From or To joins them.</p>` : ""}
-      <div class="field full"><label class="label" for="e-arch">Format</label><select class="select" id="e-arch" ${styles.length ? "" : "disabled"}>${styles.length ? archOptions(styles, i.archetype || "", { suggested: i.suggested, hideUnfit: true }) : "<option>Pick a style first</option>"}</select></div>
     </div>
     <details class="disc" ${i.text_edited ? "open" : ""}><summary>Text Edos uses</summary>
       <div class="field" style="margin-top:8px"><label class="sr-only" for="e-text">Text Edos uses</label><textarea class="textarea" id="e-text" rows="6">${esc(i.text)}</textarea>
@@ -997,6 +1018,16 @@ function saveIdea(t, id, body) {
   return p;
 }
 
+/** Shows "Show all" only when the folded excerpt hides some of its text. A short excerpt opens at once, with no fade. */
+function offerUnfold() {
+  const ex = $("#i-excerpt");
+  const btn = $("#i-unfold");
+  if (!ex || !btn) return;
+  const hides = ex.scrollHeight > ex.clientHeight + 2;
+  btn.hidden = !hides;
+  if (!hides) ex.classList.remove("is-folded");
+}
+
 function bindReview(t) {
   const main = $("#main");
   const refresh = (focusSel) => {
@@ -1006,8 +1037,10 @@ function bindReview(t) {
     $(".progress").innerHTML = progressHTML(t);
     const left = drafts(t);
     $("#ilist-foot").innerHTML = left > 1 ? `<button class="link" id="t-all">Approve all ${left}</button>` : "";
+    offerUnfold();
     if (focusSel) $(focusSel)?.focus();
   };
+  offerUnfold();
   const go = (k) => {
     state.focus[t.id] = clamp(k, 0, t.ideas.length - 1);
     state.editing = false;
@@ -1136,7 +1169,10 @@ function bindReview(t) {
     if (id === "i-approve") act.approve();
     else if (id === "i-skip") act.skip();
     else if (id === "i-edit") act.edit();
-    else if (id === "i-restore") {
+    else if (id === "i-unfold") {
+      $("#i-excerpt").classList.remove("is-folded");
+      b.hidden = true;
+    } else if (id === "i-restore") {
       try {
         putIdea(t, await api(`/api/ideas/${i.id}/status`, { method: "POST", json: { status: "draft" } }));
         delete state.done[t.id];
@@ -1229,8 +1265,8 @@ function bindReview(t) {
       let b = Number($("#e-to").value);
       if (b < a) [a, b] = id === "e-from" ? [a, a] : [b, b];
       await save({ ranges: [[a, b]] }, true, "#" + id);
-    } else if (id === "e-arch") {
-      await save({ archetype: e.target.value || null }, true, "#e-arch");
+    } else if (id === "i-arch") {
+      await save({ archetype: e.target.value || null }, true, "#i-arch");
     } else if (e.target.dataset.tstyle) {
       const sid = Number(e.target.dataset.tstyle);
       const rest = t.template_ids.filter((x) => x !== sid);
@@ -1350,11 +1386,13 @@ function resultBody(run, n) {
   if (!g) return `<div class="res-head"><h2>${esc(name)}</h2></div>`;
   const b = bestVariant(g);
   const v = b || g.variants.find((x) => !isDone(x)) || g.variants[0];
-  return `<div class="res-head"><span class="n">Idea ${n}</span><h2>${esc(name)}</h2>${badge(RSTATE, run.status)}<span class="small muted">${c.passed} of ${c.total} ready</span></div>
-    ${run.status === "failed" ? `<p class="note" data-tone="err">${ic("x")}None of the versions worked. Open it to see why, then try again.</p>` : thumbs(run, g, v, `${name}, ${b ? "best version" : "in progress"}`)}
+  // The count shows only when it says more than the badge: some of several versions are ready.
+  const partial = c.total > 1 && c.passed !== c.total ? `<span class="small muted">${c.passed} of ${c.total} ready</span>` : "";
+  return `<div class="res-head"><span class="n">Idea ${n}</span><h2>${esc(name)}</h2>${badge(RSTATE, run.status)}${partial}</div>
+    ${run.status === "failed" ? "" : thumbs(run, g, v, `${name}, ${b ? "best version" : "in progress"}`)}
     <div class="res-act">${
       b
-        ? `<a class="btn btn-primary btn-sm" href="${esc(b.zip_url)}" download>${ic("download")}Download .zip</a><span class="small muted">Version ${b.variant_index + 1} · ${plural(b.slides.length, "slide")} · ${esc(g.template_name)}</span>`
+        ? `<a class="btn btn-primary btn-sm" href="${esc(b.zip_url)}" download>${ic("download")}Download .zip</a>`
         : isLive(run.status)
           ? `<span class="live"><i></i>Working</span>`
           : ""
@@ -1365,12 +1403,12 @@ function viewResults(t, runs) {
   const left = drafts(t);
   return `<div class="wrap">
     <a class="crumb" href="#/t/${t.id}">${ic("left")}Back to the review</a>
-    <div class="head"><h1 tabindex="-1" class="pfocus">${esc(t.title)}</h1><p>The best version of each idea comes first. Download it, or open it to compare the others.</p></div>
-    ${left ? `<p class="note">${ic("clock")}<span>${plural(left, "idea")} left to review. <a href="#/t/${t.id}">Keep reviewing</a></span></p>` : ""}
+    <div class="head"><h1 tabindex="-1" class="pfocus">${esc(t.title)}</h1></div>
+    ${left ? `<p class="note">${ic("clock")}<a href="#/t/${t.id}">${plural(left, "idea")} to review</a></p>` : ""}
     ${
       runs.length
         ? `<ol class="res">${runs.map(({ run, n }) => `<li data-res="${run.id}">${resultBody(run, n)}</li>`).join("")}</ol>`
-        : `<div class="empty"><h2>No carousels yet</h2><p>Approve an idea, and its carousels show up here.</p><a class="btn btn-primary" href="#/t/${t.id}">Review the ideas</a></div>`
+        : `<div class="empty"><h2>No carousels yet</h2><a class="btn btn-primary" href="#/t/${t.id}">Review the ideas</a></div>`
     }
   </div>`;
 }
@@ -1386,10 +1424,11 @@ function loadResults(t) {
 function runHeadHTML(run) {
   const c = runCounts(run);
   const g = run.groups[0];
-  const a = g && g.archetype ? (g.archetype.deleted ? `${g.archetype.name} (deleted)` : g.archetype.name) : "Picked by Edos";
-  return `<p class="runline">${badge(RSTATE, run.status)}<span>${c.passed} ready · ${c.failed} failed${c.prog ? ` · ${c.prog} in progress` : ""}</span><span class="muted small">${g ? esc(g.template_name) : ""} · ${esc(a)}</span></p>
-    ${isLive(run.status) ? `<p class="live"><i></i>Updating live</p>` : ""}
-    ${run.status === "failed" ? `<p class="note" data-tone="err">${ic("x")}None of the versions worked. Try one again, or shorten the text and start over.</p>` : ""}`;
+  // The head names the format only when someone chose one. The counts show only when there is more than one version.
+  const a = g && g.archetype ? (g.archetype.deleted ? `${g.archetype.name} (deleted)` : g.archetype.name) : "";
+  const counts = c.total > 1 ? `<span>${c.passed} of ${c.total} ready${c.prog ? ` · ${c.prog} in progress` : ""}</span>` : "";
+  return `<p class="runline">${badge(RSTATE, run.status)}${counts}<span class="muted small">${g ? esc(groupName(g)) : ""}${a ? ` · ${esc(a)}` : ""}</span></p>
+    ${isLive(run.status) ? `<p class="live"><i></i>Updating live</p>` : ""}`;
 }
 
 function variantItem(run, g, v) {
@@ -1401,12 +1440,12 @@ function variantItem(run, g, v) {
   const vision = (v.vision_checks || []).filter((x) => x.verdict !== "pass");
   const added = v.slides.reduce((n, s) => n + additionsOf(s).length, 0);
   return `<li id="vc-${key}">
-    <div class="vhead"><h3 tabindex="-1">Version ${v.variant_index + 1}</h3>${badge(VSTATE, v.status)}<span class="small muted">${v.status === "pending" ? "Writing" : plural(count, "slide")}</span></div>
+    <div class="vhead"><h3 tabindex="-1">Version ${v.variant_index + 1}</h3>${badge(VSTATE, v.status)}<span class="small muted">${v.status === "pending" ? "Writing" : count ? plural(count, "slide") : ""}</span></div>
     ${!done ? `<ol class="vsteps" aria-label="Progress">${["Written", "Designed", "Checked"].map((l, k) => `<li class="${k < cur ? "done" : k === cur ? "now" : ""}">${k < cur ? ic("check") : ""}${l}</li>`).join("")}</ol>` : ""}
-    ${v.status === "failed_validation" && v.error ? `<p class="note" data-tone="err">${ic("x")}<span>${esc(v.error)}. Try again for new wording.</span></p>` : ""}
+    ${v.status === "failed_validation" && v.error ? `<p class="note" data-tone="err" title="${esc(v.error)}">${ic("x")}<span>This version failed. Try again for new wording.</span></p>` : ""}
     ${done && vision.length ? `<p class="note" data-tone="warn">${ic("alert")}<span>Design check: ${vision.map((x) => `slide ${x.slide_index}: ${esc((x.issues || []).join(", ") || x.note || x.verdict)}`).join("; ")}.</span></p>` : ""}
-    ${done && added ? `<p class="note" data-tone="warn">${ic("alert")}<span>${plural(added, "addition")} to check. Edos added these words, and the speaker did not say them. Look for "Added by Edos" on the slides.</span></p>` : ""}
-    ${thumbs(run, g, v, `Version ${v.variant_index + 1} slides`)}
+    ${done && added ? `<p class="note" data-tone="warn" title="Edos added these words, and the speaker did not say them.">${ic("alert")}<span>${plural(added, "addition")} to check</span></p>` : ""}
+    ${v.status === "failed_validation" && !v.slides.some((sl) => sl.image_url) ? "" : thumbs(run, g, v, `Version ${v.variant_index + 1} slides`)}
     ${
       open
         ? `<div class="vtext">${v.slides
@@ -1414,7 +1453,7 @@ function variantItem(run, g, v) {
             .join("")}</div>`
         : ""
     }
-    <div class="vacts">${v.status === "passed" && v.zip_url ? `<a class="btn btn-primary btn-sm" href="${esc(v.zip_url)}" download>${ic("download")}Download .zip</a>` : ""}<button class="link" data-text="${key}" aria-expanded="${open}" ${v.slides.length ? "" : "disabled"}>${open ? "Hide the text" : "Show the text"}</button><button class="link" data-rerun="${v.id}" ${done ? "" : "disabled"}>Try again · ${(() => { const tpl = state.templates.find((x) => x.id === g.template_id); const cost = tpl ? creditCostOfStyle(tpl) : 0; return cost > 0 ? creditTag(cost) : "Free"; })()}</button></div>
+    <div class="vacts">${v.status === "passed" && v.zip_url ? `<a class="btn btn-primary btn-sm" href="${esc(v.zip_url)}" download>${ic("download")}Download .zip</a>` : ""}${v.slides.length ? `<button class="link" data-text="${key}" aria-expanded="${open}">${open ? "Hide the text" : "Show the text"}</button>` : ""}<button class="link" data-rerun="${v.id}" ${done ? "" : "disabled"}>Try again · ${(() => { const tpl = state.templates.find((x) => x.id === g.template_id); const cost = tpl ? creditCostOfStyle(tpl) : 0; return cost > 0 ? creditTag(cost) : "Free"; })()}</button></div>
   </li>`;
 }
 
@@ -1445,7 +1484,7 @@ function compareHTML(run, g) {
 function runBody(run) {
   const view = state.runView[run.id] || "list";
   return run.groups
-    .map((g) => `${run.groups.length > 1 ? `<h2 style="margin-top:24px">${esc(g.template_name)}</h2>` : ""}${view === "compare" ? compareHTML(run, g) : `<ol class="vlist">${g.variants.map((v) => variantItem(run, g, v)).join("")}</ol>`}`)
+    .map((g) => `${run.groups.length > 1 ? `<h2 style="margin-top:24px">${esc(groupName(g))}</h2>` : ""}${view === "compare" ? compareHTML(run, g) : `<ol class="vlist">${g.variants.map((v) => variantItem(run, g, v)).join("")}</ol>`}`)
     .join("");
 }
 
@@ -1456,10 +1495,10 @@ function viewRun(run) {
   const fromT = run.source && run.source.transcript;
   const a = g && g.archetype;
   return `<div class="wrap">
-    ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}Back to the carousels</a>` : `<a class="crumb" href="${libHash()}">${ic("left")}My Carousels</a>`}
+    ${fromT ? `<a class="crumb" href="#/t/${run.source.id}/results">${ic("left")}<span class="od-truncate">${esc(run.source.title)}</span>${run.idea ? `<span class="crumb-note">· Idea ${run.idea.position}</span>` : ""}</a>` : `<a class="crumb" href="${libHash()}">${ic("left")}My Carousels</a>`}
     <div class="head" style="margin-bottom:var(--s4)"><h1 tabindex="-1" class="pfocus">${esc(run.title || `Carousels #${run.id}`)}</h1><div id="run-head">${runHeadHTML(run)}</div></div>
-    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>ID</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Pasted text"}</dd><dt>Style</dt><dd>${g ? `${esc(g.template_name)} · ${shapeOf(g.width, g.height)}` : ""}</dd><dt>Format</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Picked by Edos"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
-    <div class="bar"><h2>${plural(total, "version")}</h2>${total > 1 ? `<div class="seg" role="group" aria-label="View"><button type="button" data-view="list" aria-pressed="${view === "list"}">List</button><button type="button" data-view="compare" aria-pressed="${view === "compare"}">Compare</button></div>` : ""}</div>
+    <details class="disc"><summary>Details</summary><div class="details"><dl><dt>ID</dt><dd class="mono">${run.id}</dd><dt>Source</dt><dd>${fromT && run.idea ? `Idea ${run.idea.position} of <a href="#/t/${run.source.id}">the transcript</a>${run.idea.time_text ? ` · <span class="mono">${esc(run.idea.time_text)}</span>` : ""}` : "Pasted text"}</dd><dt>Style</dt><dd>${g ? `${esc(groupName(g))} · ${shapeOf(g.width, g.height)}` : ""}</dd><dt>Format</dt><dd>${a ? esc(a.name) + (a.deleted ? " (deleted)" : "") : "Picked by Edos"}</dd><dt>Started</dt><dd>${esc(when(run.created_at))}</dd></dl>${a && a.steps ? orderChips(a.steps) : ""}<p class="input-text">${esc(run.input_text)}</p></div></details>
+    ${total > 1 ? `<div class="bar"><h2>${plural(total, "version")}</h2><div class="seg" role="group" aria-label="View"><button type="button" data-view="list" aria-pressed="${view === "list"}">List</button><button type="button" data-view="compare" aria-pressed="${view === "compare"}">Compare</button></div></div>` : ""}
     <div id="run-body">${runBody(run)}</div>
   </div>`;
 }
@@ -1598,7 +1637,7 @@ function lbTextForm(v, s, slots) {
     })
     .join("")}<p class="err" id="lb-err" role="alert">${esc(lb.error || "")}</p>
     <button class="btn btn-primary" id="lb-render" ${lb.busy || !isDone(v) ? "disabled" : ""}>${busy ? `${ic("spin", "ic-spin")}Updating` : "Update slide"}</button>
-    <p class="hint">${isDone(v) ? "Long text shrinks to fit. The other slides stay the same." : "This version is still being made. You can edit it when it is done."}</p></form>`;
+    ${isDone(v) ? "" : `<p class="hint">Edos is still making this version.</p>`}</form>`;
 }
 
 /**
@@ -1629,7 +1668,6 @@ function lbCovers(v, imageSlots, artCost) {
     .join("");
   return `<section class="lb-covers" aria-labelledby="lb-covers-h">
     <span class="sect-label" id="lb-covers-h">Other covers</span>
-    <p class="xs muted">Edos writes 3 other covers for this carousel, each from its own angle. The previews show the image that the cover has now.</p>
     ${covers.error ? `<p class="err" role="alert">${esc(covers.error)}</p>` : ""}
     <button type="button" class="btn btn-sm" data-covers="make" ${busy ? "disabled" : ""}>${making ? `${ic("spin", "ic-spin")} Writing covers…` : covers.options.length ? "Write 3 new covers · Included" : "Write 3 other covers · Included"}</button>
     ${cards ? `<div class="lb-cover-grid">${cards}</div>` : ""}
@@ -1716,15 +1754,13 @@ function paintLb() {
     : artIsCode
       ? "Make a new image · Free"
       : `Make a new image · ${creditTag(imgCost)}`;
-  const artHint = artIsChart
-    ? 'Change the numbers, then draw the chart again. Write each bar as a label, "=" and a number, with "|" between the bars.'
-    : artIsPhoto
-      ? "Describe the picture and make a new one, or upload a PNG or JPEG."
-      : "Describe the image and make a new one, or upload a PNG. Edos removes green or magenta backgrounds.";
+  // Only a chart needs a note, because its numbers have a fixed form. An image box says what it wants in its placeholder.
+  const artHint = artIsChart ? 'Write each bar as a label, "=" and a number, with "|" between the bars.' : "";
+  const uploadTip = artIsPhoto ? "PNG or JPEG" : "PNG. Edos removes a green or magenta background.";
   const busy = lb.busy || null;
-  $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><span class="sect-label">Edit slide</span><h2 id="lb-title">Version ${v.variant_index + 1} · Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
+  $("#lightbox").innerHTML = `<div class="lb-in"><div class="lb-head"><div class="lb-title"><h2 id="lb-title">${g.variants.length > 1 ? `Version ${v.variant_index + 1} · ` : ""}Slide ${s.slide_index} of ${count}</h2></div><button class="iconbtn od-touch" data-lb="close" aria-label="Close the large view">${ic("x")}</button></div>
     <div class="lb-body"><div class="lb-stage"><div class="frame" style="aspect-ratio:${ratioOf(g.width, g.height)}"><img src="${esc(s.image_url)}" alt="Slide ${s.slide_index}, ${esc(tl)}"></div></div>
-    <aside class="lb-side" aria-label="Edit slide"><div><span class="sect-label">Slide type</span><strong style="font-size:20px;font-family:var(--font-display)">${esc(tl)}</strong></div>
+    <aside class="lb-side" aria-label="Edit slide">
       ${fit ? `<p class="fitnote" data-tone="${fit.tone}">${esc(fit.text)}</p>` : failed ? `<p class="note" data-tone="err">${ic("x")}${esc(v.error)}</p>` : ""}
       ${flag ? `<p class="note" data-tone="warn">${ic("alert")}Design check: ${esc((flag.issues || []).join(", ") || flag.note || flag.verdict)}</p>` : checks.length ? `<p class="small muted">Design check: looks good</p>` : ""}
       ${
@@ -1734,14 +1770,14 @@ function paintLb() {
                 (sl) => `<div class="lb-art" data-art-slot="${esc(sl.name)}">
                   <div class="od-row" style="--od-gap:10px">
                     ${sl.media_url ? `<div class="checker"><img src="${esc(sl.media_url)}" alt="The image of the slide"></div>` : ""}
-                    <div class="xs muted">${artHint}</div>
+                    ${artHint ? `<div class="xs muted">${artHint}</div>` : ""}
                   </div>
-                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="${artIsChart ? "The numbers of the chart" : "Describe the image"}">${esc(sl.text)}</textarea>
+                  <textarea class="textarea" data-art-brief="${esc(sl.name)}" maxlength="240" aria-label="${artIsChart ? "The numbers of the chart" : "Describe the image"}" placeholder="${artIsChart ? "" : "Describe the image"}">${esc(sl.text)}</textarea>
                   <div class="od-cluster" style="--od-gap:8px">
                     <button type="button" class="btn btn-sm btn-primary" data-art-reroll="${esc(sl.name)}" ${busy ? "disabled" : ""}>
                       ${busy === `art:${sl.name}` ? `${ic("spin", "ic-spin")} Making…` : artBtnLabel}
                     </button>
-                    <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
+                    <label class="btn btn-sm" title="${uploadTip}" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
                       <input type="file" accept="${artIsPhoto ? "image/png,image/jpeg" : "image/png"}" data-art-upload="${esc(sl.name)}" hidden ${busy ? "disabled" : ""}>
                       ${artIsPhoto ? "Upload a photo" : "Upload PNG"}
                     </label>
@@ -1753,7 +1789,7 @@ function paintLb() {
       }
       ${lbTextForm(v, s, textSlots)}
       ${s.slide_index === 1 ? lbCovers(v, imageSlots, artIsCode ? "Free" : creditTag(imgCost)) : ""}</aside></div>
-    <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span class="xs muted">Arrow keys move. Escape closes.</span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
+    <div class="lb-foot"><button class="btn" data-lb="prev" ${pos === 0 ? "disabled" : ""}>${ic("left")}Previous</button><span></span><button class="btn" data-lb="next" ${pos === slides.length - 1 ? "disabled" : ""}>Next${ic("right")}</button></div></div>`;
 }
 
 /**
@@ -1925,27 +1961,16 @@ async function updateSlideVisual(slotName, imageBase64) {
 /* ======================================================================
    The list of My Carousels
    ====================================================================== */
-/** Scrolls to the list and puts focus on its heading, so that a keyboard user starts there. */
-function showList(smooth) {
-  const h = $("#lib-h");
-  if (!h) return;
-  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  h.scrollIntoView({ behavior: smooth && !still ? "smooth" : "auto", block: "start" });
-  h.focus({ preventScroll: true });
-}
+/** A talk row of the list shows the covers of this many carousels, then a "+N". */
+const ROW_COVERS = 8;
 
-let libRuns = [];
-async function loadLibraryRuns() {
-  try {
-    libRuns = (await api("/api/runs?limit=1000")).filter((r) => !r.source_id);
-  } catch {
-    libRuns = [];
-  }
-}
-
+/** Every transcript, and every carousel from a pasted text. The carousels come from the cards of the board, so both views show the same data. */
 function libItems() {
   const ts = state.transcripts.map((t) => ({ kind: "t", o: t, title: t.title, at: t.created_at }));
-  const rs = libRuns.map((r) => ({ kind: "r", o: r, title: r.title || r.excerpt.split(/\s+/).slice(0, 8).join(" "), at: r.created_at }));
+  const rs = board
+    .carousels()
+    .filter((c) => !c.talk)
+    .map((c) => ({ kind: "r", o: c, title: c.title, at: c.created_at }));
   return ts.concat(rs).sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
 }
 
@@ -1960,113 +1985,105 @@ function libStatus(it) {
   return { key: rs === "complete" ? "done" : rs === "failed" ? "failed" : "running", html: badge(RSTATE, rs) };
 }
 
-/** The brand keys of a list of styles. A style with no brand gives the key "none". */
-const brandKeysOfStyles = (ids) => [...new Set(ids.filter((id) => id != null).map((id) => brands.keyOfStyle(id)))];
-/** The names of the brands of a list of styles. */
-const brandNamesOfStyles = (ids) => brandKeysOfStyles(ids).map((k) => brands.byId(k)?.name).filter(Boolean);
-/** The styles of a library item: of its transcript, or of its run. */
-const libStyleIds = (it) => (it.kind === "t" ? it.o.template_ids : it.o.styles.map((s) => s.id));
+/** The carousels of one talk, in the order of its ideas. */
+const carouselsOfTalk = (talkId) =>
+  board
+    .carousels()
+    .filter((c) => c.talk && c.talk.id === talkId)
+    .sort((a, b) => (a.idea_position ?? 0) - (b.idea_position ?? 0));
 
-/** True when the text and the styles match the search and the brand filter. The list and the board share it. */
-function libMatch(text, styleIds) {
-  const l = state.lib;
-  const q = l.q.trim().toLowerCase();
-  const inBrand = l.brand === "all" || brandKeysOfStyles(styleIds).some((k) => brands.sameKey(k, l.brand));
-  return (!q || text.toLowerCase().includes(q)) && inBrand;
+/** A count for each place on the board, for example "5 ready · 1 posted". The words follow the columns of the board. */
+function boardProgress(cards) {
+  const count = (test) => cards.filter(test).length;
+  return [
+    [count((c) => c.column === "ready"), "ready"],
+    [count((c) => c.column === "posted"), "posted"],
+    [count((c) => c.column === "making" && c.status !== "failed"), "in progress"],
+    [count((c) => c.status === "failed"), "failed"],
+  ]
+    .filter(([n]) => n)
+    .map(([n, word]) => `${n} ${word}`)
+    .join(" · ");
 }
 
-/** The link, the meta line and the status of one item of the list. */
+/** Small covers of the carousels. They only show, so the row link stays the one thing to click. */
+function rowCoversHTML(cards) {
+  if (!cards.length) return "";
+  const extra = cards.length - ROW_COVERS;
+  return `<span class="rcovers" aria-hidden="true">${cards.slice(0, ROW_COVERS).map(board.coverHTML).join("")}${extra > 0 ? `<span class="rcovers-more">+${extra}</span>` : ""}</span>`;
+}
+
+/** The link, the meta line and the status of one item of the list. The meta line shows the carousels. The style names stay on the item's own page. */
 function libEntry(it) {
   const o = it.o;
-  const styles = stylesIn(libStyleIds(it));
-  const styleText = styles.length ? ` · ${esc(styleNames(styles))}` : "";
-  const brandNames = brandNamesOfStyles(libStyleIds(it));
-  const brandText = brandNames.length ? ` · ${esc(brandNames.join(", "))}` : "";
+  if (it.kind === "r") {
+    return { href: `#/runs/${o.id}`, meta: `${rowCoversHTML([o])}<span>${o.ready} of ${o.versions} ready</span>`, status: libStatus(it).html };
+  }
+  const cards = carouselsOfTalk(o.id);
+  const words = [plural(o.counts.total, "idea"), boardProgress(cards)].filter(Boolean).join(" · ");
   return {
-    href: it.kind === "t" ? (o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`) : `#/runs/${o.id}`,
-    meta:
-      it.kind === "t"
-        ? `Transcript · ${plural(o.counts.total, "idea")}${styleText}${brandText}`
-        : `Pasted text${styleText}${brandText} · ${o.counts.passed} of ${o.counts.total} ready`,
+    href: o.counts.draft || !o.counts.approved ? `#/t/${o.id}` : `#/t/${o.id}/results`,
+    meta: `${rowCoversHTML(cards)}<span>${esc(words)}</span>`,
     status: libStatus(it).html,
   };
 }
 
 function libRows(items) {
   if (!items.length) {
-    return `<div class="empty"><h2>Nothing matches</h2><p>Change the search text or the filter.</p><button class="btn" id="lib-clear">Clear the filters</button></div>`;
+    return `<div class="empty"><h2>Nothing here</h2><button class="btn" id="lib-clear">Show all</button></div>`;
   }
   return `<ul class="rows card">${items
     .map((it) => {
       const e = libEntry(it);
-      return `<li><a class="rowlink" href="${e.href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m od-truncate">${e.meta}</span><span class="s">${e.status}<span class="d">${esc(when(it.at))}</span></span></a></li>`;
+      return `<li><a class="rowlink" href="${e.href}"><span class="t od-truncate">${esc(it.title)}</span><span class="m">${e.meta}</span><span class="s">${e.status}<span class="d">${esc(when(it.at))}</span></span></a></li>`;
     })
     .join("")}</ul>`;
 }
 
-/** The button at the top of My Carousels that scrolls to the list. On a phone, the list starts far below. */
-function jumpToListHTML() {
-  if (!libItems().length) return "";
-  const n = state.transcripts.reduce((sum, t) => sum + t.counts.draft, 0);
-  return `<button type="button" class="link jump" id="go-list">${ic("down")}Go to your carousels${n ? ` · ${plural(n, "idea")} to review` : ""}</button>`;
-}
-
-const LIB_NOTE = {
-  list: "Everything you made, newest first.",
-  board: "The board shows each carousel in its stage. After you post a carousel, mark it as posted.",
-};
-
 /** The link to My Carousels in the view that the person chose last. */
 const libHash = () => `#/carousels/${state.lib.view}`;
 
-/** The list or the board of My Carousels: every transcript and every carousel. */
-function libSectionHTML() {
+/**
+ * The list or the board of every transcript and every carousel. On My
+ * Carousels it is the page, with the h1. Under the first steps of a new
+ * workspace it is a section, with an h2.
+ */
+function libSectionHTML(asPage) {
   const l = state.lib;
+  const heading = asPage ? `<h1 id="lib-h" tabindex="-1" class="pfocus">My Carousels</h1>` : `<h2 id="lib-h">Your carousels</h2>`;
   if (!libItems().length) {
-    return `<section class="lib" aria-labelledby="lib-h"><h2 id="lib-h" tabindex="-1">Your carousels</h2><p class="muted small">Nothing yet. Your carousels show here after you paste your first talk.</p></section>`;
+    return `<section class="lib" aria-labelledby="lib-h">
+      <div class="lib-head">${heading}</div>
+      <div class="empty"><h2>No carousels yet</h2><a class="btn btn-primary" href="#/create">${ic("plus")}New carousel</a></div>
+    </section>`;
   }
   return `<section class="lib" aria-labelledby="lib-h">
-    <div class="lib-head"><h2 id="lib-h" tabindex="-1">Your carousels</h2><p class="muted small" id="lib-note">${LIB_NOTE[l.view]}</p></div>
-    <div class="libbar" role="search">
-      <div class="seg" role="group" aria-label="View">${[["list", "List"], ["board", "Board"]].map(([k, n]) => `<button type="button" data-view="${k}" aria-pressed="${l.view === k}">${n}</button>`).join("")}</div>
-      <label class="sr-only" for="lib-q">Search titles and text</label><input class="input" id="lib-q" type="search" placeholder="Search" value="${esc(l.q)}">
-      <div class="seg" role="group" aria-label="Filter" id="lib-f" ${l.view === "board" ? "hidden" : ""}>${[["all", "All"], ["review", "To review"], ["running", "In progress"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div>
-      ${libBrandSelect(l.brand)}</div>
+    <div class="lib-head">${heading}
+      <div class="lib-tools">
+        <div class="seg" role="group" aria-label="View">${[["list", "List"], ["board", "Board"]].map(([k, n]) => `<button type="button" data-view="${k}" aria-pressed="${l.view === k}">${n}</button>`).join("")}</div>
+        <div class="seg" role="group" aria-label="Filter" id="lib-f" ${l.view === "board" ? "hidden" : ""}>${[["all", "All"], ["review", "To review"], ["running", "In progress"], ["done", "Done"], ["failed", "Failed"]].map(([k, n]) => `<button type="button" data-f="${k}" aria-pressed="${l.f === k}">${n}</button>`).join("")}</div>
+      </div>
+    </div>
     <div id="lib-body"></div></section>`;
 }
 
-/** The brand filter of the list. It shows only when a brand exists. */
-function libBrandSelect(sel) {
-  const options = brands.choices();
-  if (!options.length) return "";
-  return `<label class="lib-brand"><span class="label">Brand</span><select class="select" id="lib-brand"><option value="all">All brands</option>${options
-    .map((o) => `<option value="${o.key}" ${brands.sameKey(o.key, sel) ? "selected" : ""}>${esc(o.label)}</option>`)
-    .join("")}</select></label>`;
-}
+const libFiltered = () => libItems().filter((it) => state.lib.f === "all" || libStatus(it).key === state.lib.f);
 
-function libFiltered() {
-  const l = state.lib;
-  return libItems().filter((it) => {
-    const text = it.kind === "t" ? it.o.title : `${it.o.title || ""} ${it.o.excerpt}`;
-    return libMatch(text, libStyleIds(it)) && (l.f === "all" || libStatus(it).key === l.f);
-  });
-}
-
-const boardMatch = (card) => libMatch(`${card.title} ${card.talk ? card.talk.title : ""}`, card.style_ids);
-
-/** Paints the cards of the list or of the board, with the filters of state.lib. */
+/** Paints the cards of the list or of the board. A row of the list with focus keeps it. */
 function paintLibBody() {
   const host = $("#lib-body");
   if (!host) return;
-  const l = state.lib;
-  const filtered = Boolean(l.q.trim()) || l.brand !== "all";
-  // A filter that hides every card of the board gets the same message as the list.
-  if (l.view === "board" && !(filtered && !board.count(boardMatch))) board.paint(host, boardMatch);
-  else host.innerHTML = libRows(l.view === "board" ? [] : libFiltered());
+  if (state.lib.view === "board") {
+    board.paint(host);
+    return;
+  }
+  const focused = host.contains(document.activeElement) ? document.activeElement.getAttribute("href") : null;
+  host.innerHTML = libRows(libFiltered());
+  if (focused) host.querySelector(`a[href="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
 /** Shows the list or the board. The URL keeps the choice, and so does the next visit. */
-async function setLibView(view) {
+function setLibView(view) {
   const l = state.lib;
   if (view === l.view) return;
   l.view = view;
@@ -2075,33 +2092,19 @@ async function setLibView(view) {
   lastHash = location.hash;
   $$("[data-view]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.view === view));
   $("#lib-f").hidden = view === "board";
-  $("#lib-note").textContent = LIB_NOTE[view];
-  if (view === "board") {
-    try {
-      await board.load();
-    } catch (err) {
-      toast(`Couldn't load the board. ${err.message}`);
-    }
-    schedulePoll();
-  }
+  paintLibBody();
+}
+
+function setLibFilter(f) {
+  state.lib.f = f;
+  $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === f));
   paintLibBody();
 }
 
 function bindLibrary() {
-  const go = $("#go-list");
-  if (go) go.addEventListener("click", () => showList(true));
   // A page with no carousels has no list to bind.
   if (!$("#lib-body")) return;
-  const l = state.lib;
   paintLibBody();
-  $("#lib-q").addEventListener("input", (e) => {
-    l.q = e.target.value;
-    paintLibBody();
-  });
-  $("#lib-brand")?.addEventListener("change", (e) => {
-    l.brand = e.target.value;
-    paintLibBody();
-  });
   $("#main").onclick = (e) => {
     const v = e.target.closest("[data-view]");
     if (v) {
@@ -2110,28 +2113,18 @@ function bindLibrary() {
     }
     const f = e.target.closest("[data-f]");
     if (f) {
-      l.f = f.dataset.f;
-      $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === l.f));
-      paintLibBody();
+      setLibFilter(f.dataset.f);
       return;
     }
-    if (e.target.closest("#lib-clear")) {
-      l.q = "";
-      l.f = "all";
-      l.brand = "all";
-      $("#lib-q").value = "";
-      if ($("#lib-brand")) $("#lib-brand").value = "all";
-      $$("[data-f]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.f === "all"));
-      paintLibBody();
-    }
+    if (e.target.closest("#lib-clear")) setLibFilter("all");
   };
 }
 
 /* ======================================================================
-   Design: brands, archetypes, and the screenshot flow of New style
+   Design: styles, archetypes, and the screenshot flow of New style
    ====================================================================== */
 function designTabs(cur) {
-  return `<nav class="tabs" aria-label="Design">${[["brands", "Brands"], ["archetypes", "Formats"]]
+  return `<nav class="tabs" aria-label="Design">${[["brands", "Styles"], ["archetypes", "Formats"]]
     .map(([k, n]) => `<a href="#/design/${k}" ${k === cur ? 'aria-current="page"' : ""}>${n}</a>`)
     .join("")}</nav>`;
 }
@@ -2207,14 +2200,14 @@ function archSummary(d) {
     <ul class="fit">${state.templates
       .map((t) => {
         const why = draftFit(t, d);
-        return `<li><span class="${why ? "no" : "ok"}">${ic(why ? "x" : "check")}</span>${why ? `Doesn't fit ${esc(t.name)}: ${esc(why)}` : `Fits ${esc(t.name)} (${t.min_slides}–${t.max_slides})`}</li>`;
+        return `<li><span class="${why ? "no" : "ok"}">${ic(why ? "x" : "check")}</span>${why ? `Doesn't fit ${esc(styleName(t))}: ${esc(why)}` : `Fits ${esc(styleName(t))} (${t.min_slides}–${t.max_slides})`}</li>`;
       })
       .join("")}</ul>`;
 }
 
 function lockBody(d) {
   if (!d.locked) {
-    return `<div class="od-row" style="--od-gap:12px;flex-wrap:wrap"><span class="label">Slide range</span><label class="sr-only" for="a-rmin">From</label><input class="input" id="a-rmin" type="number" min="1" max="30" placeholder="From" value="${d.min ?? ""}" style="width:88px"><span class="muted">to</span><label class="sr-only" for="a-rmax">To</label><input class="input" id="a-rmax" type="number" min="1" max="30" placeholder="To" value="${d.max ?? ""}" style="width:88px"><span class="hint">Both optional. Edos picks the slide types.</span></div>`;
+    return `<div class="od-row" style="--od-gap:12px;flex-wrap:wrap"><span class="label">Slide range</span><label class="sr-only" for="a-rmin">From</label><input class="input" id="a-rmin" type="number" min="1" max="30" placeholder="From" value="${d.min ?? ""}" style="width:88px"><span class="muted">to</span><label class="sr-only" for="a-rmax">To</label><input class="input" id="a-rmax" type="number" min="1" max="30" placeholder="To" value="${d.max ?? ""}" style="width:88px"></div>`;
   }
   const types = allTypeNames();
   return `<ol class="steps" aria-label="Steps">${d.steps
@@ -2235,21 +2228,21 @@ function viewArch() {
   );
   if (d && d.isNew) items.push(`<li><button aria-current="true"><span class="t">${esc(d.name || "Untitled format")}</span><span class="s">New · not saved</span></button></li>`);
   return `<div class="two">
-    <div class="card" style="padding:10px"><p class="small muted" style="margin:6px 0 12px;padding:0 12px">A style can use any format that fits it.</p><ul class="alist">${items.join("")}</ul>
+    <div class="card" style="padding:10px"><ul class="alist">${items.join("")}</ul>
       <p style="margin-top:12px;padding:0 12px"><button class="link accent" id="a-new">${ic("plus")}New format</button></p></div>
     ${
       d
         ? `<form class="aform card card-pad" id="af" novalidate>
       <div class="od-row" style="flex-wrap:wrap"><h2 class="od-fill" id="a-h">${esc(d.name || "Untitled format")}</h2><span id="a-dirty"></span></div>
       <div class="field"><label class="label" for="a-name">Name</label><input class="input" id="a-name" maxlength="60" value="${esc(d.name)}"><p class="err" id="a-name-err" hidden></p></div>
-      <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}"><span class="hint">Shown in the format menus. Edos also reads it when it picks a format.</span></div>
+      <div class="field"><label class="label" for="a-desc">Description</label><input class="input" id="a-desc" maxlength="200" value="${esc(d.desc)}" title="Shown in the format menus. Edos reads it when it picks a format."></div>
       <div class="field"><div class="od-row" style="justify-content:space-between"><label class="label" for="a-ins">Instructions for Edos</label><span class="xs muted" id="a-ins-c">${d.instruction.length} / 2000</span></div><textarea class="textarea" id="a-ins" rows="5" maxlength="2000">${esc(d.instruction)}</textarea><p class="err" id="a-ins-err" hidden></p></div>
       <label class="small" style="display:flex;gap:8px;align-items:center;min-height:32px"><input type="checkbox" id="a-lock" ${d.locked ? "checked" : ""}>Lock the order of slide types</label>
       <div id="a-lockbody">${lockBody(d)}</div>
       <div class="summary" id="a-sum">${archSummary(d)}</div>
       <div class="formbar"><button class="btn btn-primary" type="submit" id="a-save">Save</button><button class="link" type="button" id="a-discard">Discard changes</button><span class="od-fill"></span>${d.isNew ? "" : '<button class="link danger" type="button" id="a-del">Delete</button>'}</div>
     </form>`
-        : `<div class="empty"><p>No formats yet. Until you add one, Edos decides how each carousel flows.</p></div>`
+        : `<div class="empty"><p>No formats yet</p></div>`
     }</div>`;
 }
 
@@ -2454,15 +2447,14 @@ function viewRecreate() {
   if (rc.result) return viewRecreateResult(rc);
   const problem = rc.images.length ? rcRoleProblem(rc.images) || rcSlotProblem(rc.images) : null;
   return `<div class="rc">
-    <p class="muted" style="margin-bottom:var(--s5)">Add the cover, a middle slide and the last slide. Edos finds the text and turns it into text boxes you can fill. If your design has no text on it, add one image. You then place the text boxes yourself.</p>
-    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Images of your design</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">PNG, JPG or WEBP, all the same size. Nothing is uploaded until you create the style.</span><p class="err" id="rc-file-err" hidden></p></div>
+    <div class="field" style="max-width:520px"><label class="label" for="rc-files">Cover, middle and last slide</label><input id="rc-files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="hint">1 to 3 images of the same size</span><p class="err" id="rc-file-err" hidden></p></div>
     ${rc.images.map((im, k) => rcImageCard(im, k)).join("")}
     ${
       rc.images.length
         ? `<section class="rc-make" aria-labelledby="rc-make-h"><h2 id="rc-make-h">Make the style</h2>
       <div class="setpanel">
         <div class="field"><label class="label" for="rc-name">Name</label><input class="input" id="rc-name" maxlength="80" value="${esc(rc.name)}" placeholder="Spring series"></div>
-        <div class="field"><label class="label" for="rc-slug">Short name</label><input class="input" id="rc-slug" maxlength="49" value="${esc(rc.slug)}" placeholder="spring-series"><span class="hint">Used in links. Lowercase letters, numbers and dashes.</span></div>
+        <div class="field"><label class="label" for="rc-slug">Short name</label><input class="input" id="rc-slug" maxlength="49" value="${esc(rc.slug)}" placeholder="spring-series" title="Lowercase letters, numbers and dashes"></div>
         <div class="field"><label class="label" for="rc-heading">Heading font</label><select class="select" id="rc-heading">${RC_FONTS.map(([v, l]) => `<option value="${esc(v)}" ${v === rc.heading ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
         <div class="field"><label class="label" for="rc-body">Body font</label><select class="select" id="rc-body">${RC_FONTS.map(([v, l]) => `<option value="${esc(v)}" ${v === rc.body ? "selected" : ""}>${esc(l)}</option>`).join("")}</select><span class="hint">Edos can't tell the font from an image. Pick the closest one.</span></div>
       </div>
@@ -2472,7 +2464,7 @@ function viewRecreate() {
     </section>`
         : ""
     }
-    <p class="small muted" style="margin-top:var(--s6)">To move text boxes by hand, use the <a href="/editor.html">box editor</a>.</p>
+    <p class="small" style="margin-top:var(--s6)"><a href="/editor.html">Box editor</a></p>
   </div>`;
 }
 
@@ -2497,8 +2489,8 @@ function rcImageCard(im, k) {
               <label class="small rc-check"><input type="checkbox" data-rc-slot="${k}:${j}" ${b.keep ? "" : "checked"}>Changes per slide</label>
               <label class="sr-only" for="rc-f-${k}-${j}">Font for block ${j + 1}</label><select class="select rc-font" id="rc-f-${k}-${j}" data-rc-font="${k}:${j}" ${b.keep ? "disabled" : ""}><option value="heading" ${b.font === "heading" ? "selected" : ""}>Heading font</option><option value="body" ${b.font === "body" ? "selected" : ""}>Body font</option></select></li>`,
                 )
-                .join("")}</ol><p class="hint">Untick “Changes per slide” for text that is the same on every slide, like a brand name. It stays in the image.</p>`
-            : `<p class="note" data-tone="warn">${ic("alert")}<span>Edos found no text on this image. Text over a busy photo is hard to spot. If your design has no text, keep only one image. You then place the text boxes yourself.</span></p>`
+                .join("")}</ol><p class="hint">Untick “Changes per slide” to keep text in the image, like your name.</p>`
+            : `<p class="note" data-tone="warn">${ic("alert")}<span>Edos found no text on this image. For a design with no text, keep one image and place the boxes yourself.</span></p>`
         }
       </div>
     </div>
@@ -2654,7 +2646,7 @@ async function rcCreate() {
     state.templates = await api("/api/templates");
     await Promise.all([loadArchetypes(), brands.load()]);
     const preview = await api(`/api/templates/${out.slug}/preview`, { method: "POST", json: { boxes: false } });
-    rc.result = { slug: out.slug, id: out.id, brandId, preview: preview.images };
+    rc.result = { slug: out.slug, id: out.id, preview: preview.images };
     rc.busy = false;
     toast(`Created ${rc.name || out.slug}.`);
     rcRedraw("#rc-result-h");
@@ -2668,19 +2660,16 @@ async function rcCreate() {
 function viewRecreateResult(rc) {
   const r = rc.result;
   const t = styleById(r.id);
-  const brand = r.brandId === null ? null : brands.byId(r.brandId);
   const over = r.preview.flatMap((p) => p.overflow.map((s) => `${ROLE_WORD[p.role]}: ${s}`));
   return `<div class="rc">
-    <div class="head" style="margin-bottom:var(--s5)"><h2 tabindex="-1" id="rc-result-h">${esc(t ? t.name : r.slug)} is ready</h2><p>Left: your slide. Right: Edos with sample text. Check that the text sits in the same place, at about the same size.</p></div>
+    <div class="head" style="margin-bottom:var(--s5)"><h2 tabindex="-1" id="rc-result-h">${esc(t ? styleName(t) : r.slug)} is ready</h2><p>Left: your slide. Right: Edos with sample text.</p></div>
     ${over.length ? `<p class="note" data-tone="warn">${ic("alert")}<span>The sample text was too long for: ${esc(over.join(", "))}. Make those boxes bigger in the box editor.</span></p>` : ""}
     <div class="rc-compare">${r.preview
       .map(
         (p) => `<div class="rc-pair"><span class="sect-label">${ROLE_WORD[p.role]}</span><div class="rc-two"><figure><img src="/api/templates/${esc(r.slug)}/reference/${p.role}" alt="Your image for the ${ROLE_WORD[p.role].toLowerCase()}"><figcaption>Your design</figcaption></figure><figure><img src="${esc(p.url)}" alt="Edos render of the ${ROLE_WORD[p.role].toLowerCase()} with sample text"><figcaption>Edos</figcaption></figure></div></div>`,
       )
       .join("")}</div>
-    <div class="formbar" style="margin-top:var(--s5)"><button class="btn btn-primary" id="rc-use">Make carousels with it</button><a class="btn" href="/editor.html?slug=${encodeURIComponent(r.slug)}">Adjust in the box editor</a>${
-      brand ? `<a class="btn" href="#/design/brands/${brand.id}">See ${esc(brand.name)}</a>` : ""
-    }<button class="link" id="rc-new">Make another style</button></div>
+    <div class="formbar" style="margin-top:var(--s5)"><button class="btn btn-primary" id="rc-use">Make carousels with it</button><a class="btn" href="/editor.html?slug=${encodeURIComponent(r.slug)}">Adjust in the box editor</a><a class="btn" href="#/design/brands">See your styles</a><button class="link" id="rc-new">Make another style</button></div>
   </div>`;
 }
 
@@ -2790,7 +2779,7 @@ async function openRecreateFromUrls(urls, suggestedName) {
   rc.slug = slugFrom(rc.name);
   await rcLoad(files);
   location.hash = "#/design/new-style/screenshots";
-  toast("Loaded the slides from that top post. Pick a brand for the new style.");
+  toast("Loaded the slides from that top post.");
 }
 
 const intel = createIntelModule({
@@ -2806,18 +2795,18 @@ const intel = createIntelModule({
   loadArchetypes,
   openRecreateFromUrls,
   // The brands module is made below. These run later, when a person saves a writing style.
-  brandList: () => brands.ui.brands,
+  mainBrand: () => brands.main(),
   reloadBrands: () => brands.load(),
 });
 
-/** Sends a style to Create, with its brand. */
+/** Sends a style to Create. */
 function useStyleInRun(id) {
   const s = styleById(id);
   if (!s) return;
-  Object.assign(state.create, { brandId: brands.keyOfStyle(id), styleIds: [id] });
+  state.create.styleIds = [id];
   if (state.create.archetype && !fitAll(archByKey(state.create.archetype), [s]).ok) state.create.archetype = "";
-  location.hash = "#/carousels";
-  toast(`${s.name} is selected.`);
+  location.hash = "#/create";
+  toast(`${styleName(s)} is selected.`);
 }
 
 const tones = createTonesModule({ api, esc, ic, toast, confirmDlg });
@@ -2826,12 +2815,9 @@ const brands = createBrandsModule({
   api,
   esc,
   ic,
-  plural,
   toast,
-  confirmDlg,
   templates: () => state.templates,
   tones,
-  isTyped,
   ratioOf,
   shapeOf,
   onUseStyle: useStyleInRun,
@@ -2849,17 +2835,19 @@ const directions = createDirectionsModule({
   templates: () => state.templates,
   tones,
   onCreditsChanged: () => void loadCredits(),
+  ideasWaiting: () => state.afterStyles !== null,
   onTemplatesCreated: async (createdIds, jumpToCreate, brandId) => {
     state.templates = await api("/api/templates").catch(() => state.templates);
     await Promise.all([loadArchetypes(), brands.load()]);
     newStyle.followBrand(brandId);
     if (createdIds && createdIds.length) {
-      state.create.brandId = brandId ?? null;
       state.create.styleIds = [...createdIds];
       state.create.archetype = "";
     }
-    if (jumpToCreate) {
-      location.hash = "#/carousels";
+    if (jumpToCreate && state.afterStyles) {
+      await stylesToFirstTranscript(createdIds);
+    } else if (jumpToCreate) {
+      location.hash = "#/create";
       toast("Your new styles are selected.");
     }
   },
@@ -2875,7 +2863,7 @@ const newStyle = createNewStyleModule({
   bindScreenshots: bindRecreate,
 });
 
-const board = createBoardModule({ api, esc, ic, plural, toast, when, badge, RSTATE, brandNames: brandNamesOfStyles });
+const board = createBoardModule({ api, esc, ic, plural, toast, when, badge, RSTATE });
 
 /* ======================================================================
    Polling, router, settings, theme
@@ -2923,10 +2911,11 @@ function schedulePoll() {
           if (isLive(item.run.status)) live = true;
         }
         if (live) schedulePoll();
-      } else if (onCarousels(hash) && state.lib.view === "board") {
-        // The board moves each card from Making to Ready while the person watches.
+      } else if (onCarousels(hash)) {
+        // The list and the board show each carousel move from Making to Ready while the person watches.
         if (!board.anyLive()) return;
         const changed = await board.load();
+        if (changed) await loadTranscripts();
         if (location.hash !== hash) return;
         if (changed) paintLibBody();
         schedulePoll();
@@ -2951,7 +2940,7 @@ function legacy(hash) {
   const m = hash.match(/^#\/transcripts\/(\d+)/);
   if (m) return `#/t/${m[1]}`;
   if (/^#\/(transcripts|history|library)\/?$/.test(hash)) return libHash();
-  if (/^#\/(runs|create|signup)\/?$/.test(hash)) return "#/carousels";
+  if (/^#\/(runs|signup)\/?$/.test(hash)) return "#/carousels";
   if (/^#\/styles/.test(hash) || /^#\/design\/styles/.test(hash)) return "#/design/brands";
   if (/^#\/archetypes/.test(hash)) return "#/design/archetypes";
   const direction = hash.match(/^#\/design\/directions(\/\d+)?/);
@@ -2978,12 +2967,10 @@ function viewResearchLocked() {
   return `<div class="locked-wrap">
     <section class="card card-pad locked-card" aria-labelledby="lk-h">
       <span class="locked-badge" aria-hidden="true">${ic("lock")}</span>
-      <p class="eyebrow">Research</p>
-      <h1 id="lk-h" tabindex="-1" class="pfocus">Research is not open yet</h1>
-      <p class="muted">Research finds the carousels that do best for the creators and the keywords that you follow. It opens soon.</p>
+      <h1 id="lk-h" tabindex="-1" class="pfocus">Research opens soon</h1>
+      <p class="muted">See which carousels do best for the creators you follow.</p>
       <div class="od-cluster" style="margin-top:var(--s2)">
         <a class="btn btn-primary" href="#/carousels">Go to My Carousels</a>
-        <a class="btn" href="#/design/brands">Open Brands</a>
       </div>
     </section>
   </div>`;
@@ -3059,11 +3046,11 @@ function paintCredits() {
   if (!on) return;
   const c = state.credits;
   const bal = Number(c.balance || 0);
-  lbl.textContent = `${bal} AI ${bal === 1 ? "credit" : "credits"}`;
-  btn.classList.toggle("is-low", bal <= 5);
-  const rates = c.rates || { extract_ideas: 0, refine_idea: 0, standard_carousel: 0, premium_carousel: 6, photo_carousel: 10, slide_image: 2, slide_photo: 3 };
-  const recent = (c.recent || []).slice(0, 6);
-  const plans = c.plans || [];
+  // Staff use every AI step with no credits, so a balance of 0 is no warning for them.
+  const staff = c.access === "staff";
+  lbl.textContent = staff ? "Staff access" : `${bal} AI ${bal === 1 ? "credit" : "credits"}`;
+  btn.classList.toggle("is-low", !staff && bal <= 5);
+  // The popover shows the balance and one way to the full page. The costs, the history and the plans live on that page.
   pop.innerHTML = `<div class="cred-head">
       <div>
         <span class="label">AI art credits</span>
@@ -3072,62 +3059,9 @@ function paintCredits() {
       </div>
       <span class="badge" data-tone="info">${esc(accessLabel(c))}</span>
     </div>
-    <div class="pop-row">
-      <span class="label">Action costs</span>
-      <dl class="cred-rates">
-        <div><dt>Find ideas &amp; rewrites</dt><dd>${creditTag(rates.extract_ideas)}</dd></div>
-        <div><dt>Standard carousel</dt><dd>${rates.standard_carousel > 0 ? creditTag(rates.standard_carousel) : "Included"}</dd></div>
-        <div><dt>Revibe 3D / 2D</dt><dd>${creditTag(rates.premium_carousel)}</dd></div>
-        <div><dt>Revibe Photo</dt><dd>${creditTag(rates.photo_carousel)}</dd></div>
-        <div><dt>AI slide image / mascot</dt><dd>${creditTag(rates.slide_image)}</dd></div>
-        <div><dt>AI slide photo</dt><dd>${creditTag(rates.slide_photo)}</dd></div>
-        <div><dt>Manual edits, Shapes &amp; ZIP</dt><dd>Free</dd></div>
-      </dl>
-      <span class="xs muted">Failed runs refund automatically.</span>
-    </div>
-    ${
-      recent.length
-        ? `<div class="pop-row">
-            <div class="od-cluster" style="justify-content:space-between;align-items:center">
-              <span class="label">Recent ledger</span>
-              <a class="link xs" href="#/credits" id="cred-ledger-link">View full ledger</a>
-            </div>
-            <ul class="cred-ledger">${recent
-              .map((r) => {
-                const m = ledgerKindMeta(r);
-                return `<li>
-                  <span class="od-truncate">${esc(r.note || r.action)}</span>
-                  <span class="cred-delta ${m.cls}">${esc(m.delta)}</span>
-                </li>`;
-              })
-              .join("")}</ul>
-          </div>`
-        : `<div class="pop-row"><a class="link xs" href="#/credits" id="cred-ledger-link">View full ledger</a></div>`
-    }
-    ${
-      plans.length
-        ? `<div class="pop-row">
-            <div class="od-cluster" style="justify-content:space-between;align-items:center">
-              <span class="label">Plans</span>
-              ${
-                state.billing?.configured
-                  ? `<a class="link xs" href="#/credits" id="cred-plans-link">Upgrade / Top up</a>`
-                  : `<span class="soon-pill">Billing setup</span>`
-              }
-            </div>
-            <ul class="cred-plans">${plans
-              .map(
-                (p) =>
-                  `<li><div><strong>${esc(p.name)}</strong><span class="xs muted" style="display:block">${esc(p.standardLabel)} std · ${p.credits} AI credits/mo, roll over</span></div><strong>$${p.priceMonthlyUsd}/mo</strong></li>`,
-              )
-              .join("")}</ul>
-          </div>`
-        : ""
-    }`;
+    <div class="pop-row"><a class="btn btn-sm" href="#/credits" id="cred-ledger-link">Credits &amp; billing</a></div>`;
   const link = $("#cred-ledger-link");
   if (link) link.onclick = () => closeCred(false);
-  const plink = $("#cred-plans-link");
-  if (plink) plink.onclick = () => closeCred(false);
 }
 
 function fmtLedgerTime(iso) {
@@ -3161,7 +3095,7 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
   };
   const checkoutBanner =
     checkoutState === "success"
-      ? `<p class="note" data-tone="ok">${ic("check")}<span><strong>Payment received.</strong> Your plan and AI art credits update automatically as soon as Bachs confirms the payment.</span></p>`
+      ? `<p class="note" data-tone="ok">${ic("check")}<span><strong>Payment received.</strong> Your credits update in a moment.</span></p>`
       : checkoutState === "cancel"
         ? `<p class="note" data-tone="warn">${ic("alert")}<span>Checkout was cancelled. No charge was made.</span></p>`
         : "";
@@ -3171,21 +3105,19 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
       : "";
   const accessBanner =
     c.access === "none"
-      ? `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Choose a plan to use Edos.</strong> Every AI step needs a plan: finding ideas, rewrites, carousels and Research.</span></p>`
-      : c.access === "staff"
-        ? `<p class="note" data-tone="ok">${ic("check")}<span><strong>Staff access.</strong> Every AI step works with no plan, and no credits are taken.</span></p>`
-        : "";
+      ? `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Choose a plan to use Edos.</strong></span></p>`
+      : "";
   const used = Number(c.standardUsed || 0).toLocaleString();
   const standardBody =
     c.access === "none"
       ? `<strong class="ledger-big">0</strong><p class="xs muted">A plan includes Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes.</p>`
       : c.access === "staff"
-        ? `<strong class="ledger-big">${used} <span class="small muted">· no limit</span></strong><p class="xs muted">Staff access has no monthly limit.</p>`
-        : `<strong class="ledger-big">${used} <span class="small muted">· Unlimited*</span></strong><p class="xs muted">Editorial Paper, Dark Editorial, Quote Cards &amp; Revibe Shapes are included (fair use up to ${Number(c.standardLimit || 300).toLocaleString()}/month).</p>`;
+        ? `<strong class="ledger-big">${used} <span class="small muted">· no limit</span></strong>`
+        : `<strong class="ledger-big">${used} <span class="small muted">· Unlimited*</span></strong><p class="xs muted">*Fair use: up to ${Number(c.standardLimit || 300).toLocaleString()} a month</p>`;
   const comebackDays = Number(c.planCreditsComebackDays || 30);
   const planCredits = Number(c.planCredits || 0);
   const planCreditsNote = planCredits
-    ? `<p class="xs muted" style="margin-top:4px">${planCredits.toLocaleString()} of these are plan credits. Unused plan credits roll over each month while your plan renews. Other credits never expire.</p>`
+    ? `<p class="xs muted" style="margin-top:4px" title="Unused plan credits roll over while your plan renews. Other credits never expire.">${planCredits.toLocaleString()} plan credits</p>`
     : "";
   const cancelNote = sub.cancelAtPeriodEnd
     ? `<p class="xs muted" style="margin-top:4px">Your plan ends${sub.currentPeriodEnd ? ` on ${esc(fmtLedgerDay(sub.currentPeriodEnd))}` : " at the end of this billing period"}. Then your unused plan credits expire. Start a plan again within ${comebackDays} days to get them back.</p>`
@@ -3205,7 +3137,6 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
           ${sub.hasSubscription && !sub.cancelAtPeriodEnd ? `<button type="button" class="btn btn-sm" id="bill-cancel">Cancel plan</button>` : ""}
         </div>
       </div>
-      <p>Every action in your workspace is logged below. Standard carousels and text tools are included with your plan; AI art credits are only spent on OpenAI 3D/2D artwork.</p>
     </div>
 
     ${accessBanner}
@@ -3220,7 +3151,6 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
           <span class="badge" data-tone="${sub.status === "past_due" ? "err" : "info"}">${esc(accessLabel(c))}${sub.status === "past_due" ? " · past due" : ""}</span>
         </div>
         <strong class="ledger-big">${Number(c.balance || 0).toLocaleString()}</strong>
-        <p class="xs muted">Used only for Revibe 3D/2D carousels (${rates.premium_carousel} credits), Revibe Photo carousels (${rates.photo_carousel} credits), AI slide images or mascots (${rates.slide_image} credits) and AI slide photos (${rates.slide_photo} credits).</p>
         ${planCreditsNote}
         ${cancelNote}
       </section>
@@ -3252,7 +3182,7 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
               <h2 class="label">Monthly plans</h2>
               ${
                 billing?.configured
-                  ? `<span class="xs muted">Secure checkout via Bachs · cancel anytime</span>`
+                  ? `<span class="xs muted">Unused credits roll over · cancel anytime</span>`
                   : `<span class="soon-pill">Set BACHS_API_KEY on server</span>`
               }
             </div>
@@ -3275,7 +3205,6 @@ function viewCreditsLedger(c, billing, checkoutState = "") {
                   <div class="ledger-price"><strong>$${p.priceMonthlyUsd}</strong><span class="xs muted">/month</span></div>
                   <p class="xs">${esc(p.standardLabel)} standard carousels</p>
                   <p class="xs muted">${p.credits} AI art credits/mo</p>
-                  <p class="xs muted">Unused credits roll over while the plan renews</p>
                   ${cta}
                 </div>`;
               })
@@ -3441,8 +3370,10 @@ function syncAuthHeader() {
   const on = state.auth.signedIn;
   const nav = $("#main-nav");
   const acct = $("#acct");
+  const newCarousel = $("#top-new");
   if (nav) nav.hidden = !on;
   if (acct) acct.hidden = !on;
+  if (newCarousel) newCarousel.hidden = !on;
   paintCredits();
   syncServices();
   if (on && state.auth.user) {
@@ -3458,7 +3389,7 @@ function syncAuthHeader() {
 
 function clearWorkspaceState() {
   stopPoll();
-  libRuns = [];
+  board.reset();
   state.health = null;
   state.credits = null;
   state.billing = null;
@@ -3471,7 +3402,7 @@ function clearWorkspaceState() {
   state.proposal = null;
   state.rc = null;
   state.arch = { key: null, draft: null, dirty: false };
-  state.create = { text: "", brandId: null, styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false };
+  state.create = { text: "", styleIds: null, variants: 1, archetype: "", toneKey: "", feel: "", route: null, ytTitle: "", moreOpen: false };
   tones.reset();
   brands.ui.brands = [];
   brands.ui.open = null;
@@ -3518,6 +3449,36 @@ async function loadSession() {
   syncAuthHeader();
 }
 
+/**
+ * Copies the try from the landing page into the workspace, and opens its ideas.
+ * The server returns the same transcript for a second claim, so a reload is safe.
+ */
+async function claimWaitingTry() {
+  const token = takeWaitingTry();
+  if (!token) return;
+  try {
+    const { id } = await api(`/api/try/${encodeURIComponent(token)}/claim`, { method: "POST", json: {} });
+    history.replaceState(null, "", `#/t/${id}`);
+    toast("The ideas from your talk are in your account.");
+  } catch (err) {
+    toast(`Couldn't add the ideas from your talk. ${err.message}`);
+  }
+}
+
+/** Gives the first styles of a workspace to the transcript that waited for them, and opens it. */
+async function stylesToFirstTranscript(createdIds) {
+  const id = state.afterStyles;
+  state.afterStyles = null;
+  try {
+    await api(`/api/transcripts/${id}`, { method: "PUT", json: { template_ids: createdIds } });
+    location.hash = `#/t/${id}`;
+    toast("Your new styles are on your ideas. Approve an idea to make its carousels.");
+  } catch (err) {
+    location.hash = "#/carousels";
+    toast(`Your new styles are ready, but Edos couldn't add them to your ideas. ${err.message}`);
+  }
+}
+
 async function loadWorkspaceData() {
   const [templates, health, credits, billing] = await Promise.all([
     api("/api/templates").catch(() => []),
@@ -3535,7 +3496,6 @@ async function loadWorkspaceData() {
   paintCredits();
   showHealth(health);
   const first = templates.find(isTyped) || templates[0];
-  state.create.brandId = null;
   state.create.styleIds = first ? [first.id] : null;
 }
 
@@ -3543,9 +3503,14 @@ function viewAuth() {
   const a = state.auth;
   const signup = a.mode === "signup";
   const heading = signup ? "Create your Edos account" : "Sign in to Edos";
-  const sub = signup
-    ? "Your brands, styles, transcripts and carousels stay in your own workspace."
-    : "Sign in to open your brands, styles and carousels.";
+  // A visitor from the landing page sees that the ideas or the link that they brought are not lost.
+  // Other visitors need no note: the form says what to do.
+  const doing = signup ? "create your account" : "sign in";
+  const sub = waitingTry()
+    ? `Edos keeps the ideas from your talk while you ${doing}.`
+    : waitingLink()
+    ? `Edos keeps your YouTube link while you ${doing}.`
+    : "";
   const googleBlock = a.providers.google
     ? `<button type="button" class="btn btn-lg auth-google" id="au-google" ${a.busy ? "disabled" : ""}>${GOOGLE_SVG}Continue with Google</button>
        <div class="auth-div"><span>or with email</span></div>`
@@ -3553,9 +3518,8 @@ function viewAuth() {
   return `<div class="auth-wrap">
     <section class="card card-pad auth-card" aria-labelledby="au-h">
       <div class="auth-head">
-        <p class="eyebrow">Account</p>
         <h1 id="au-h" tabindex="-1" class="pfocus">${esc(heading)}</h1>
-        <p class="small muted">${esc(sub)}</p>
+        ${sub ? `<p class="small muted">${esc(sub)}</p>` : ""}
       </div>
       ${a.notice ? `<p class="auth-note" role="status">${esc(a.notice)}</p>` : ""}
       <div class="seg auth-tabs" role="group" aria-label="Account action">
@@ -3661,11 +3625,17 @@ function bindAuth() {
       await loadSession();
       if (!state.auth.signedIn) throw new Error("Sign-in succeeded, but no session cookie was saved.");
       await loadWorkspaceData();
+      await claimWaitingTry();
       lastHash = "";
       await render();
     } catch (err) {
       a.busy = false;
-      a.error = err.message;
+      // Better Auth gives one error for a wrong password and for an email with no account, so that nobody
+      // can find out which emails have accounts. The message names both causes.
+      a.error =
+        !signup && err.code === "INVALID_EMAIL_OR_PASSWORD"
+          ? "The email or the password is not correct. If this email has no account yet, choose Create account."
+          : err.message;
       paintAuth("au-pass");
     }
   });
@@ -3702,7 +3672,6 @@ async function render() {
     return;
   }
   stopPoll();
-  let jumpToList = false;
   const [hashPath, hashQuery] = hash.replace(/^#\/?/, "").split("?");
   const p = hashPath.split("/");
   const query = new URLSearchParams(hashQuery || "");
@@ -3717,23 +3686,30 @@ async function render() {
   let title = "My Carousels";
   const stale = () => (location.hash || "#/carousels") !== hash;
 
-  if (sec === "carousels") {
+  if (sec === "create") {
+    // The examples on Create show only until the first carousel, so Create reads the carousels too.
+    await loadCarousels();
+    if (stale()) return;
+    main.innerHTML = viewCreate();
+    bindCreate();
+    navSec = "create";
+    title = "New carousel";
+  } else if (sec === "carousels") {
+    // A YouTube link from the landing page waits for the box on Create. A workspace with no styles first makes a style.
+    if (waitingLink() && state.templates.length) {
+      history.replaceState(null, "", "#/create");
+      return render();
+    }
     // #/carousels/list and #/carousels/board choose the view. #/carousels keeps the last one.
     if (p[1] === "list" || p[1] === "board") {
       state.lib.view = p[1];
       localStorage.setItem("edos2:libView", p[1]);
     }
-    const boardLoad = state.lib.view === "board" ? board.load().catch((err) => toast(`Couldn't load the board. ${err.message}`)) : null;
-    await Promise.all([loadTranscripts(), loadLibraryRuns(), boardLoad]);
+    await loadCarousels();
     if (stale()) return;
-    // A deleted brand leaves the filter.
-    if (!brands.choices().some((o) => brands.sameKey(o.key, state.lib.brand))) state.lib.brand = "all";
-    main.innerHTML = viewCreate();
-    bindCreate();
+    main.innerHTML = viewCarousels();
     bindLibrary();
-    // #/carousels/list and #/carousels/board open the same page at the carousels, for the links back from a transcript or a run.
-    jumpToList = p[1] === "list" || p[1] === "board";
-    if (state.lib.view === "board") schedulePoll();
+    schedulePoll();
   } else if (sec === "t") {
     const id = Number(p[1]);
     let t;
@@ -3761,6 +3737,8 @@ async function render() {
     } else {
       main.innerHTML = viewReview(t);
       bindReview(t);
+      // A workspace with no styles comes back to this transcript after its first theme.
+      if (!state.templates.length) state.afterStyles = t.id;
       title = "Review";
     }
   } else if (sec === "runs") {
@@ -3846,7 +3824,7 @@ async function render() {
     return;
   }
 
-  $$(".nav a").forEach((x) => (x.dataset.nav === navSec ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current")));
+  $$(".nav a, #top-new").forEach((x) => ((x.dataset.nav || "create") === navSec ? x.setAttribute("aria-current", "page") : x.removeAttribute("aria-current")));
   document.title = `${title} · Edos`;
   const changed = hash.split("/").slice(0, 3).join("/") !== lastHash.split("/").slice(0, 3).join("/");
   lastHash = hash;
@@ -3854,7 +3832,6 @@ async function render() {
     $(".pfocus")?.focus();
     window.scrollTo(0, 0);
   }
-  if (jumpToList) showList(false);
   firstRender = false;
 }
 window.addEventListener("hashchange", render);
@@ -4016,9 +3993,11 @@ function showHealth(h) {
 }
 
 (async function start() {
+  keepFromLanding();
   await loadSession();
   if (state.auth.signedIn) {
     await loadWorkspaceData();
+    await claimWaitingTry();
   }
   await render();
 })();

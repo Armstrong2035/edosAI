@@ -1,6 +1,7 @@
 /**
  * The board of My Carousels. The data sets the column of each card, except
  * "posted", which only the person sets. A workspace sees only its own cards.
+ * The page of a carousel names its talk, for the link back to the talk.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -28,6 +29,7 @@ const { syncTemplates } = await import("../src/templates/registry.js");
 const store = await import("../src/transcripts/store.js");
 const { boardCards, carouselColumn } = await import("../src/board/board.js");
 const { boardApi } = await import("../src/server/boardRoutes.js");
+const { api } = await import("../src/server/routes.js");
 const { withWorkspace } = await import("../src/server/workspace.js");
 
 const ws = createWorkspace("Board test", null);
@@ -40,6 +42,7 @@ const app = express();
 app.use(express.json());
 app.use("/ws", withWorkspace(ws), boardApi);
 app.use("/other", withWorkspace(other), boardApi);
+app.use("/api", withWorkspace(ws), api);
 const server = app.listen(0);
 let base = "";
 before(() => {
@@ -150,6 +153,17 @@ test("a person marks a ready carousel as posted, and moves it back", async () =>
   assert.equal(back.json.posted_at, null);
 
   assert.equal((await markPosted("/ws", runId, "yes")).status, 400);
+});
+
+test("the page of a carousel names its talk and its idea, for the link back to the talk", async () => {
+  const talk = talkWithTwoIdeas();
+  const runId = carouselOf(talk, 1);
+  const res = await fetch(`${base}/api/runs/${runId}`);
+  assert.equal(res.status, 200);
+  const run = (await res.json()) as { source: { id: number; title: string | null }; idea: { position: number } };
+  assert.equal(run.source.id, talk);
+  assert.equal(run.source.title, "A talk on growth");
+  assert.equal(run.idea.position, 2);
 });
 
 test("a workspace sees and moves only its own cards", async () => {

@@ -632,7 +632,7 @@ function verifyStarters(): void {
   );
   check(
     "an old database gets only the new starters",
-    !keys.includes("verse_study") && keys.includes("myth_buster") && keys.includes("scripture_walkthrough"),
+    !keys.includes("quote_card") && keys.includes("myth_buster") && keys.includes("timeline"),
     `${added} added`,
   );
   fresh.close();

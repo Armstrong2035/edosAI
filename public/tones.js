@@ -1,6 +1,6 @@
 /* ======================================================================
    Writing tones: built-in presets + workspace custom tones.
-   Shared by Brands, Theme onboarding, and Create ("More options").
+   Shared by Styles (Design), Theme onboarding, and Create ("Options").
    ====================================================================== */
 
 export function createTonesModule(deps) {
@@ -220,7 +220,6 @@ export function createTonesModule(deps) {
       <div class="field">
         <label class="label" for="tf-samples">Sample lines that sound like you (optional)</label>
         <textarea class="textarea" id="tf-samples" rows="3" maxlength="900" placeholder="Paste 2–3 short sentences written the way you want slides to read.">${esc(e.sample_lines)}</textarea>
-        <span class="hint">This is the fastest way to teach Edos your exact voice.</span>
       </div>
       <div class="field">
         <label class="label" for="tf-rules">Extra rules (optional)</label>
@@ -309,7 +308,7 @@ export function createTonesModule(deps) {
         const delName = e.originalName;
         confirmDlg(
           `Delete "${delName}"?`,
-          "Brands using this tone will fall back to Plain & Simple.",
+          "Where you use this tone, Edos uses Plain & Simple instead.",
           "Delete tone",
           async () => {
             try {

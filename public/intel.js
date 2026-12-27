@@ -12,7 +12,7 @@ const PLAT_LABEL = {
 };
 
 export function createIntelModule(deps) {
-  const { api, esc, ic, badge, RSTATE, when, plural, toast, confirmDlg, loadArchetypes, openRecreateFromUrls, brandList, reloadBrands } = deps;
+  const { api, esc, ic, badge, RSTATE, when, plural, toast, confirmDlg, loadArchetypes, openRecreateFromUrls, mainBrand, reloadBrands } = deps;
 
   const STYLE_KIND = { hook: "First slide", story: "Story", words: "Wording", ending: "Last slide" };
 
@@ -31,7 +31,6 @@ export function createIntelModule(deps) {
       busy: false,
     },
     wlForm: { platform: "instagram", handle: "", label: "", busy: false },
-    styleBrandId: null, // the brand that the writing style of a report goes to
   };
 
   async function loadOverview() {
@@ -71,7 +70,6 @@ export function createIntelModule(deps) {
     return `<div class="wrap intel">
       <div class="head">
         <h1 tabindex="-1" class="pfocus">Research</h1>
-        <p>Find the carousels that beat a creator's usual numbers, see why they work, and turn them into formats and styles.</p>
       </div>
       ${scannerBanner(health)}
 
@@ -136,7 +134,6 @@ export function createIntelModule(deps) {
             <h2 id="intel-wl-h">Creators you track</h2>
             <span class="xs muted">${plural(wl.length, "account")}</span>
           </div>
-          <p class="small muted" style="margin-top:4px">Edos compares each post with the creator's usual numbers. Scan 10 or more posts per account for the best results.</p>
 
           <form id="intel-wl-form" class="intel-wl-add" novalidate>
             <label class="sr-only" for="wl-plat">Platform</label>
@@ -418,17 +415,16 @@ export function createIntelModule(deps) {
     </section>`;
   }
 
-  /** The brand picker and the button that save a writing style to a brand. */
+  /**
+   * The button that saves a writing style as the extra writing rules. The app
+   * shows no brands for now, so the rules go to the main brand of the workspace.
+   */
   function saveStyleHTML() {
-    const list = brandList();
-    if (!list.length) return `<p class="hint">Make a brand on the Brands screen. Then you can save this writing style to it.</p>`;
-    const picked = list.some((b) => b.id === ui.styleBrandId) ? ui.styleBrandId : list[0].id;
-    const options = list.map((b) => `<option value="${b.id}" ${b.id === picked ? "selected" : ""}>${esc(b.name)}</option>`).join("");
+    if (!mainBrand()) return `<p class="hint">Make a style first. Then you can save this writing style.</p>`;
     return `<form class="ws-save" id="ws-save" novalidate>
-        <div class="field"><label class="label" for="ws-brand">Brand</label><select class="select" id="ws-brand">${options}</select></div>
-        <button class="btn btn-primary" type="submit">Save to brand</button>
+        <button class="btn btn-primary" type="submit">Save as my writing rules</button>
       </form>
-      <p class="hint">Edos writes the slides of the brand in this style. This replaces the writing style that the brand has now. You can change the text on the Brands screen.</p>`;
+      <p class="hint">This replaces your extra writing rules.</p>`;
   }
 
   function viewStudyDetail(s) {
@@ -574,18 +570,16 @@ export function createIntelModule(deps) {
     });
 
     const styleForm = document.getElementById("ws-save");
-    styleForm?.addEventListener("change", (e) => {
-      if (e.target.id === "ws-brand") ui.styleBrandId = Number(e.target.value);
-    });
     styleForm?.addEventListener("submit", async (e) => {
       e.preventDefault();
-      const brandId = Number(document.getElementById("ws-brand").value);
+      const brand = mainBrand();
+      if (!brand) return;
       const button = styleForm.querySelector("button[type=submit]");
       button.disabled = true;
       try {
-        const brand = await api(`/api/intel/studies/${s.id}/writing-style/save`, { method: "POST", json: { brand_id: brandId } });
+        await api(`/api/intel/studies/${s.id}/writing-style/save`, { method: "POST", json: { brand_id: brand.id } });
         await reloadBrands();
-        toast(`Saved the writing style to ${brand.name}.`);
+        toast("Saved as your extra writing rules.");
       } catch (err) {
         toast(`Couldn't save the writing style. ${err.message}`);
       } finally {

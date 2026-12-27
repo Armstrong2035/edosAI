@@ -844,6 +844,7 @@ api.get("/runs/:id", (req, res) => {
     }
   }
 
+  const talk = run.source_id ? getTranscript(run.source_id) : null;
   res.json({
     id: run.id,
     status: run.status,
@@ -851,11 +852,12 @@ api.get("/runs/:id", (req, res) => {
     input_text: run.input_text,
     title: run.title,
     feel: run.feel,
-    // The other runs from the same transcript, for the links between them.
+    // The transcript of the run, for the link back to it, and its other runs, for the links between them.
     source: run.source_id
       ? {
           id: run.source_id,
-          transcript: !!getTranscript(run.source_id),
+          transcript: !!talk,
+          title: talk?.title ?? null,
           runs: listRunsForSource(run.source_id).map((r) => ({ id: r.id, title: r.title, status: r.status })),
         }
       : null,

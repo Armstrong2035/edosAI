@@ -9,6 +9,8 @@
 
    The hash holds the brand and the step, so that a reload keeps them:
    #/design/new-style[/<brand id>][/direction|screenshots|background]
+   The app shows no brands for now. A new style goes to the main brand
+   of the workspace, or to a new brand when the workspace has none.
    ====================================================================== */
 
 /** The same slug rule as the server (src/templates/scaffold.ts). */
@@ -23,14 +25,14 @@ const METHODS = [
   {
     key: "direction",
     title: "I don't have a design",
-    text: "Pick a theme — Editorial Paper, Dark Editorial, Quote / Post Cards, or Revibe (Premium). Add your colours and logo, and Edos makes the styles for you.",
-    needs: "You need nothing else. It takes about two minutes.",
+    text: "Start from a theme",
+    needs: "2 min",
   },
   {
     key: "screenshots",
     title: "I have a design",
-    text: "Slides you posted before, a template, or a background from a designer. Edos uses them as a template.",
-    needs: "You need 1 to 3 images, with or without text.",
+    text: "Upload 1 to 3 slides",
+    needs: "PNG, JPG or WEBP",
   },
 ];
 
@@ -62,10 +64,10 @@ export function createNewStyleModule(deps) {
     await directions.useBrand(brand());
   }
 
-  /** Opens the screen from the parts of the hash after "new-style". */
+  /** Opens the screen from the parts of the hash after "new-style". A hash with no brand takes the main brand. */
   async function open(parts) {
     const id = parts.find((x) => /^\d+$/.test(x));
-    ui.brandId = id && brands.byId(id) ? Number(id) : null;
+    ui.brandId = id && brands.byId(id) ? Number(id) : (brands.main()?.id ?? null);
     ui.method = parts.find((x) => x in STEPS) || null;
     await prepareMethod();
   }
@@ -79,21 +81,6 @@ export function createNewStyleModule(deps) {
 
   /* ---------- View ---------- */
 
-  function whereNote() {
-    const b = brand();
-    if (b) return `Adds a style to <b>${esc(b.name)}</b>.`;
-    if (ui.method === "direction") return "The theme makes a new brand with the name you give below.";
-    return "The style won't have a brand. You can add it to one later.";
-  }
-
-  function brandPicker() {
-    const current = String(ui.brandId ?? "none");
-    const options = [...brands.ui.brands.map((b) => [b.id, b.name]), ["none", "No brand"]]
-      .map(([k, n]) => `<option value="${k}" ${String(k) === current ? "selected" : ""}>${esc(n)}</option>`)
-      .join("");
-    return `<div class="field ns-brandpick"><label class="label" for="ns-brand">Brand</label><select class="select" id="ns-brand">${options}</select></div>`;
-  }
-
   function methodCard(m) {
     const checked = ui.method !== null && cardOf(ui.method) === m.key;
     return `<label class="ns-opt"><input type="radio" name="ns-method" value="${m.key}" ${checked ? "checked" : ""}><b>${esc(m.title)}</b><span>${esc(m.text)}</span><span class="ns-needs">${esc(m.needs)}</span></label>`;
@@ -101,18 +88,16 @@ export function createNewStyleModule(deps) {
 
   function backgroundForm() {
     const bg = ui.bg;
-    const intro = bg.foundNoText
-      ? "Edos found no text on this image, so it is a blank design. You place the text boxes on it. If the image has text that Edos could not see, the text stays in the image."
-      : "Upload a design with no text on it. Your slides will be the same size as the image. Next, you'll place the text boxes.";
+    // A note shows only when the screenshot flow sent the image here, so that the person knows why the step changed.
     return `<form class="ns-bg" id="ns-bg" novalidate>
-      <p class="muted">${intro}</p>
+      ${bg.foundNoText ? `<p class="muted">Edos found no text on this image. You place the text boxes next.</p>` : ""}
       <div class="ns-bg-file">
-        <div class="field"><label class="label" for="ns-bg-file">Your blank design</label><input id="ns-bg-file" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="ns-bg-file-hint"><span class="hint" id="ns-bg-file-hint">One image with no text on it: PNG, JPG or WEBP.</span></div>
+        <div class="field"><label class="label" for="ns-bg-file">Your blank design</label><input id="ns-bg-file" type="file" accept="image/png,image/jpeg,image/webp" aria-describedby="ns-bg-file-hint"><span class="hint" id="ns-bg-file-hint">One image with no text</span></div>
         ${bg.previewUrl ? `<img class="ns-bg-prev" src="${esc(bg.previewUrl)}" alt="The chosen design">` : ""}
       </div>
       <div class="ns-two">
         <div class="field"><label class="label" for="ns-bg-name">Name</label><input class="input" id="ns-bg-name" maxlength="80" value="${esc(bg.name)}" placeholder="Spring series"></div>
-        <div class="field"><label class="label" for="ns-bg-slug">Short name</label><input class="input" id="ns-bg-slug" maxlength="49" value="${esc(bg.slug)}" placeholder="spring-series" aria-describedby="ns-bg-slug-hint"><span class="hint" id="ns-bg-slug-hint">Used in links. Lowercase letters, numbers and dashes.</span></div>
+        <div class="field"><label class="label" for="ns-bg-slug">Short name</label><input class="input" id="ns-bg-slug" maxlength="49" value="${esc(bg.slug)}" placeholder="spring-series" title="Lowercase letters, numbers and dashes"></div>
       </div>
       <p class="err" id="ns-bg-err" role="alert">${esc(bg.error)}</p>
       <div class="formbar"><button class="btn btn-primary" type="submit" id="ns-bg-go" ${bg.busy ? "disabled" : ""}>${bg.busy ? `${ic("spin", "ic-spin")}Uploading` : "Upload and add text boxes"}</button><button class="link" type="button" id="ns-bg-back">Choose other images</button></div>
@@ -127,12 +112,10 @@ export function createNewStyleModule(deps) {
   }
 
   function view() {
-    const b = brand();
     return `<div class="wrap ns" id="ns-root">
-      <a class="ns-back" href="#/design/brands${b ? `/${b.id}` : ""}">${ic("left")}Brands</a>
+      <a class="ns-back" href="#/design/brands">${ic("left")}Styles</a>
       <div class="ns-head">
-        <div class="ns-title"><h1 tabindex="-1" class="pfocus">New style${b ? ` for <span class="ns-brand">${esc(b.name)}</span>` : ""}</h1><p class="muted">${whereNote()}</p></div>
-        ${brandPicker()}
+        <div class="ns-title"><h1 tabindex="-1" class="pfocus">New style</h1></div>
       </div>
       <section class="ns-choose" aria-labelledby="ns-q">
         <p class="label">Step 1</p>
@@ -239,11 +222,6 @@ export function createNewStyleModule(deps) {
         syncHash();
         await prepareMethod();
         repaint(`input[name="ns-method"][value="${t.value}"]`);
-      } else if (t.id === "ns-brand") {
-        ui.brandId = t.value === "none" ? null : Number(t.value);
-        syncHash();
-        await prepareMethod();
-        repaint("#ns-brand");
       } else if (t.id === "ns-bg-file") {
         chooseBackground(t.files[0] ?? null);
         repaint("#ns-bg-file");

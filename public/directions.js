@@ -7,7 +7,8 @@
    ====================================================================== */
 
 export function createDirectionsModule(deps) {
-  const { api, esc, ic, plural, toast, templates, tones, onTemplatesCreated, onCreditsChanged } = deps;
+  // ideasWaiting: true when a transcript waits for the first styles of the workspace, such as the try of the landing page.
+  const { api, esc, ic, plural, toast, templates, tones, onTemplatesCreated, onCreditsChanged, ideasWaiting } = deps;
 
   const TWO_COLOR_META = {
     editorial_paper: { labels: ["Paper", "Accent"], defaults: ["#F7F3EC", "#B84A27"] },
@@ -147,7 +148,7 @@ export function createDirectionsModule(deps) {
       handle: brand.handle,
       website: brand.website,
       logoDataUri: brand.logo,
-      logoName: brand.logo ? "Brand logo" : "",
+      logoName: brand.logo ? "Your logo" : "",
       brandPhotos: brand.photos || [],
       roundedCorners: Boolean(s.rounded_corners),
       characterBrief: s.character_brief || "",
@@ -168,7 +169,7 @@ export function createDirectionsModule(deps) {
       try {
         f.characterSheetDataUrl = await dataUrlOf(brand.mascot_url);
       } catch (err) {
-        toast(`Couldn't load the mascot of ${brand.name}. Make a new one in step 3. ${err.message}`);
+        toast(`Couldn't load your mascot. Make a new one in step 3. ${err.message}`);
       }
     }
   }
@@ -242,7 +243,7 @@ export function createDirectionsModule(deps) {
         const cover = firstPreviewOf(d);
         const on = d.id === active.id;
         const isPremium = d.tier === "premium";
-        return `<button type="button" class="dir-theme-card${isPremium ? " is-premium" : ""}" data-dir-pick="${esc(d.id)}" aria-pressed="${on}">
+        return `<button type="button" class="dir-theme-card${isPremium ? " is-premium" : ""}" data-dir-pick="${esc(d.id)}" aria-pressed="${on}" title="${esc(d.tagline)}">
           ${
             cover
               ? `<img class="dir-theme-thumb" src="${esc(cover)}" alt="" width="540" height="675">`
@@ -252,13 +253,11 @@ export function createDirectionsModule(deps) {
             <div class="dir-theme-top">
               <strong>${esc(d.name)}</strong>
               ${isPremium ? `<span class="premium-pill">Premium</span>` : ""}
-              ${on ? `<span class="badge" data-tone="info">${ic("check")}Selected</span>` : ""}
             </div>
-            <span class="xs muted">${esc(d.tagline)}</span>
             ${
               isPremium
-                ? `<span class="xs dir-token-hint">${esc(creditRangeLabel(d))} / carousel${esc(includedStyleNote(d))}</span>`
-                : `<span class="xs muted">Included · 0 AI credits</span>`
+                ? `<span class="xs dir-token-hint" title="Per carousel${esc(includedStyleNote(d))}">${esc(creditRangeLabel(d))}</span>`
+                : `<span class="xs muted">Included</span>`
             }
           </div>
         </button>`;
@@ -266,11 +265,10 @@ export function createDirectionsModule(deps) {
       .join("");
     const soonCards = ui.upcoming
       .map(
-        (u) => `<div class="dir-theme-card is-soon" aria-disabled="true">
+        (u) => `<div class="dir-theme-card is-soon" aria-disabled="true" title="${esc(u.tagline)}">
           ${upcomingThumb(u.previewKind)}
           <div class="dir-theme-body">
             <div class="dir-theme-top"><strong>${esc(u.name)}</strong><span class="soon-pill">Soon</span></div>
-            <span class="xs muted">${esc(u.tagline)}</span>
           </div>
         </div>`,
       )
@@ -281,16 +279,10 @@ export function createDirectionsModule(deps) {
     </section>`;
   }
 
-  function premiumNote(dir) {
-    if (!dir || dir.tier !== "premium") return "";
-    const detail = dir.usageNote || "Uses more tokens per carousel.";
-    return `<p class="note dir-premium-note" data-tone="warn">${ic("alert")}<span><strong>Premium theme — uses more tokens.</strong> ${esc(detail)}</span></p>`;
-  }
-
   function modeNote(dir) {
     if (dir && dir.usesImages === false) return "";
     if (ui.imagesMode === "mock") {
-      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> 3D, 2D, comic, photo and film-still images are not on yet, so those styles get sample art. Revibe Shapes works in full without an image key, and you can upload your own PNG on any slide.</span></p>`;
+      return `<p class="note" data-tone="warn">${ic("alert")}<span><strong>Sample images.</strong> Image making is off, so these styles get sample art.</span></p>`;
     }
     return "";
   }
@@ -326,7 +318,6 @@ export function createDirectionsModule(deps) {
     return `<figure class="dir-sample">
       ${switcher}
       <div class="dir-sample-row">${sampleSlides(previews[shown.key])}</div>
-      <figcaption class="xs muted">Your styles get your colours, logo and handle.</figcaption>
     </figure>`;
   }
 
@@ -343,7 +334,6 @@ export function createDirectionsModule(deps) {
   function doneView() {
     const made = ui.created;
     const count = made.templates.length;
-    const several = count > 1;
     const styles = made.templates
       .map((t) => {
         const style = templates().find((x) => x.id === t.id);
@@ -361,24 +351,19 @@ export function createDirectionsModule(deps) {
       );
     return `<div class="dir-wrap">
       <section class="dir-done" aria-labelledby="dir-done-h">
-        <span class="badge" data-tone="ok">${ic("check")}Brand styles ready</span>
-        <h3 tabindex="-1" id="dir-done-h">Made ${plural(count, "style")} for ${esc(made.brand_name)}</h3>
+        <span class="badge" data-tone="ok">${ic("check")}Styles ready</span>
+        <h3 tabindex="-1" id="dir-done-h">Made ${plural(count, "style")}</h3>
         <ul class="dir-done-styles">${styles}</ul>
-        <p class="hint">${
-          noAiImages
-            ? "These previews use sample text with your brand's colours and fonts."
-            : "These previews use sample text, with simple shapes in place of the images."
-        }</p>
+        <p class="hint">${noAiImages ? "Sample text" : "Sample text and shapes"}</p>
       </section>
 
       <section class="dir-next" aria-labelledby="dir-next-h">
         <h3 id="dir-next-h">Next: make carousels</h3>
-        <p class="muted">Paste a talk, notes or a YouTube link. Edos finds the ideas worth posting, and you pick the ones that become carousels. ${several ? "Your new styles are" : "Your new style is"} already selected.</p>
         <div class="od-cluster" style="--od-gap:16px">
-          <button type="button" class="btn btn-primary btn-lg" id="dir-use-all">Make carousels</button>
+          <button type="button" class="btn btn-primary btn-lg" id="dir-use-all">${ideasWaiting() ? "Go to my ideas" : "Make carousels"}</button>
           <button type="button" class="link" id="dir-again">Make more styles</button>
+          <a class="link" href="#/design/brands">Set the writing tone</a>
         </div>
-        <p class="small muted">Optional: <a href="#/design/brands/${made.brand_id}">add a writing style to ${esc(made.brand_name)}</a>, so that the slides sound like you.</p>
       </section>
     </div>`;
   }
@@ -402,18 +387,14 @@ export function createDirectionsModule(deps) {
   function pictureField(f) {
     const busy = f.pictureBusy;
     return `<div class="field">
-      <span class="label">Start from a picture (optional)</span>
+      <span class="label">Start from a picture</span>
       <div class="od-cluster" style="--od-gap:12px">
-        <label class="btn btn-sm" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
+        <label class="btn btn-sm" title="Edos takes the colours, the fonts and the texture from a poster or a photo" style="cursor:pointer;${busy ? "opacity:.5;pointer-events:none" : ""}">
           <input type="file" id="dir-picture" accept="image/png,image/jpeg,image/webp" hidden ${busy ? "disabled" : ""}>
           ${busy ? `${ic("spin", "ic-spin")} Reading the picture…` : f.pictureNote ? "Use another picture" : "Choose a picture"}
         </label>
       </div>
-      <span class="hint">${
-        f.pictureNote
-          ? esc(f.pictureNote)
-          : "Edos takes the colours, the fonts and the texture from a poster or a photo that you like. Included in your plan."
-      }</span>
+      ${f.pictureNote ? `<span class="hint">${esc(f.pictureNote)}</span>` : ""}
       ${f.pictureError ? `<p class="err" role="alert">${esc(f.pictureError)}</p>` : ""}
     </div>`;
   }
@@ -481,7 +462,7 @@ export function createDirectionsModule(deps) {
     if (dir.usesImages !== false) return "";
     const photos = f.brandPhotos || [];
     const strip = photos.length
-      ? `<div class="dir-photo-strip" role="group" aria-label="Saved brand photos">
+      ? `<div class="dir-photo-strip" role="group" aria-label="Saved photos">
           <button type="button" class="dir-photo-pick dir-photo-none" data-photo-pick="" aria-pressed="${!f.coverPhotoId && !f.coverPhotoDataUri}">None</button>
           ${photos
             .map(
@@ -493,7 +474,7 @@ export function createDirectionsModule(deps) {
         </div>`
       : "";
     return `<div class="field">
-      <span class="label">Speaker or cover photo (optional)</span>
+      <span class="label" title="${esc(coverPhotoHint(dir.id))}">Speaker or cover photo (optional)</span>
       ${strip}
       <div class="od-cluster" style="--od-gap:12px">
         <label class="btn btn-sm" style="cursor:pointer">
@@ -506,7 +487,6 @@ export function createDirectionsModule(deps) {
             : ""
         }
       </div>
-      <span class="hint">${esc(coverPhotoHint(dir.id))} Saved to your brand for reuse.</span>
     </div>`;
   }
 
@@ -523,7 +503,6 @@ export function createDirectionsModule(deps) {
           )
           .join("")}
       </div>
-      <span class="hint">${esc(active ? active.hint : "")}</span>
     </div>`;
   }
 
@@ -534,13 +513,15 @@ export function createDirectionsModule(deps) {
     }
     if (ui.created) return doneView();
     const f = ui.form;
-    const preset = dir.palettePresets.find((p) => p.id === f.palettePresetId) || dir.palettePresets[0];
 
     const usesImages = dir.usesImages !== false;
+    // The last card gets a heading only when it holds a choice; otherwise it holds just the button.
+    const hasChoices = Boolean(dir.mascotOption) || dir.editions.length > 1;
     const activeColors = activeColorsFor(f, dir.id);
     const colorLabels = TWO_COLOR_META[dir.id] ? TWO_COLOR_META[dir.id].labels : null;
 
     const isPremium = dir.tier === "premium";
+    // A theme with one style has nothing to choose, so its list of styles stays hidden.
 
     return `<div class="dir-wrap">
       ${themePicker(dir)}
@@ -548,16 +529,10 @@ export function createDirectionsModule(deps) {
         <div class="od-stack" style="--od-gap:8px">
           <div class="od-cluster" style="--od-gap:10px">
             <span class="sect-label" style="margin:0">Theme</span>
-            ${
-              isPremium
-                ? `<span class="premium-pill">Premium · More tokens</span>`
-                : `<span class="badge" data-tone="info">${ic("check")}Standard</span>`
-            }
+            ${isPremium ? `<span class="premium-pill">Premium</span>` : ""}
           </div>
           <h2>${esc(dir.name)}</h2>
-          <p class="muted" style="max-width:68ch">${esc(dir.description)}</p>
           ${sampleView(dir)}
-          ${premiumNote(dir)}
           ${modeNote(dir)}
         </div>
       </section>
@@ -565,31 +540,21 @@ export function createDirectionsModule(deps) {
       <form class="dir-form" id="dir-form" novalidate>
         <div class="dir-grid">
           <div class="dir-card">
-            <h3>1. Your brand</h3>
-            ${
-              f.brandId
-                ? `<p class="small muted">Using the details of <strong>${esc(f.brandName)}</strong>. Changes here update the brand. <a href="#/design/new-style/direction">Start a new brand instead</a></p>`
-                : `<p class="small muted">Only the name is required. If a brand with this name exists, the styles go into it.</p>`
-            }
+            <h3>1. Your details</h3>
             <div class="field">
-              <label class="label" for="dir-brand">Brand name</label>
-              <input class="input" id="dir-brand" type="text" maxlength="60" placeholder="e.g. Atarodo or Crumb House" value="${esc(f.brandName)}" required ${f.brandId ? "readonly" : ""}>
+              <label class="label" for="dir-brand">Name</label>
+              <input class="input" id="dir-brand" type="text" maxlength="60" placeholder="e.g. Atarodo or Crumb House" value="${esc(f.brandName)}" required ${f.brandId ? `readonly title="Change the name under Design, then Styles"` : ""}>
             </div>
             <div class="field">
               <label class="label" for="dir-brief">What you do, in one line</label>
               <input class="input" id="dir-brief" type="text" maxlength="240" placeholder="e.g. Scotch bonnet hot sauce from Ibadan — funny, bold, concrete" value="${esc(f.brandBrief)}">
-              <span class="hint">Edos uses this to understand your brand.</span>
             </div>
             ${
               tones
                 ? `<div class="field">
                     <label class="label" for="dir-tone">Writing tone</label>
                     <select class="select" id="dir-tone">${tones.selectOptionsHTML(f.toneKey)}</select>
-                    ${
-                      tones.sampleFor(f.toneKey)
-                        ? `<span class="hint">“${esc(tones.sampleFor(f.toneKey))}”</span>`
-                        : `<span class="hint">You can change or create custom tones anytime on the Brands page.</span>`
-                    }
+                    ${tones.sampleFor(f.toneKey) ? `<span class="hint">“${esc(tones.sampleFor(f.toneKey))}”</span>` : ""}
                   </div>`
                 : ""
             }
@@ -613,7 +578,7 @@ export function createDirectionsModule(deps) {
                 ${
                   f.logoDataUri
                     ? `<span class="dir-logo-chip"><img src="${esc(f.logoDataUri)}" alt=""><span>${esc(f.logoName || "Logo")}</span><button type="button" class="link danger" id="dir-logo-clear">Remove</button></span>`
-                    : `<span class="small muted">No logo? ${esc(dir.name)} uses your initials.</span>`
+                    : ""
                 }
               </div>
             </div>
@@ -622,7 +587,6 @@ export function createDirectionsModule(deps) {
 
           <div class="dir-card">
             <h3>2. Colours and fonts</h3>
-            <p class="small muted">${esc(dir.colorHint || "Each slide uses a different colour from the set. Edos keeps the text easy to read.")}</p>
             ${pictureField(f)}
             <div class="field">
               <span class="label">Colour set</span>
@@ -638,7 +602,7 @@ export function createDirectionsModule(deps) {
               </div>
               <label class="rc-check small" style="margin-top:6px">
                 <input type="checkbox" id="dir-custom-chk" ${f.useCustomColors ? "checked" : ""}>
-                Use my brand colours instead
+                Use my own colours instead
               </label>
               ${
                 f.useCustomColors
@@ -653,7 +617,7 @@ export function createDirectionsModule(deps) {
                         )
                         .join("")}
                     </div>`
-                  : `<span class="hint">${esc(preset ? preset.note : "")}</span>`
+                  : ""
               }
             </div>
 
@@ -667,7 +631,6 @@ export function createDirectionsModule(deps) {
                   )
                   .join("")}
               </select>
-              <span class="hint">${esc((dir.fontPairings.find((x) => x.id === f.fontPairingId) || dir.fontPairings[0]).note)}</span>
             </div>
 
             ${
@@ -683,15 +646,8 @@ export function createDirectionsModule(deps) {
           </div>
         </div>
 
-        <div class="dir-card">
-          <h3>${usesImages ? "3. Images and styles" : "3. Style to make"}</h3>
-          <p class="small muted">${
-            dir.editions.length > 1
-              ? "Pick the styles to make. You can make more than one at once."
-              : usesImages
-                ? "This theme makes one style, with AI images on its slides."
-                : "Pure typography — ready to run right away with no image key."
-          }</p>
+        <div class="${hasChoices ? "dir-card" : ""}">
+          ${hasChoices ? `<h3>${usesImages ? "3. Images and styles" : "3. Styles to make"}</h3>` : ""}
 
           ${
             dir.mascotOption
@@ -701,7 +657,7 @@ export function createDirectionsModule(deps) {
                     <button type="button" data-vmode="3d_object" aria-pressed="${f.visualMode === "3d_object"}">3D objects</button>
                     <button type="button" data-vmode="3d_mascot" aria-pressed="${f.visualMode === "3d_mascot"}">3D mascot</button>
                   </div>
-                  <span class="hint">This choice is for the 3D Flyer. The 2D Flyer gets flat 2D illustrations, Revibe Photo gets AI photos, and Revibe Shapes draws flat shapes in your colours with no image key.</span>
+                  <span class="hint">For the 3D Flyer</span>
                 </div>`
               : ""
           }
@@ -712,7 +668,6 @@ export function createDirectionsModule(deps) {
                   <div class="field" style="flex:1;min-width:240px">
                     <label class="label" for="dir-char">Describe your mascot</label>
                     <input class="input" id="dir-char" type="text" maxlength="220" placeholder="e.g. A smiling red scotch-bonnet chilli pepper wearing a gold luchador mask" value="${esc(f.characterBrief)}">
-                    <span class="hint">Edos keeps the same mascot on every slide.</span>
                     <div class="od-cluster" style="margin-top:8px;--od-gap:10px">
                       <button type="button" class="btn btn-sm" id="dir-gen-sheet" ${f.sheetBusy ? "disabled" : ""}>
                         ${f.sheetBusy ? `${ic("spin", "ic-spin")} Making the mascot…` : f.characterSheetDataUrl ? "Make a new one · 2 AI credits" : "Preview the mascot · 2 AI credits"}
@@ -731,14 +686,14 @@ export function createDirectionsModule(deps) {
               : ""
           }
 
-          <div class="field">
-            <span class="label">${dir.editions.length > 1 ? "Styles to make" : "Included style"}</span>
+          <div class="field" ${dir.editions.length > 1 ? "" : "hidden"}>
+            <span class="label">Styles to make</span>
             <div class="dir-editions">
               ${dir.editions
                 .map((ed) => {
                   const cover = dir.previews && dir.previews[ed.key] ? dir.previews[ed.key][0] : null;
-                  return `<label class="dir-edition">
-                    <input type="checkbox" data-edition="${esc(ed.key)}" ${f.editions[ed.key] ? "checked" : ""} ${dir.editions.length === 1 ? "disabled" : ""}>
+                  return `<label class="dir-edition" title="${esc(ed.summary)}">
+                    <input type="checkbox" data-edition="${esc(ed.key)}" ${f.editions[ed.key] ? "checked" : ""}>
                     <div>
                       <div class="od-cluster" style="--od-gap:8px">
                         <strong>${esc(ed.label)}</strong>
@@ -746,11 +701,10 @@ export function createDirectionsModule(deps) {
                           isPremium
                             ? ed.credits
                               ? `<span class="premium-pill">${plural(ed.credits, "AI credit")}</span>`
-                              : `<span class="soon-pill">Included · 0 AI credits</span>`
+                              : `<span class="soon-pill">Included</span>`
                             : ""
                         }
                       </div>
-                      <p class="small muted">${esc(ed.summary)}</p>
                     </div>
                     ${cover ? `<img class="dir-edition-cover" src="${esc(cover)}" alt="" width="540" height="675">` : ""}
                   </label>`;
@@ -994,7 +948,7 @@ export function createDirectionsModule(deps) {
         e.preventDefault();
         syncInputs();
         if (!f.brandName.trim()) {
-          f.error = "Enter a brand name.";
+          f.error = "Enter a name.";
           rerender();
           document.getElementById("dir-brand")?.focus();
           return;

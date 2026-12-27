@@ -51,7 +51,7 @@ built-in repo templates into your account after signing up, run `npm run claim`.
 npm run generate -- --text "your source text here" --variants 3
 npm run generate -- --file notes.md --templates bold-quote-v1,dark-gradient-v1
 npm run generate -- --list          # the templates and the archetype keys
-npm run generate -- --file notes.md --templates god-protocol-editorial-v1 --archetype verse_study
+npm run generate -- --file notes.md --templates god-protocol-editorial-v1 --archetype quote_spotlight
 npm run new-template -- --image design.png --slug my-brand-v1
 npm run preview -- my-brand-v1      # check box placement, no LLM call
 npm run check                       # check every template against the contract
@@ -87,15 +87,15 @@ template logs an error and the others still load.
 
 ---
 
-### New style for a brand
+### New style
 
 In the dashboard, a new style always starts on the **New style** screen. Open Design →
-Brands, and click "Add a style" on a brand, or "New style" at the top. Pick the brand in the
-"Brand" list. Then answer the question "What do you have to start from?":
+Styles, and click "Add a style", or "New style" at the top. Then answer the question "What do
+you have to start from?":
 
 | Answer | What you need | What happens |
 |---|---|---|
-| I don't have a design | Nothing | The theme form makes styles from the brand brief, with colours that pass the WCAG contrast check. |
+| I don't have a design | Nothing | The theme form makes styles from your details, with colours that pass the WCAG contrast check. |
 | I have a design | 1 to 3 images, with or without text | Edos looks for text on the images. See the two cases below. |
 
 When you pick "I have a design", the text on the images decides the next step:
@@ -127,13 +127,14 @@ not fit stops the script. The art of the 3D and 2D styles is in the `art/` folde
 `art_brief` for this, and the script uses the art mode of the style.
 
 Revibe makes two styles: the 3D Flyer and the 2D Flyer. They have the same 8 slide types. The
-3D Flyer gets 3D objects or the 3D mascot of the brand. The 2D Flyer gets flat 2D
+3D Flyer gets 3D objects or your 3D mascot. The 2D Flyer gets flat 2D
 illustrations, with the same cut-out steps.
 
-Each answer puts the new style into the brand that the list shows. With "No brand", a theme
-makes a new brand from the name that you give it. A design makes a style with no brand, and
-you can move it into a brand later. The address keeps the brand and the step, for
-example `#/design/new-style/4/screenshots`.
+For now the app shows no brands. A brand stays in the data, because a later workspaces build
+brings brands back. Each answer puts the new style into the main brand of the workspace: the
+first brand with styles. In a workspace with no brand, a theme makes the brand from the name
+that you give it, and a design makes a style with no brand. The address keeps the brand and
+the step, for example `#/design/new-style/4/screenshots`.
 
 The screen does not import HTML slides. That stays a terminal tool for the team:
 `npm run import-html` and `npm run match`, in "Importing a design" below.
@@ -143,7 +144,7 @@ The screen does not import HTML slides. That stays a terminal tool for the team:
 Use this when you have images of a design with its text still on them, such as exported
 slides from Canva. Edos rebuilds the design as an image template.
 
-1. Open the New style screen of the brand, and pick "I have a design".
+1. Open the New style screen, and pick "I have a design".
 2. Add one to three images of the same size. For a set, add the cover, a middle slide and the
    last slide.
 3. Set what each image is for: every slide, the cover, every slide after the cover, the middle
@@ -188,7 +189,7 @@ Then use either the editor or the terminal. Both call the same code, so they can
 npm start          # then open http://localhost:3000/app#/design/new-style/background
 ```
 
-1. Pick the brand. Upload the export, give it a name and a short name (the slug), and click
+1. Upload the export, give it a name and a short name (the slug), and click
    **Upload and add text boxes**. The box editor (`/editor.html?slug=<slug>`) opens on the new style.
 2. **Drag the boxes** onto the artwork. Drag a corner to resize. Arrow keys nudge by 1px, and
    Shift with an arrow key nudges by 10px.
@@ -489,7 +490,7 @@ An archetype has these fields:
 - **Name** and **description**. The run form shows them. The model does not see the
   description.
 - **Instruction**. The model gets this text in the prompt. Describe the job of each part, for
-  example "a slide that gives the passage". Each style maps the job to its own slide types.
+  example "a slide that gives the strongest line". Each style maps the job to its own slide types.
 - **Slide range**, optional. A run uses the part of this range that is inside the style's
   range.
 - **Locked order**, optional. A list of slide types with a repeat range for each. Validation
@@ -499,11 +500,10 @@ An archetype has these fields:
 The archetypes live in the `archetypes` table of the database. The default archetypes are the
 starters in `archetypes/starters.json`:
 
-- Verse study, Myth buster, Quote card, Full set and Timeline. They have no locked order, so
-  every style can use them. Timeline tells a story in order of time, such as a life at every age.
-- Scripture walkthrough, Myth and truth, Quote spotlight and Editorial tour. They lock an order
-  of the editorial slide types, such as `scripture` and `myth_truth`. Only a style with those
-  types can use them.
+- Myth buster, Quote card, Full set and Timeline. They have no locked order, so every style
+  can use them. Timeline tells a story in order of time, such as a life at every age.
+- Quote spotlight. It locks an order of the editorial slide types, such as `quote` and
+  `reflection`. Only a style with those types can use it.
 
 The server adds each starter to the database once. The `archetype_seeds` table records the
 starters that the database got. Thus a deleted starter does not come back, and a starter that
@@ -526,28 +526,41 @@ past runs. They show it as "(deleted)".
 
 ### Picking a format
 
-For a single text, open "More options" in the "Brand and styles" card on My Carousels. The "Format" list
+For a single text, click "Options" under the text on My Carousels. The "Format" list
 shows every format. A format that the selected style cannot use is disabled. The default is
-"Let Edos pick". For a transcript, each idea gets its own format in the review. In the
+"Let Edos pick". For a talk, the list is not in "Options", because each idea gets its own
+format in the "Format" menu of the review. In the
 terminal, use `--archetype <key>`. It applies to every selected template, and the run does not
 start when a template cannot use the format. `npm run generate -- --list` shows the keys.
 
 ## The dashboard
 
-The dashboard has three sections in the top bar:
+The dashboard has three sections in the top bar, and a "New carousel" button:
 
-- **My Carousels.** At the top, paste a transcript, a YouTube link or a short text. Below it,
-  the list "Your carousels" shows every transcript and every single-text run, newest first.
-  Search, filter by state (to review, in progress, done or failed) and filter by brand. A
-  count on the tab shows how many ideas wait for review. "Go to your carousels" at the top
-  scrolls to the list. The old `#/create` and `#/library` links open this page.
-- **Design.** The brands and their styles, and the formats. "New style" adds a style to a
-  brand from a theme, from your existing slides, or from a background image.
+- **New carousel** (`#/create`). The button opens Create from every screen. Create has one
+  box: paste a transcript, a YouTube link or a short text, then pick the styles. The example
+  buttons show only until you make your first carousel. On a screen narrower than 1,100
+  pixels, the button shows only its "+".
+- **My Carousels** (`#/carousels`). The first screen after sign-in. It has two views:
+  - **List.** Each transcript and each single-text run, newest first. The row of a
+    transcript shows the covers of its carousels and a count for each place on the board,
+    for example "5 ready · 1 failed". Filter by state (to review, in progress, done or failed).
+  - **Board.** Four columns: To review, Making, Ready to post and Posted. Each carousel card
+    shows its talk as a label in the colour of the talk. A click on the label shows only the
+    cards of that talk. The chip above the columns removes the filter. Each column shows its
+    5 newest cards, and "Show more" shows 10 more. On a screen narrower than 1,024 pixels,
+    the board shows one column at a time, with tabs.
+
+  The page of a carousel links back to its talk, with the number of its idea. A
+  count on the tab shows how many ideas wait for review. The old `#/library` link opens this
+  page. A YouTube link from the landing page opens Create.
+- **Design.** Your details and your styles, and the formats. "New style" adds a style from a
+  theme, from your existing slides, or from a background image.
 - **Research.** Track TikTok, Instagram and YouTube creators, or search keywords and
   hashtags. Edos ranks the carousels that do better than the usual posts of their creator. It
   studies the top posts and writes a report. One click saves a suggested format, and another
   loads the slides of a top post into the New style screen. The report also gives the writing
-  style of the top posts. "Save to brand" gives that style to a brand. The code calls this
+  style of the top posts. "Save as my writing rules" makes it your extra writing rules. The code calls this
   section Intelligence (`src/intel/`). Research is locked by default, because each scan uses
   Apify credits. Set `ENABLE_RESEARCH=1` on the server to open it.
 
@@ -560,8 +573,8 @@ service is off, they see a note under the top bar, because their slides get samp
 
 For each user, the gear button sets the appearance: light, dark or the system setting.
 
-A new workspace has no styles. Its My Carousels page shows two steps in place of the form: set up
-a brand from a theme, then paste a talk.
+A new workspace has no styles. Its My Carousels page shows two steps in place of the form: make
+the first style from a theme, then paste a talk.
 
 ### Brands
 
@@ -570,15 +583,22 @@ A brand holds its styles. A style is in a brand when its `schema.json` names the
 table keeps the details that a template does not keep: the handle, the website, the brief, the
 colours, the logo, the mascot sheet and the choices of the last theme.
 
-- **Design → Brands** shows each brand with its palette, its type, its mascot sheet and its
-  styles. Use "New brand" and "Edit brand" to set the details. Use the "Brand" list on a style
-  card to move the style to another brand, or to no brand.
-- **Add a style to a brand** opens the New style screen for that brand. The new style goes into
-  that brand. A theme gets the details of the brand. A theme compile with the name of a brand
-  also adds its styles to that brand.
+For now the app shows no brands. A later workspaces build brings them back, so the data and the
+API keep them. Until then, the app shows the details of one brand, the main brand: the brand
+in view, else the first brand with styles, else the first brand. Every place that lists styles
+shows all the styles of the workspace, with no brand names. A style name drops the name of its
+brand, so "The God Protocol — Revibe 3D" shows as "Revibe 3D".
+
+- **Design → Styles** shows your details first: the name, the handle, the palette, the type,
+  the mascot sheet, the photos and the writing tone. "Edit details" changes them. All the
+  styles of the workspace follow. The screen has no "New brand", no "Delete brand" and no way
+  to move a style to another brand. In a workspace with more than one brand, "Edit details"
+  changes only the main brand. The styles of the other brands keep the details of their own
+  brand.
+- **Add a style** opens the New style screen for the main brand. A theme gets its details.
 - **Edit layout** on an image style opens the box editor on that style.
-- **My Carousels** makes each run with the styles of one brand. Pick the brand in the "Brand
-  and styles" card, and then check one or more of its styles.
+- **My Carousels** shows every style as a picture. One run can use styles from more than one
+  brand.
 - A rename writes the new name into the `schema.json` of each style of the brand. A delete
   takes the `group` out of each style. The styles stay.
 - A style group with no brand record gets one when the server starts, for example the group of
@@ -588,10 +608,10 @@ colours, the logo, the mascot sheet and the choices of the last theme.
   `schema.json`, see `TEMPLATE-CONTRACT.md`). Edos does not write that text. A run keeps the
   text with each slide, so a later change of the brand does not change a finished carousel. A
   brand with no handle shows the text after `|`.
-- **Writing style.** The card of a brand has a writing style: a short list of rules and word
-  counts. Edos writes the slides of the brand in this style. "Save to brand" on a Research
-  report fills it, and the card shows the report that it started from. You can change the text
-  and click "Save the writing style". An empty text gives the brand no writing style.
+- **Writing style.** Your details have extra writing rules: a short list of rules and word
+  counts. Edos writes the slides of the brand in this style. "Save as my writing rules" on a
+  Research report fills them, and the details show the report that they started from. You can
+  change the text and click "Save extra rules". An empty text removes the rules.
 
 ### The writing style of a report
 
@@ -622,15 +642,15 @@ not change them into arcs. The app calls both kinds an idea.
 
 ### 1. Paste the text
 
-1. Open My Carousels.
+1. Click "New carousel" in the top bar.
 2. Paste the text, or paste a YouTube link. Edos gets the transcript of a pasted link and puts
    it in the field.
 3. Read the line under the text. A text of 1,500 characters or more is a talk, so Edos finds
    the ideas in it. A shorter text makes one run. The button on that line changes the choice.
-4. In the "Brand and styles" card, pick the brand. Then check its styles. Each approved idea
+4. Under the text, tick the pictures of the styles. Each approved idea
    makes one carousel for each style and each version.
-5. Optional: open "More options" to set the versions and, for one run, the format.
-6. Click "Find ideas", or "Make carousels" for one run.
+5. Optional: click "Options" to set the versions, the writing tone and, for one run, the format.
+6. Click "Find ideas", or "Make a carousel" for one run.
 
 A transcript with no YouTube title takes the title of its first idea.
 
@@ -646,8 +666,9 @@ The review shows the ideas first:
 - One idea at a time on the right: its title, its main point, its part of the transcript with
   the timestamps, its context, the planned slides and the styles of the idea.
 
-An idea starts with "Edos picks" as its format, because the idea finder does not suggest one.
-To set a format, use the editor. A rewrite can also suggest one.
+An idea starts with "Let Edos pick" as its format, because the idea finder does not suggest one.
+To set a format, open the "Format" menu of the idea. The menu lists only the formats that each
+style of the idea can use. A rewrite can also suggest one.
 
 The run uses only the text of the idea. It does not use the context. "Context" under the text
 opens the context and its timestamps, so that you can see the setting of the idea.
@@ -671,7 +692,7 @@ the transcript exactly.
 
 - **Approve** (key <kbd>A</kbd>) starts the run for this idea with the styles of the idea and
   the versions of the transcript. The review moves to the next idea.
-- **Styles for this idea** shows a chip for each style of the brands of the idea. A click on a
+- **Styles for this idea** shows a chip for each style of the workspace. A click on a
   chip adds the style to the idea, or removes it. The idea then has its own styles. "Use the
   defaults" gives the idea the styles of the transcript again. An idea keeps at least one
   style.
@@ -684,7 +705,6 @@ The editor changes these items:
 
 - The title and the main point.
 - The range, with "From" and "To". A new range gives new text and new timestamps.
-- The format. Edos suggests only formats that each style of the idea can use.
 - "Text Edos uses". "Reset to the transcript" removes a hand edit.
 - "Ask Edos to rewrite". Write a note, such as "end before the story about the farmer", and
   click "Rewrite". Edos shows a new version. Click "Use this" to take it, or "Keep mine".
@@ -893,14 +913,24 @@ src/
   pipeline/                queue, per-variant job, run orchestration
   brands/                  brands: the field rules, the store and the operations that write
                            the group of each style
+  trials/                  the tries of the landing page: the ideas that a visitor finds with
+                           no account, and the claim that copies them into a workspace
   storage/                 path helpers, zip
   server/                  express API + static dashboard
     templateRoutes.ts      create / edit / preview / delete templates
+    publicRoutes.ts        the pages that search engines read: the landing page, robots.txt, sitemap.xml
+    tryRoutes.ts           the try of the landing page (/api/try) and its claim
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 public/
-  index.html + app.js      dashboard: My Carousels, Design and Research (hash routes)
+  landing.html             the landing page at /. The server fills in the site address (BETTER_AUTH_URL)
+  social-card.jpg          the picture that social sites show for a link to the landing page
+  index.html + app.js      dashboard: Create, My Carousels, Design and Research (hash routes)
+  board.js                 the board of My Carousels: columns, talk labels and filter, "Show more"
+  youtubeLink.js           the YouTube link rule, for the landing page and the app
+  landingTry.js            the try of the landing page: the ideas of a YouTube talk, with no account
+  landingHandoff.js        what the landing page gives to the app: the token of a try, or a link
   app.css                  dashboard styles, from the v2 design export
-  brands.js                the Brands screen and the brand lookups of My Carousels
+  brands.js                the Styles screen of Design, and the main brand and the short style names
   newStyle.js              the New style screen: a direction, images of slides, or a clean background
   fonts/                   Inter, Space Grotesk and JetBrains Mono for the dashboard UI, with their OFL licences
   themes/<theme>/<style>/  the sample slides of the theme form (npm run theme-previews)
@@ -916,6 +946,7 @@ scripts/
   eval.ts                  npm run eval
   eval-review.ts           npm run eval:review
   render-theme-previews.ts npm run theme-previews: the sample carousels of the theme form
+  render-social-card.ts    npm run social-card: renders social-card.html to public/social-card.jpg
   fixtures/typed-test-v1/  the typed test template that verify uses
   fixtures/theme-previews/ the sample copy, brand and art of each theme
 tests/                     npm test: the guards of src/behaviour/ and of the tools, the parser, the score
@@ -931,6 +962,8 @@ evals/                     the reference arcs and the score; evals/README.md has
 | `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
 | `GET /api/transcripts` | The transcripts, with their `kind` (`arc` or `idea`) and the count of draft, approved and rejected arcs or ideas |
 | `POST /api/transcripts` | `{ input_text, template_ids?, variants? }`: find the arcs of a transcript as drafts → `{ id }` |
+| `POST /api/try` | No account. `{ url }`: find the arcs of a YouTube talk → `{ token, title, ideas }`. 429 `try_limit` at the limit of one visitor. 503 `try_closed` when `ENABLE_TRY` is off or at the daily limit of model calls |
+| `POST /api/try/:token/claim` | Copy a try into the workspace as a transcript with its arcs → `{ id }`. A second claim by the same workspace returns the same id. 409 when another workspace has it |
 | `GET /api/transcripts/:id` | The transcript, its segments, its `kind`, its `sections` (the map, for arcs) and its arcs or ideas, with times and runs. An arc also has `context`, `context_text` and `context_time_text`. The `template_ids` of an arc are its own styles, or `null` for the styles of the transcript |
 | `PUT /api/transcripts/:id` | Change `title`, `template_ids` or `variants`. The reply has the arcs, because a new style list can clear the archetype of an arc |
 | `DELETE /api/transcripts/:id` | Delete a transcript and its arcs or ideas. The runs stay |

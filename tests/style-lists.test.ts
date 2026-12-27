@@ -2,8 +2,8 @@
  * The style lists of a transcript and its arcs. An arc uses the styles of its
  * transcript until it gets its own list, and approval starts a run with the
  * list of the arc. The tests use copies of two templates in a scratch folder.
- * The archetype "scripture_walkthrough" fits god-protocol-editorial-v1 and
- * does not fit bold-quote-v1.
+ * The archetype "quote_spotlight" locks an order of editorial slide types, so it
+ * fits god-protocol-editorial-v1 and does not fit bold-quote-v1.
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -53,7 +53,7 @@ assignUnownedTemplates(ws);
 
 const BOLD = getTemplateBySlug("bold-quote-v1")!.id;
 const GOD = getTemplateBySlug("god-protocol-editorial-v1")!.id;
-const LOCKED = "scripture_walkthrough";
+const LOCKED = "quote_spotlight";
 
 const app = express();
 app.use(express.json());

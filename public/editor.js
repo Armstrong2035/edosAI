@@ -497,7 +497,7 @@ window.addEventListener("beforeunload", (event) => {
   event.returnValue = "";
 });
 
-/** Opens the template that the address names, for example from the Brands screen. */
+/** Opens the template that the address names, for example from the Styles screen. */
 async function init() {
   await loadTemplates();
   const wanted = new URLSearchParams(location.search).get("slug");

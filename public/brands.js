@@ -1,7 +1,11 @@
 /* ======================================================================
-   Brands (#/design/brands). A brand holds its styles. A style is in a
+   Styles (#/design/brands). A brand holds its styles. A style is in a
    brand when its schema.json names the brand as "group". The server
    writes that link, so each change here goes through the brand API.
+
+   For now the app shows no brands. A workspace shows one set of details
+   (the main brand) and all of its styles. The brands stay in the data,
+   because a later workspaces build brings them back.
    ====================================================================== */
 
 const MAX_COLORS = 6;
@@ -10,7 +14,7 @@ const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
 const NEW_COLOR = "#3345FF";
 
 export function createBrandsModule(deps) {
-  const { api, esc, ic, plural, toast, confirmDlg, templates, tones, isTyped, ratioOf, shapeOf, onUseStyle, onStylesChanged } = deps;
+  const { api, esc, ic, toast, templates, tones, ratioOf, shapeOf, onUseStyle, onStylesChanged } = deps;
 
   const ui = {
     brands: [],
@@ -34,25 +38,23 @@ export function createBrandsModule(deps) {
   const byId = (id) => ui.brands.find((b) => b.id === Number(id)) || null;
   /** The brand of a style, or null when the style has no brand. */
   const brandOfStyle = (styleId) => ui.brands.find((b) => b.style_ids.includes(Number(styleId))) || null;
-  /** The key of a brand in a picker: its id, or "none" for the styles with no brand. */
-  const keyOfStyle = (styleId) => brandOfStyle(styleId)?.id ?? "none";
-  const sameKey = (a, b) => String(a) === String(b);
-  const unbranded = () => templates().filter((t) => !brandOfStyle(t.id));
+  const stylesOf = (brand) => templates().filter((t) => brand.style_ids.includes(t.id));
 
-  function stylesFor(key) {
-    if (sameKey(key, "none")) return unbranded();
-    const brand = byId(key);
-    return brand ? templates().filter((t) => brand.style_ids.includes(t.id)) : [];
+  /**
+   * The brand whose details the app shows: the brand in view, else the first
+   * brand with styles, else the first brand. Null before the first style.
+   */
+  const main = () => byId(ui.open) || ui.brands.find((b) => stylesOf(b).length) || ui.brands[0] || null;
+
+  /**
+   * The name of a style without the name of its brand, such as "Revibe 3D". A new
+   * style takes the name "<brand> — <theme>", and a list under the brand needs only the theme.
+   */
+  function shortName(style) {
+    const brand = brandOfStyle(style.id);
+    const prefix = brand ? `${brand.name} — ` : "";
+    return prefix && style.name.startsWith(prefix) && style.name.length > prefix.length ? style.name.slice(prefix.length) : style.name;
   }
-
-  /** The choices of a brand picker. "No brand" is there only when a style has no brand. */
-  function choices() {
-    const list = ui.brands.map((b) => ({ key: b.id, label: b.name, brand: b }));
-    if (unbranded().length) list.push({ key: "none", label: "No brand", brand: null });
-    return list;
-  }
-
-  const meta = (brand, key) => [brand && brand.handle, plural(stylesFor(key).length, "style")].filter(Boolean).join(" · ");
 
   /* ---------- Avatar ---------- */
 
@@ -85,56 +87,55 @@ export function createBrandsModule(deps) {
 
   /* ---------- The Brands screen ---------- */
 
-  function styleCard(t, brandKey) {
+  function styleCard(t) {
     const ar = ratioOf(t.width, t.height);
     const previews = (t.previews || []).slice(0, 3);
     const strip = previews.length
       ? previews.map((p) => (p.image_url ? `<img src="${esc(p.image_url)}" alt="" loading="lazy" style="--ar:${ar}">` : `<span class="noimg" style="--ar:${ar}"></span>`)).join("")
       : `<span class="noimg" style="--ar:${ar}">No preview</span>`;
-    const moveTo = [...ui.brands.map((b) => [b.id, b.name]), ["none", "No brand"]]
-      .map(([k, n]) => `<option value="${k}" ${sameKey(k, brandKey) ? "selected" : ""}>${esc(n)}</option>`)
-      .join("");
-    const facts = `${shapeOf(t.width, t.height)} · ${isTyped(t) ? plural(t.slide_types.length, "slide type") : "cover, middle and last slides"}`;
     return `<li class="card style-card">
       <div class="style-prev" aria-hidden="true">${strip}</div>
-      <div><h4>${esc(t.name)}</h4><p class="style-meta">${esc(facts)}</p>${t.description ? `<p class="style-desc">${esc(t.description)}</p>` : ""}</div>
+      <div><h4 title="${esc(t.name)}">${esc(shortName(t))}</h4><p class="style-meta">${esc(shapeOf(t.width, t.height))}</p></div>
       <div class="style-acts">
         <button type="button" class="btn btn-sm" data-use-style="${t.id}">Use</button>
         ${t.kind === "image" ? `<a class="btn btn-sm" href="/editor.html?slug=${encodeURIComponent(t.slug)}">Edit layout</a>` : ""}
-        <label class="style-move"><span class="label">Brand</span><span class="sr-only"> of ${esc(t.name)}</span><select class="select" data-move="${esc(t.slug)}">${moveTo}</select></label>
       </div>
     </li>`;
   }
 
-  function openBrandHTML(b) {
-    const styles = stylesFor(b.id);
+  /** The details of the workspace: the name, the handle, the colours, the photos and the writing tone. */
+  function detailsHTML(b) {
     const s = b.direction_settings || {};
     const details = [b.handle, b.website, b.brief].filter(Boolean).map(esc).join(" · ");
     const palette = b.palette.length
       ? `<div class="swatches">${b.palette.map((hex) => `<span class="brand-sw" style="background:${esc(hex)}" title="${esc(hex)}"></span>`).join("")}</div>`
       : `<span class="hint">No colours yet.</span>`;
-    const typeNote = b.direction_name ? `<span class="hint">From the ${esc(b.direction_name)} theme${s.rounded_corners ? " · rounded corners" : ""}</span>` : "";
     const mascot = b.mascot_url
       ? `<div class="fact fact-mascot"><img src="${esc(b.mascot_url)}" alt="The mascot of ${esc(b.name)}"><div class="od-stack" style="--od-gap:4px"><p class="label">Mascot</p><span>${esc(s.character_brief || "Your 3D character")}</span></div></div>`
       : "";
     return `<section class="card brand-open" aria-labelledby="br-name">
       <div class="brand-head">${avatar(b, 64)}
-        <div class="brand-id"><h2 id="br-name" tabindex="-1">${esc(b.name)}</h2><p>${details || "No handle, website or brief yet."}</p></div>
-        <button type="button" class="btn" data-br-edit="${b.id}">Edit brand</button>
+        <div class="brand-id"><h2 id="br-name" tabindex="-1">${esc(b.name)}</h2>${details ? `<p>${details}</p>` : ""}</div>
+        <button type="button" class="btn" data-br-edit="${b.id}">Edit details</button>
       </div>
       <div class="brand-facts">
         <div class="fact"><p class="label">Palette</p>${palette}</div>
-        <div class="fact"><p class="label">Fonts</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span>${typeNote}</div>
+        <div class="fact"><p class="label">Fonts</p><span class="fact-big">${esc(b.font_label || "Set by each style")}</span></div>
         ${mascot}
       </div>
       ${photosHTML(b)}
       ${writingStyleHTML(b)}
-      <div class="od-stack" style="--od-gap:12px">
-        <h3 class="label">Styles · ${styles.length}</h3>
-        <ul class="style-grid">${styles.map((t) => styleCard(t, b.id)).join("")}
-          <li><a class="add-style" href="#/design/new-style/${b.id}"><span class="plus" aria-hidden="true">+</span><b>Add a style to ${esc(b.name)}</b><span class="hint">From a theme, or from a design you have</span></a></li>
-        </ul>
-      </div>
+    </section>`;
+  }
+
+  /** Every style of the workspace, with a tile that adds one. A new style goes to the main brand. */
+  function stylesHTML(b) {
+    const styles = templates();
+    return `<section class="od-stack" style="--od-gap:12px" aria-labelledby="st-h">
+      <h2 class="label" id="st-h">Styles · ${styles.length}</h2>
+      <ul class="style-grid">${styles.map(styleCard).join("")}
+        <li><a class="add-style" href="#/design/new-style${b ? `/${b.id}` : ""}"><span class="plus" aria-hidden="true">+</span><b>Add a style</b></a></li>
+      </ul>
     </section>`;
   }
 
@@ -144,7 +145,7 @@ export function createBrandsModule(deps) {
     const cards = photos
       .map(
         (p) => `<li class="brand-photo-card">
-          <div class="brand-photo-thumb"><img src="${esc(p.url)}" alt="${esc(p.label || "Brand photo")}" loading="lazy"></div>
+          <div class="brand-photo-thumb"><img src="${esc(p.url)}" alt="${esc(p.label || "Photo")}" loading="lazy"></div>
           <div class="brand-photo-foot">
             <span class="xs muted brand-photo-label" title="${esc(p.label || "Photo")}">${esc(p.label || "Photo")}</span>
             <button type="button" class="iconbtn" data-photo-del="${p.id}" data-brand-id="${b.id}" aria-label="Remove ${esc(p.label || "photo")}">${ic("x")}</button>
@@ -161,10 +162,7 @@ export function createBrandsModule(deps) {
         : `<span class="xs muted">Limit of ${MAX_PHOTOS} photos reached.</span>`;
     return `<section class="od-stack brand-photos-sec" style="--od-gap:10px" aria-labelledby="br-photos-h">
       <div class="od-cluster" style="justify-content:space-between;align-items:center">
-        <div class="od-stack" style="--od-gap:2px">
-          <h3 class="label" id="br-photos-h">Speaker &amp; brand photos · ${photos.length} / ${MAX_PHOTOS}</h3>
-          <p class="hint">Used on covers and post-card avatars. Upload once and reuse across styles for free.</p>
-        </div>
+        <h3 class="label" id="br-photos-h" title="Edos uses them on covers and avatars, in every style">Photos · ${photos.length} / ${MAX_PHOTOS}</h3>
         ${upload}
       </div>
       ${photos.length ? `<ul class="brand-photos">${cards}</ul>` : ""}
@@ -184,13 +182,12 @@ export function createBrandsModule(deps) {
       const on = activeKey === t.key;
       const sample = t.sampleLine || (t.sample_lines ? t.sample_lines.split("\n").find((l) => l.trim()) : "") || "";
       return `<div class="tone-card${on ? " is-active" : ""}">
-        <button type="button" class="tone-card-pick" data-tone-pick="${esc(t.key)}" data-brand-id="${b.id}" aria-pressed="${on}">
+        <button type="button" class="tone-card-pick" data-tone-pick="${esc(t.key)}" data-brand-id="${b.id}" aria-pressed="${on}" title="${esc(t.tagline || "")}">
           <div class="tone-card-top">
             <strong>${esc(t.name)}</strong>
             ${isCustom ? `<span class="soon-pill">Custom</span>` : ""}
             ${on ? `<span class="badge" data-tone="info">${ic("check")}Active</span>` : ""}
           </div>
-          ${t.tagline ? `<span class="xs muted">${esc(t.tagline)}</span>` : ""}
           ${sample ? `<span class="tone-sample">“${esc(sample)}”</span>` : ""}
         </button>
         ${isCustom ? `<button type="button" class="link xs tone-edit-btn" data-tone-edit="${t.id}">Edit</button>` : ""}
@@ -199,10 +196,7 @@ export function createBrandsModule(deps) {
     const tonePicker = tones
       ? `<div class="od-stack" style="--od-gap:10px">
           <div class="od-cluster" style="justify-content:space-between;align-items:center">
-            <div class="od-stack" style="--od-gap:2px">
-              <h3 class="label" id="bws-h">Writing tone · ${esc(b.tone_name || tones.labelFor(activeKey))}</h3>
-              <p class="hint" id="bws-help">Pick how ${esc(b.name)} sounds on slides. Edos keeps the speaker's own phrases while simplifying to match this tone.</p>
-            </div>
+            <h3 class="label" id="bws-h">Writing tone</h3>
             <button type="button" class="btn btn-sm" id="bws-new-tone">${ic("plus")}Create custom tone</button>
           </div>
           ${tones.ui.editor ? tones.builderHTML() : ""}
@@ -216,19 +210,14 @@ export function createBrandsModule(deps) {
     return `<section class="od-stack brand-style" style="--od-gap:12px" aria-labelledby="bws-h">
       ${tonePicker}
       <details class="disc" ${text.trim() || changed ? "open" : ""}>
-        <summary>Extra brand writing rules <span class="more-sum">${text.trim() ? "· custom rules saved" : "· optional"}</span></summary>
+        <summary>Extra writing rules${text.trim() ? ` <span class="more-sum">· saved</span>` : ""}</summary>
         <form class="od-stack" id="bws" data-brand="${b.id}" novalidate style="--od-gap:8px;margin-top:8px">
-          <p class="hint">Add specific do's, don'ts, or Research-imported rules on top of the selected tone.</p>
-          <textarea class="textarea" id="bws-text" rows="5" maxlength="2000" aria-label="Extra brand writing rules" aria-describedby="bws-src">${esc(text)}</textarea>
+          <textarea class="textarea" id="bws-text" rows="5" maxlength="2000" aria-label="Extra writing rules" aria-describedby="bws-src" placeholder="Do's and don'ts on top of the tone">${esc(text)}</textarea>
           <p class="hint" id="bws-src">${source}</p>
           <div><button class="btn btn-primary btn-sm" type="submit" ${!changed || (draft && draft.busy) ? "disabled" : ""}>Save extra rules</button></div>
         </form>
       </details>
     </section>`;
-  }
-
-  function brandRow(b) {
-    return `<li class="card brand-row">${avatar(b, 44)}<div class="brand-id"><b>${esc(b.name)}</b><span>${esc(meta(b, b.id))}</span></div><button type="button" class="btn" data-br-open="${b.id}">Open</button></li>`;
   }
 
   function formHTML(f) {
@@ -239,69 +228,50 @@ export function createBrandsModule(deps) {
       )
       .join("");
     return `<form class="card card-pad brand-form" id="bf" novalidate aria-labelledby="bf-h">
-      <h2 id="bf-h">${f.id ? `Edit ${esc(f.original)}` : "New brand"}</h2>
+      <h2 id="bf-h">Your details</h2>
       <div class="field"><label class="label" for="bf-name">Name</label><input class="input" id="bf-name" maxlength="60" required value="${esc(f.name)}" aria-describedby="bf-err"></div>
       <div class="two-up">
         <div class="field"><label class="label" for="bf-handle">Handle</label><input class="input" id="bf-handle" maxlength="44" placeholder="@morningbread" value="${esc(f.handle)}"></div>
         <div class="field"><label class="label" for="bf-web">Website</label><input class="input" id="bf-web" maxlength="60" placeholder="morningbread.org" value="${esc(f.website)}"></div>
       </div>
-      <div class="field"><label class="label" for="bf-brief">What the brand does, and how it sounds</label><textarea class="textarea" id="bf-brief" maxlength="260" rows="2">${esc(f.brief)}</textarea></div>
+      <div class="field"><label class="label" for="bf-brief">What you do, and how you sound</label><textarea class="textarea" id="bf-brief" maxlength="260" rows="2">${esc(f.brief)}</textarea></div>
       <fieldset class="field"><legend class="label">Colours</legend><div class="od-cluster" style="--od-gap:10px">${colors}${
         f.colors.length < MAX_COLORS ? `<button type="button" class="btn btn-sm" id="bf-cadd">${ic("plus")}Add a colour</button>` : ""
       }</div></fieldset>
       <p class="err" id="bf-err" ${f.error ? "" : "hidden"}>${esc(f.error)}</p>
       <div class="brand-form-acts">
-        <button class="btn btn-primary" type="submit" ${f.busy ? "disabled" : ""}>${f.id ? "Save the brand" : "Create the brand"}</button>
+        <button class="btn btn-primary" type="submit" ${f.busy ? "disabled" : ""}>Save</button>
         <button class="btn" type="button" id="bf-cancel">Cancel</button>
-        ${f.id ? `<button class="btn btn-danger" type="button" id="bf-del">${ic("trash")}Delete the brand</button>` : ""}
       </div>
     </form>`;
   }
 
   function view() {
-    const loose = unbranded();
-    const open = byId(ui.open) || ui.brands.find((b) => stylesFor(b.id).length) || ui.brands[0] || null;
-    const bar = `<div class="brands-bar"><p class="muted">Each brand has its own styles. Pick a brand when you make carousels.</p>
-      <div class="od-cluster"><button type="button" class="btn" id="br-new">${ic("plus")}New brand</button><a class="btn btn-primary" href="#/design/new-style">New style</a></div></div>`;
-    const form = ui.form ? formHTML(ui.form) : "";
-    if (!ui.brands.length && !loose.length) {
-      return `${bar}${form}<div class="empty"><h2>No brands yet</h2><p>Start with a theme, such as Editorial Paper or Revibe. It makes your first brand and its styles.</p><a class="btn btn-primary" href="#/design/new-style/direction">Start from a theme</a></div>`;
+    const b = main();
+    const bar = `<div class="brands-bar"><span></span><a class="btn btn-primary" href="#/design/new-style${b ? `/${b.id}` : ""}">New style</a></div>`;
+    if (!b && !templates().length) {
+      return `<div class="empty"><h2>No styles yet</h2><a class="btn btn-primary" href="#/design/new-style/direction">Start from a theme</a></div>`;
     }
-    const others = ui.brands.filter((b) => b !== open);
-    return `${bar}<div class="od-stack" style="--od-gap:20px">${form}
-      ${open ? openBrandHTML(open) : ""}
-      ${others.length ? `<section class="od-stack" style="--od-gap:10px" aria-labelledby="br-others"><h2 class="label" id="br-others">Other brands</h2><ul class="brand-rows">${others.map(brandRow).join("")}</ul></section>` : ""}
-      ${loose.length ? `<section class="od-stack" style="--od-gap:12px" aria-labelledby="br-loose"><h2 class="label" id="br-loose">Styles with no brand · ${loose.length}</h2><ul class="style-grid">${loose.map((t) => styleCard(t, "none")).join("")}</ul></section>` : ""}
+    return `${bar}<div class="od-stack" style="--od-gap:20px">${ui.form ? formHTML(ui.form) : ""}
+      ${b ? detailsHTML(b) : ""}
+      ${stylesHTML(b)}
     </div>`;
   }
 
   /* ---------- Actions ---------- */
 
-  const blankForm = () => ({ id: null, original: "", name: "", handle: "", website: "", brief: "", colors: [], error: "", busy: false });
-  const formFrom = (b) => ({ ...blankForm(), id: b.id, original: b.name, name: b.name, handle: b.handle, website: b.website, brief: b.brief, colors: [...b.colors] });
+  const formFrom = (b) => ({ id: b.id, original: b.name, name: b.name, handle: b.handle, website: b.website, brief: b.brief, colors: [...b.colors], error: "", busy: false });
 
-  async function moveStyle(slug, key) {
-    const style = templates().find((t) => t.slug === slug);
-    try {
-      const out = await api(`/api/brands/styles/${encodeURIComponent(slug)}`, { method: "PUT", json: { brand_id: sameKey(key, "none") ? null : Number(key) } });
-      ui.brands = out.brands;
-      await onStylesChanged();
-      toast(sameKey(key, "none") ? `${style ? style.name : slug} has no brand now.` : `Moved ${style ? style.name : slug} to ${byId(key).name}.`);
-    } catch (err) {
-      toast(`Couldn't move the style. ${err.message}`);
-    }
-  }
-
-  /** Sends the brand form. It returns the selector of the control that gets focus next. */
+  /** Sends the details form. It returns the selector of the control that gets focus next. */
   async function saveForm() {
     const f = ui.form;
     try {
       const body = { name: f.name, handle: f.handle, website: f.website, brief: f.brief, colors: f.colors };
-      const saved = await api(f.id ? `/api/brands/${f.id}` : "/api/brands", { method: f.id ? "PUT" : "POST", json: body });
+      const saved = await api(`/api/brands/${f.id}`, { method: "PUT", json: body });
       await load();
       // A new name changes the group of each style of the brand.
-      if (f.id && saved.name !== f.original) await onStylesChanged();
-      toast(f.id ? `Saved ${saved.name}.` : `Created ${saved.name}.`);
+      if (saved.name !== f.original) await onStylesChanged();
+      toast("Saved your details.");
       ui.open = saved.id;
       ui.form = null;
       return "#br-name";
@@ -327,7 +297,7 @@ export function createBrandsModule(deps) {
       const saved = await api(`/api/brands/${draft.id}/writing-style`, { method: "PUT", json: { writing_style: draft.text } });
       await load();
       ui.styleDraft = null;
-      toast(saved.writing_style ? `Saved the writing style of ${saved.name}.` : `${saved.name} has no writing style now.`);
+      toast(saved.writing_style ? "Saved the extra writing rules." : "Removed the extra writing rules.");
     } catch (err) {
       draft.busy = false;
       toast(`Couldn't save the writing style. ${err.message}`);
@@ -365,7 +335,7 @@ export function createBrandsModule(deps) {
         json: { image_data_url: dataUrl, label },
       });
       replaceBrand(saved);
-      toast(`Added photo to ${saved.name}.`);
+      toast("Added the photo.");
     } catch (err) {
       toast(`Couldn't upload the photo. ${err.message}`);
     } finally {
@@ -392,7 +362,7 @@ export function createBrandsModule(deps) {
         json: { tone_key: toneKey },
       });
       replaceBrand(saved);
-      toast(`${saved.name} now uses "${saved.tone_name}".`);
+      toast(`Edos now writes in the "${saved.tone_name}" tone.`);
       paint(null);
     } catch (err) {
       toast(`Couldn't change tone. ${err.message}`);
@@ -434,11 +404,6 @@ export function createBrandsModule(deps) {
         await uploadBrandPhoto(brandId, file, paint);
         return;
       }
-      const sel = t.closest("[data-move]");
-      if (!sel) return;
-      const slug = sel.dataset.move;
-      await moveStyle(slug, sel.value);
-      paint(`[data-move="${CSS.escape(slug)}"]`);
     };
 
     root.onclick = (e) => {
@@ -469,26 +434,14 @@ export function createBrandsModule(deps) {
         onUseStyle(Number(use.dataset.useStyle));
         return;
       }
-      const openBtn = e.target.closest("[data-br-open]");
-      if (openBtn) {
-        ui.open = Number(openBtn.dataset.brOpen);
-        ui.form = null;
-        paint("#br-name");
-        document.getElementById("br-name")?.scrollIntoView({ block: "center" });
-        return;
-      }
       const edit = e.target.closest("[data-br-edit]");
       if (edit) {
         ui.form = formFrom(byId(edit.dataset.brEdit));
         return paint("#bf-name");
       }
-      if (e.target.closest("#br-new")) {
-        ui.form = blankForm();
-        return paint("#bf-name");
-      }
       if (e.target.closest("#bf-cancel")) {
         ui.form = null;
-        return paint("#br-new");
+        return paint("[data-br-edit]");
       }
       if (e.target.closest("#bf-cadd")) {
         ui.form.colors.push(NEW_COLOR);
@@ -498,22 +451,6 @@ export function createBrandsModule(deps) {
       if (del) {
         ui.form.colors.splice(Number(del.dataset.cdel), 1);
         return paint(ui.form.colors.length < MAX_COLORS ? "#bf-cadd" : null);
-      }
-      if (e.target.closest("#bf-del")) {
-        const f = ui.form;
-        confirmDlg(`Delete ${f.original}?`, "Its styles stay, without a brand.", "Delete the brand", async () => {
-          try {
-            await api(`/api/brands/${f.id}`, { method: "DELETE" });
-            await load();
-            await onStylesChanged();
-            ui.form = null;
-            ui.open = null;
-            toast(`Deleted ${f.original}.`);
-            paint("#br-new");
-          } catch (err) {
-            toast(`Couldn't delete the brand. ${err.message}`);
-          }
-        });
       }
     };
 
@@ -529,7 +466,7 @@ export function createBrandsModule(deps) {
     }
 
     if (tones && tones.ui.editor) {
-      const openBrand = byId(ui.open) || ui.brands.find((b) => stylesFor(b.id).length) || ui.brands[0] || null;
+      const openBrand = main();
       tones.bindBuilder(rerender, {
         onSaved: async (savedTone) => {
           if (openBrand) {
@@ -552,7 +489,7 @@ export function createBrandsModule(deps) {
         e.preventDefault();
         const f = ui.form;
         if (!f.name.trim()) {
-          f.error = "Enter a name for the brand.";
+          f.error = "Enter a name.";
           paint("#bf-name");
           return;
         }
@@ -564,5 +501,5 @@ export function createBrandsModule(deps) {
     }
   }
 
-  return { ui, load, byId, brandOfStyle, keyOfStyle, sameKey, stylesFor, choices, meta, avatar, view, bind };
+  return { ui, load, byId, main, shortName, view, bind };
 }
