@@ -22,6 +22,20 @@ import { db } from "../db/index.js";
 // The repo is public, so this secret is public too. A deployed server must never use it.
 const LOCAL_DEV_SECRET = "edos-local-dev-secret-do-not-use-in-production";
 
+/**
+ * The header with the address of the visitor. Render puts Cloudflare in front of
+ * the app, and Cloudflare sets this header to one address. Render also sends
+ * X-Forwarded-For, but with more than one address.
+ */
+export const VISITOR_IP_HEADER = "cf-connecting-ip";
+
+/**
+ * Where Better Auth finds the address of the visitor for its sign-in limits. Better
+ * Auth refuses an X-Forwarded-For with more than one address. Without the Cloudflare
+ * header, all visitors on Render share one limit, and a busy hour blocks real people.
+ */
+export const AUTH_IP_ADDRESS = { ipAddressHeaders: [VISITOR_IP_HEADER, "x-forwarded-for"] };
+
 /** The hosts of this computer. A BETTER_AUTH_URL with a different host means a deployed server. */
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
 
@@ -68,6 +82,7 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
     emailAndPassword: {
       enabled: true,
     },
+    advanced: { ipAddress: AUTH_IP_ADDRESS },
     ...(googleAuthEnabled
       ? {
           socialProviders: {
