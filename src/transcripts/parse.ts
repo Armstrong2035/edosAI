@@ -177,6 +177,10 @@ export function textOf(segments: Segment[], ranges: Ranges): string {
     .join(" … ");
 }
 
+/** The times of a part of a talk as one line, such as "12:24–15:12", or "" without times. */
+export const timeText = (t: { start: number | null; end: number | null }): string =>
+  t.start === null ? "" : `${formatTime(t.start)}–${formatTime(t.end)}`;
+
 /** The first start and the last end of the ranges, or nulls without times. */
 export function timesOf(segments: Segment[], ranges: Ranges): { start: number | null; end: number | null } {
   if (!ranges.length) return { start: null, end: null };

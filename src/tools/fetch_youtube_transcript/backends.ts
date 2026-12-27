@@ -1,4 +1,8 @@
-import { YoutubeTranscript, YoutubeTranscriptTooManyRequestError } from "youtube-transcript";
+import {
+  YoutubeTranscript,
+  YoutubeTranscriptNotAvailableLanguageError,
+  YoutubeTranscriptTooManyRequestError,
+} from "youtube-transcript";
 import { config } from "../../config.js";
 import type { Segment } from "../../transcripts/parse.js";
 
@@ -13,6 +17,16 @@ import type { Segment } from "../../transcripts/parse.js";
  * Both throw on a failure. The tool turns the error into its Output.
  */
 
+/** The captions in config.youtube.captionLanguage, or the first captions when the video has none in that language. */
+async function captionRows(videoId: string) {
+  try {
+    return await YoutubeTranscript.fetchTranscript(videoId, { lang: config.youtube.captionLanguage });
+  } catch (err) {
+    if (!(err instanceof YoutubeTranscriptNotAvailableLanguageError)) throw err;
+    return YoutubeTranscript.fetchTranscript(videoId);
+  }
+}
+
 /**
  * The library backend. On a 429 it waits and tries again, once for each wait
  * in config.youtube.retryWaitSeconds. The package gives offsets and durations
@@ -22,7 +36,7 @@ export async function viaLibrary(videoId: string): Promise<Segment[]> {
   const waits = config.youtube.retryWaitSeconds;
   for (let attempt = 0; ; attempt++) {
     try {
-      const rows = await YoutubeTranscript.fetchTranscript(videoId);
+      const rows = await captionRows(videoId);
       return rows.map((r) => {
         const start = r.offset / 1000;
         return {

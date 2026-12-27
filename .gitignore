@@ -16,3 +16,6 @@ dist/
 # The Render build puts Litestream and rclone in bin/. On Render, the database is in data/.
 /bin/
 /data/
+
+# The marketing and SEO notes are private. Git does not track them.
+/docs/marketing/

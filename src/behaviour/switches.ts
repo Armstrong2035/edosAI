@@ -16,3 +16,8 @@ export const ENABLE_RETRY = true;
 // false locks the Research screen, and /api/intel refuses each request.
 // The scans use Apify credits, so Research stays locked until it is ready for users.
 export const ENABLE_RESEARCH = false;
+
+// The try on the landing page: a visitor with no account pastes a YouTube link, and the
+// arc finder finds the ideas of the talk. false closes the try, and the landing page
+// sends the visitor to "Create account" with the link. The daily limits are in src/app.config.ts.
+export const ENABLE_TRY = true;

@@ -3,10 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edos | Transcripts in, carousels out</title>
-<meta name="description" content="Paste a transcript or a YouTube link. Edos finds each idea in your talk and turns the ideas you approve into carousels in your brand's style.">
+<!-- The title holds the phrase that people search for. The og:title keeps the short brand line for shares. -->
+<title>Transcript to Carousel for Talks, Sermons &amp; Videos | Edos</title>
+<meta name="description" content="Paste a transcript or a YouTube link. Edos finds every idea in your talk and turns each one into a carousel for Instagram and LinkedIn, in your brand's style.">
+<!-- Before it sends this page, src/server/publicRoutes.ts fills in the site address and the structured data. -->
+<link rel="canonical" href="{siteUrl}/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Edos">
+<meta property="og:url" content="{siteUrl}/">
 <meta property="og:title" content="Edos | Transcripts in, carousels out">
-<meta property="og:description" content="Paste a transcript or a YouTube link. Edos finds each idea in your talk and turns the ideas you approve into carousels in your brand's style.">
+<meta property="og:description" content="Paste a transcript or a YouTube link. Edos finds every idea in your talk and turns each one into a carousel for Instagram and LinkedIn, in your brand's style.">
+<!-- npm run social-card makes this image. -->
+<meta property="og:image" content="{siteUrl}/social-card.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Edos: Transcripts in. Carousels out. One line of a talk has a yellow mark, next to three slides of the carousel that Edos made from it.">
+<!-- X reads the title, the description and the image from the og tags. -->
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{structuredData}</script>
 <meta name="theme-color" content="#FFFFFF">
 <link rel="preload" href="fonts/space-grotesk-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
@@ -84,6 +99,45 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
 .hero-sub { display: grid; grid-template-columns: minmax(0, 52ch) auto; justify-content: start; gap: 28px 56px; align-items: center; margin-top: 32px; }
 .hero-sub > p { font-size: 20px; line-height: 1.5; color: var(--ink-2); }
 .cta { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; }
+
+/* The link box: the visitor pastes a YouTube link, and the app opens with it. */
+.try { width: min(100%, 480px); }
+.try label { font-size: 16px; font-weight: 600; }
+.try-row { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.try-row input {
+  flex: 1 1 220px; min-width: 0; min-height: 48px; padding: 0 14px;
+  font: inherit; font-size: 16px; color: var(--ink); background: var(--page);
+  border: 1px solid var(--rule); border-radius: var(--r-ctl);
+}
+.try-row input::placeholder { color: var(--muted); }
+.try-row input[aria-invalid="true"] { border-color: #C42B1C; }
+.try-row .btn { border: 0; cursor: pointer; font-family: inherit; }
+.try-err { font-size: 14px; font-weight: 500; color: #C42B1C; }
+.try .micro { text-wrap: pretty; }
+.try-row .btn:disabled { cursor: progress; opacity: .75; }
+.try-status { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--ink-2); }
+/* The flex display hides the effect of the hidden attribute, so this rule gives it back. */
+.try-status[hidden] { display: none; }
+.try-status::before {
+  content: ""; flex: none; width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--rule); border-top-color: var(--blue); animation: spin 900ms linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* The ideas of the visitor's own talk, from the try. */
+.try-result { margin-top: 48px; padding: 32px; border: 1px solid var(--rule); border-radius: var(--r-panel); background: var(--panel); }
+.try-result .eyebrow { margin-bottom: 12px; overflow-wrap: anywhere; }
+.try-result .try-result-title { font-size: clamp(28px, 3.6vw, 42px); line-height: 1.1; letter-spacing: -0.03em; max-width: none; }
+.try-result .try-result-title:focus { outline: none; }
+.try-ideas { list-style: none; margin: 28px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
+.try-ideas li { padding: 18px 20px; border: 1px solid var(--rule); border-radius: 12px; background: var(--page); }
+.try-ideas .idea-title { font-size: 20px; }
+.try-more { margin-top: 20px; color: var(--ink-2); }
+.try-next { margin-top: 28px; }
+@media (prefers-color-scheme: dark) {
+  .try-row input[aria-invalid="true"] { border-color: #FF8A80; }
+  .try-err { color: #FF8A80; }
+}
 
 .demo {
   display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
@@ -174,7 +228,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
 .fit-list dt { font-family: var(--display); font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
 .fit-list dd { margin: 0; color: var(--ink-2); font-size: 16px; }
 
-.themes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 32px 24px; margin-top: 56px; }
+.themes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px 24px; margin-top: 56px; }
 .theme { margin: 0; min-width: 0; }
 .mini { grid-auto-columns: 86%; gap: 8px; }
 .theme figcaption { margin-top: 14px; }
@@ -228,6 +282,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
 
 /* ---------- Smaller screens ---------- */
 @media (max-width: 980px) {
+  .hero-sub { grid-template-columns: minmax(0, 60ch); }
   .demo { grid-template-columns: 1fr; }
   .transcript { border-right: 0; border-bottom: 1px solid var(--rule); }
   .split, .costs, .own-design { grid-template-columns: 1fr; gap: 40px; }
@@ -242,6 +297,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
   .hero-sub > p { font-size: 18px; }
   .demo { margin-top: 44px; }
   .transcript, .idea { padding: 20px; }
+  .try-result { padding: 20px; }
   .strip { grid-auto-columns: 62%; }
   .section { padding: 72px 0; }
   .steps, .plans { grid-template-columns: 1fr; }
@@ -283,12 +339,22 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
       <p class="eyebrow">For your talks, sermons and videos</p>
       <h1 id="hero-title">Transcripts in.<br>Carousels out.</h1>
       <div class="hero-sub">
-        <p>Paste a transcript or a YouTube link. Edos finds each complete idea in it, with its timestamps. You approve the ideas you want, and Edos makes each one into a carousel in your brand's style.</p>
-        <div class="cta">
-          <a class="btn" href="/app#/signup">Make your first carousel</a>
-          <span class="micro">Plans from $9 a month.</span>
-        </div>
+        <p>Paste a transcript or a YouTube link. Edos finds each complete idea in it, with its timestamps. You approve the ideas you want, and Edos makes each one into a carousel in your brand's style, ready for Instagram and LinkedIn.</p>
+        <!-- The script finds the ideas here, with no account (POST /api/try). Without the script, the form opens the app with the link. -->
+        <form class="cta try" action="/app#/signup" method="get" novalidate data-try="try-hero-result">
+          <label for="try-hero">Try it free with a talk on YouTube</label>
+          <div class="try-row">
+            <input id="try-hero" name="youtube" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link" aria-describedby="try-hero-note" required>
+            <button class="btn" type="submit">Find the ideas</button>
+          </div>
+          <p class="try-status" role="status" hidden></p>
+          <p class="try-err" role="alert" hidden></p>
+          <span class="micro" id="try-hero-note">Free, with no account. Edos shows you the ideas in your talk.</span>
+          <a class="micro" href="/app#/signup">No video? Create an account and paste a transcript.</a>
+        </form>
       </div>
+
+      <div class="try-result" id="try-hero-result" hidden></div>
 
       <div class="demo">
         <figure class="transcript">
@@ -318,6 +384,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
           <div class="switch" role="group" aria-label="Show the carousel in a style">
             <button type="button" data-edition="3d_flyer" aria-pressed="true">3D Flyer</button>
             <button type="button" data-edition="2d_flyer" aria-pressed="false">2D Flyer</button>
+            <button type="button" data-edition="photo_flyer" aria-pressed="false">Photo</button>
             <button type="button" data-edition="shapes_flyer" aria-pressed="false">Shapes</button>
           </div>
 
@@ -419,7 +486,119 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
           </div>
           <figcaption>
             <h3>Revibe</h3>
-            <p>Bright slides with a picture for each point: 3D objects, flat 2D illustrations or simple shapes.</p>
+            <p>Bright slides with a picture for each point: 3D objects, flat 2D illustrations, AI photos or simple shapes.</p>
+            <p class="sample-of">Sample from a talk on audience growth</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Cinematic sample, 6 slides">
+            <img loading="lazy" src="themes/cinematic/cinematic/1.webp" width="540" height="675" alt="Cinematic, slide 1: Posting every day won&#x27;t grow you. The subtitle says: I posted every day for a year. Nothing changed.">
+            <img loading="lazy" src="themes/cinematic/cinematic/2.webp" width="540" height="675" alt="Slide 2: Each post steals from the last one.">
+            <img loading="lazy" src="themes/cinematic/cinematic/3.webp" width="540" height="675" alt="Slide 3: A close-up of the coach, who says: Your audience sees three of your posts a week. Make those three count.">
+            <img loading="lazy" src="themes/cinematic/cinematic/4.webp" width="540" height="675" alt="Slide 4: Busy is not the same as good. Before: seven quick posts that nobody saved. After: one clear idea that people sent to friends.">
+            <img loading="lazy" src="themes/cinematic/cinematic/5.webp" width="540" height="675" alt="Slide 5: A title card: Good ideas travel. Filler stays home.">
+            <img loading="lazy" src="themes/cinematic/cinematic/6.webp" width="540" height="675" alt="Slide 6: End credits: Post less. Say more.">
+          </div>
+          <figcaption>
+            <h3>Cinematic</h3>
+            <p>Film stills of one story between black bars, with subtitles, for a lesson told as scenes.</p>
+            <p class="sample-of">Sample from a talk on audience growth</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Comic Strip sample, 6 slides">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/1.webp" width="540" height="675" alt="Comic Strip, slide 1: My slides put the room to sleep!">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/2.webp" width="540" height="675" alt="Slide 2: Nobody waits for the point.">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/3.webp" width="540" height="675" alt="Slide 3: The mentor says: Say the point first. Then earn it with one story.">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/4.webp" width="540" height="675" alt="Slide 4: Point first, in three moves.">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/5.webp" width="540" height="675" alt="Slide 5: Click! If they leave early, they still leave with the point.">
+            <img loading="lazy" src="themes/comic_strip/comic_strip/6.webp" width="540" height="675" alt="Slide 6: Point first. Story second.">
+          </div>
+          <figcaption>
+            <h3>Comic Strip</h3>
+            <p>Comic pages with ink panels, captions and speech bubbles, for a lesson told as a story.</p>
+            <p class="sample-of">Sample from a talk on presenting</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Riso Zine sample, 6 slides">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/1.webp" width="540" height="675" alt="Riso Zine, slide 1: Start before you feel ready.">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/2.webp" width="540" height="675" alt="Slide 2: Ready never comes.">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/3.webp" width="540" height="675" alt="Slide 3: Your first ten things will be bad. Make them fast, and make them small.">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/4.webp" width="540" height="675" alt="Slide 4: Start this week, in three steps.">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/5.webp" width="540" height="675" alt="Slide 5: Done and shared beats perfect and hidden.">
+            <img loading="lazy" src="themes/riso_zine/riso_zine/6.webp" width="540" height="675" alt="Slide 6: Make the bad first one today.">
+          </div>
+          <figcaption>
+            <h3>Riso Zine</h3>
+            <p>Zine pages in two bright inks, with photos printed as a halftone.</p>
+            <p class="sample-of">Sample from a talk on making things</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Archive sample, 6 slides">
+            <img loading="lazy" src="themes/archive/archive/1.webp" width="540" height="675" alt="Archive, slide 1: She opened her first bakery at 52.">
+            <img loading="lazy" src="themes/archive/archive/2.webp" width="540" height="675" alt="Slide 2: Age 9. She bakes her first loaf with her grandmother.">
+            <img loading="lazy" src="themes/archive/archive/3.webp" width="540" height="675" alt="Slide 3: Age 23. She takes a bank job to pay the rent.">
+            <img loading="lazy" src="themes/archive/archive/4.webp" width="540" height="675" alt="Slide 4: Age 49. The bank lets her go after 26 years.">
+            <img loading="lazy" src="themes/archive/archive/5.webp" width="540" height="675" alt="Slide 5: Age 30, she counts other people&#x27;s money. Age 52, she sells out of bread by 10 a.m.">
+            <img loading="lazy" src="themes/archive/archive/6.webp" width="540" height="675" alt="Slide 6: Start at the age you are.">
+          </div>
+          <figcaption>
+            <h3>Archive</h3>
+            <p>Old photos from an album, with big labels and short captions, for a story year by year.</p>
+            <p class="sample-of">Sample from a talk on late starts</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Scrapbook sample, 6 slides">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/1.webp" width="540" height="675" alt="Scrapbook, slide 1: You forget most of what you hear.">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/2.webp" width="540" height="675" alt="Slide 2: Your phone is not a notebook.">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/3.webp" width="540" height="675" alt="Slide 3: The one-page rule.">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/4.webp" width="540" height="675" alt="Slide 4: You do not remember what you read. You remember what you write.">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/5.webp" width="540" height="675" alt="Slide 5: Try it this week, a checklist.">
+            <img loading="lazy" src="themes/scrapbook/scrapbook/6.webp" width="540" height="675" alt="Slide 6: Write it down.">
+          </div>
+          <figcaption>
+            <h3>Scrapbook</h3>
+            <p>Taped photos, torn paper titles and hand-written notes on a scrapbook page.</p>
+            <p class="sample-of">Sample from a talk on memory</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Whiteboard sample, 6 slides">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/1.webp" width="540" height="675" alt="Whiteboard, slide 1: Twenty minutes beats a whole weekend. A marker sketch of a person who plays a guitar, with a timer on the floor.">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/2.webp" width="540" height="675" alt="Slide 2: Skill grows while you sleep.">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/3.webp" width="540" height="675" alt="Slide 3: A little each day pulls away. A chart with two lines: 20 minutes a day, and one big weekend a month.">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/4.webp" width="540" height="675" alt="Slide 4: Two ways to practise: cram or drip.">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/5.webp" width="540" height="675" alt="Slide 5: Start tomorrow, in three steps.">
+            <img loading="lazy" src="themes/whiteboard/whiteboard/6.webp" width="540" height="675" alt="Slide 6: You do not need more time. You need a smaller start.">
+          </div>
+          <figcaption>
+            <h3>Whiteboard</h3>
+            <p>Marker titles, quick sketches, charts and sticky notes on a board, for a lesson told as a class.</p>
+            <p class="sample-of">Sample from a talk on learning a skill</p>
+          </figcaption>
+        </figure>
+
+        <figure class="theme">
+          <div class="mini" tabindex="0" role="region" aria-label="Swiss Design sample, 6 slides">
+            <img loading="lazy" src="themes/swiss/swiss/1.webp" width="540" height="675" alt="Swiss Design, slide 1: Posting every day won&#x27;t grow you.">
+            <img loading="lazy" src="themes/swiss/swiss/2.webp" width="540" height="675" alt="Slide 2: Each post steals from the last one. A bar chart of the reach of one post on each day of a week.">
+            <img loading="lazy" src="themes/swiss/swiss/3.webp" width="540" height="675" alt="Slide 3: Your followers can only see so much.">
+            <img loading="lazy" src="themes/swiss/swiss/4.webp" width="540" height="675" alt="Slide 4: 3x, the reach of a post that people save, against one that they only like.">
+            <img loading="lazy" src="themes/swiss/swiss/5.webp" width="540" height="675" alt="Slide 5: Seven a week, or three.">
+            <img loading="lazy" src="themes/swiss/swiss/6.webp" width="540" height="675" alt="Slide 6: Post less. Say more.">
+          </div>
+          <figcaption>
+            <h3>Swiss Design</h3>
+            <p>Big type on a strict grid in one colour, with charts that Edos draws from the numbers in your talk.</p>
             <p class="sample-of">Sample from a talk on audience growth</p>
           </figcaption>
         </figure>
@@ -483,7 +662,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
   <!-- The plans and costs come from src/credits/rates.ts. Change both together. -->
   <section class="section" id="pricing" aria-labelledby="pricing-title">
     <div class="wrap">
-      <h2 id="pricing-title">Unlimited standard carousels. AI art credits only for 3D &amp; 2D art.</h2>
+      <h2 id="pricing-title">Unlimited standard carousels. AI art credits only for AI art and photos.</h2>
       <p class="lede">Every plan includes finding ideas in talks, rewrites and standard carousels. AI art credits come with each plan, and credit packs add more. Unused plan credits roll over each month while your plan renews.</p>
 
       <div class="plans">
@@ -513,7 +692,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
       <div class="costs">
         <div>
           <h3>What each action costs</h3>
-          <p class="costs-note">Editorial Paper, Dark Editorial, Quote Cards and Revibe Shapes are standard styles. Every action is logged in your workspace ledger, and failed runs refund automatically.</p>
+          <p class="costs-note">Swiss Design, Editorial Paper, Dark Editorial, Quote Cards and Revibe Shapes are standard styles. Every action is logged in your workspace ledger, and failed runs refund automatically.</p>
         </div>
         <table class="cost-table">
           <thead><tr><th scope="col">What Edos does</th><th scope="col">Cost</th></tr></thead>
@@ -521,10 +700,10 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
             <tr><th scope="row">Find the ideas in a talk</th><td>Included</td></tr>
             <tr><th scope="row">Rewrite an idea from your note</th><td>Included</td></tr>
             <tr><th scope="row">One carousel in a standard style</th><td>Included (0 AI credits)</td></tr>
-            <tr><th scope="row">One carousel with 3D or 2D AI art (Revibe)</th><td>6 AI credits</td></tr>
-            <tr><th scope="row">One carousel with AI photos (Revibe Photo)</th><td>10 AI credits</td></tr>
+            <tr><th scope="row">One carousel with AI drawings (Revibe 3D &amp; 2D, Comic Strip, Whiteboard)</th><td>6 AI credits</td></tr>
+            <tr><th scope="row">One carousel with AI photos or film stills (Revibe Photo, Cinematic, Riso Zine, Archive, Scrapbook)</th><td>10 AI credits</td></tr>
             <tr><th scope="row">A new AI image for one slide or a 3D mascot</th><td>2 AI credits</td></tr>
-            <tr><th scope="row">A new AI photo for one slide</th><td>3 AI credits</td></tr>
+            <tr><th scope="row">A new AI photo or film still for one slide</th><td>3 AI credits</td></tr>
             <tr><th scope="row">Your edits, photo uploads, Shapes &amp; ZIP downloads</th><td>Included</td></tr>
           </tbody>
         </table>
@@ -541,6 +720,10 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
     <div class="wrap">
       <h2 id="faq-title">Before you paste your first talk</h2>
       <div class="faq">
+        <details>
+          <summary>Can I try Edos for free?</summary>
+          <p>Yes. Paste a YouTube link at the top of this page, and Edos shows you the ideas in your talk, with no account. Create an account to keep the ideas. Making carousels needs a plan, from $9 a month.</p>
+        </details>
         <details>
           <summary>What can I paste?</summary>
           <p>A transcript, a YouTube link or a short text. A text of 1,500 characters or more counts as a talk, and Edos finds the ideas in it. A shorter text makes one carousel. A talk needs at least 200 characters.</p>
@@ -563,7 +746,11 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
         </details>
         <details>
           <summary>What do I download?</summary>
-          <p>A .zip of PNG slides for each version. The theme styles make portrait 4:5 slides.</p>
+          <p>A .zip of PNG slides for each version. The theme styles make portrait 4:5 slides at 1080 x 1350 pixels, the size of an Instagram portrait post.</p>
+        </details>
+        <details>
+          <summary>Where can I post the slides?</summary>
+          <p>On Instagram, post them as a carousel. On LinkedIn, post them as a post with several images. Any site that takes images works too.</p>
         </details>
         <details>
           <summary>Does Edos post for me?</summary>
@@ -581,10 +768,18 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
     <div class="wrap">
       <h2 id="closing-title">Find the ideas in your last talk.</h2>
       <p class="lede">Paste a transcript or a YouTube link. You see every idea before Edos makes a carousel.</p>
-      <div class="cta">
-        <a class="btn" href="/app#/signup">Make your first carousel</a>
-        <span class="micro">Plans from $9 a month.</span>
-      </div>
+      <form class="cta try" action="/app#/signup" method="get" novalidate data-try="try-end-result">
+        <label for="try-end">Paste the YouTube link of your last talk</label>
+        <div class="try-row">
+          <input id="try-end" name="youtube" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link" aria-describedby="try-end-note" required>
+          <button class="btn" type="submit">Find the ideas</button>
+        </div>
+        <p class="try-status" role="status" hidden></p>
+        <p class="try-err" role="alert" hidden></p>
+        <span class="micro" id="try-end-note">Free, with no account. Edos shows you the ideas in your talk.</span>
+        <a class="micro" href="/app#/signup">No video? Create an account and paste a transcript.</a>
+      </form>
+      <div class="try-result" id="try-end-result" hidden></div>
     </div>
   </section>
 </main>
@@ -613,5 +808,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
     });
   })();
 </script>
+<!-- The try on the landing page: the visitor finds the ideas of a talk with no account. -->
+<script type="module" src="/landingTry.js"></script>
 </body>
 </html>

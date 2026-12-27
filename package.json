@@ -16,6 +16,7 @@
     "eval:review": "tsx scripts/eval-review.ts",
     "preview": "tsx scripts/preview-template.ts",
     "theme-previews": "tsx scripts/render-theme-previews.ts",
+    "social-card": "tsx scripts/render-social-card.ts",
     "check": "tsx scripts/check-template.ts",
     "import-html": "tsx scripts/import-html.ts",
     "match": "tsx scripts/match-template.ts",

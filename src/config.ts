@@ -28,7 +28,7 @@ import {
   WRITE_SLIDES_TEMPERATURE,
   WRITE_STUDY_TEMPERATURE,
 } from "./behaviour/models.js";
-import { ENABLE_RESEARCH, ENABLE_RETRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
+import { ENABLE_RESEARCH, ENABLE_RETRY, ENABLE_TRY, VISION_SAMPLE_RATE } from "./behaviour/switches.js";
 import { loadEnvFile } from "./envFile.js";
 
 // With no .env, the variables can still come from the shell.
@@ -99,6 +99,14 @@ export const config = {
   enableRetry: bool("ENABLE_RETRY", ENABLE_RETRY),
   enableResearch: bool("ENABLE_RESEARCH", ENABLE_RESEARCH),
 
+  // The try on the landing page. See tryIt in src/app.config.ts.
+  tryIt: {
+    enabled: bool("ENABLE_TRY", ENABLE_TRY),
+    perVisitorPerDay: Math.max(0, num("TRY_PER_VISITOR_PER_DAY", appConfig.tryIt.perVisitorPerDay)),
+    modelCallsPerDay: Math.max(0, num("TRY_MODEL_CALLS_PER_DAY", appConfig.tryIt.modelCallsPerDay)),
+    keepDays: Math.max(1, num("TRY_KEEP_DAYS", appConfig.tryIt.keepDays)),
+  },
+
   deepseek: {
     // Secret. The environment is the only source.
     apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
@@ -130,6 +138,7 @@ export const config = {
     /** "library" uses the youtube-transcript package. "apify" uses the karamelo actor. */
     captionsBackend: str("YT_CAPTIONS_BACKEND", appConfig.youtube.captionsBackend) as "library" | "apify",
     retryWaitSeconds: appConfig.youtube.retryWaitSeconds,
+    captionLanguage: str("YT_CAPTION_LANGUAGE", appConfig.youtube.captionLanguage),
     apifyTimeoutSeconds: appConfig.youtube.apifyTimeoutSeconds,
   },
 
@@ -162,6 +171,12 @@ export const config = {
     model: str("IMAGE_MODEL", IMAGE_MODEL),
     quality: str("IMAGE_QUALITY", IMAGE_QUALITY) as "low" | "medium" | "high",
     photoQuality: str("IMAGE_PHOTO_QUALITY", PHOTO_IMAGE_QUALITY) as "low" | "medium" | "high",
+  },
+
+  site: {
+    // The public address of the site, with no "/" at the end. The landing page, robots.txt and sitemap.xml
+    // give it to search engines. It is the address of Better Auth, so one setting changes both.
+    url: (process.env.BETTER_AUTH_URL?.trim() ?? "").replace(/\/+$/, ""),
   },
 
   auth: {

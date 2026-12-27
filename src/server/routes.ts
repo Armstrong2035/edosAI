@@ -38,8 +38,7 @@ import {
 } from "../pipeline/touchup.js";
 import { IDEA_REASON_CHARS, MAX_FEEL_CHARS, MAX_SOURCE_CHARS, MIN_SOURCE_CHARS } from "../behaviour/limits.js";
 import { TOOLS } from "../tools/registry.js";
-import type { YoutubeErrorCode } from "../tools/fetch_youtube_transcript/tool.js";
-import { cleanRanges, formatTime, parseTranscript, textOf, timesOf } from "../transcripts/parse.js";
+import { cleanRanges, formatTime, parseTranscript, textOf, timeText, timesOf } from "../transcripts/parse.js";
 import {
   type IdeaRecord,
   type Transcript,
@@ -62,6 +61,7 @@ import { normalizeToneKey } from "../tones/store.js";
 import { ToneError } from "../tones/types.js";
 import { chargeCredits, getCreditSummary, refundCharge } from "../credits/store.js";
 import { sendCreditError } from "./creditErrors.js";
+import { YOUTUBE_STATUS } from "./youtubeErrors.js";
 import { owned, ownedRun, ownedVariant, workspaceOf } from "./workspace.js";
 
 /**
@@ -280,16 +280,6 @@ api.get("/runs", (req, res) => {
 
 /* ------------------------------------------------------------ transcripts */
 
-/** The HTTP status for each error of the YouTube tool. */
-const YOUTUBE_STATUS: Record<YoutubeErrorCode, number> = {
-  bad_link: 400,
-  blocked: 429,
-  captions_off: 422,
-  unavailable: 422,
-  no_captions: 422,
-  failed: 502,
-};
-
 /**
  * Fetches the captions of a YouTube link. It returns timed transcript text
  * that the create form shows, so the person can split it like any other text.
@@ -317,9 +307,6 @@ function ideaInfo(runId: number) {
   const times = t ? timesOf(t.segments, idea.ranges) : { start: null, end: null };
   return { id: idea.id, kind: idea.kind, transcript_id: idea.source_id, position: idea.position, ...times, time_text: timeText(times) };
 }
-
-const timeText = (t: { start: number | null; end: number | null }) =>
-  t.start === null ? "" : `${formatTime(t.start)}–${formatTime(t.end)}`;
 
 function ideaOut(t: Transcript, i: IdeaRecord) {
   const times = timesOf(t.segments, i.ranges);

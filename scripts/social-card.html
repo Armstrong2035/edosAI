@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edos share card</title>
+<!--
+  The picture that social sites show for a link to the landing page.
+  scripts/render-social-card.ts renders this page at 1200 x 630 to public/social-card.jpg.
+  The colours, the fonts and the transcript line come from public/landing.html.
+-->
+<style>
+@font-face { font-family: "Space Grotesk"; src: url("../public/fonts/space-grotesk-latin-wght-normal.woff2") format("woff2"); font-weight: 300 700; }
+@font-face { font-family: "Inter"; src: url("../public/fonts/inter-latin-wght-normal.woff2") format("woff2"); font-weight: 100 900; }
+
+:root {
+  --ink: #0E1116; --muted: #5A6170;
+  --page: #FFFFFF; --panel: #F2F3F6;
+  --marker: #FFE14D;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  width: 1200px; height: 630px; overflow: hidden;
+  background: var(--page); color: var(--ink);
+  font-family: "Inter", sans-serif; -webkit-font-smoothing: antialiased;
+}
+.card { display: grid; grid-template-columns: 660px 540px; height: 100%; }
+
+.words { display: flex; flex-direction: column; padding: 56px 40px 64px 72px; }
+.wordmark { font-family: "Space Grotesk", sans-serif; font-weight: 700; font-size: 34px; letter-spacing: -0.05em; }
+.eyebrow { margin: auto 0 18px; font-size: 22px; font-weight: 500; color: var(--muted); }
+h1 { margin: 0; font-family: "Space Grotesk", sans-serif; font-weight: 600; font-size: 80px; line-height: .98; letter-spacing: -0.048em; }
+.line { display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 14px; margin: 40px 0 0; font-size: 24px; line-height: 1.5; }
+.line span { text-wrap: balance; }
+.line time { padding-top: 2px; font-size: 21px; color: var(--muted); font-variant-numeric: tabular-nums; }
+mark {
+  color: var(--ink); background: var(--marker); padding: 1px 4px; border-radius: 2px;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+
+.slides { position: relative; background: var(--panel); }
+.slides img {
+  position: absolute; border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(14, 17, 22, .08), 0 22px 48px rgba(14, 17, 22, .20);
+}
+.slides .back { width: 272px; height: 340px; top: 158px; }
+.slides .left { left: 24px; transform: rotate(-8deg); }
+.slides .right { left: 244px; transform: rotate(8deg); }
+.slides .front { width: 320px; height: 400px; top: 115px; left: 110px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="words">
+    <div class="wordmark">edos</div>
+    <p class="eyebrow">For your talks, sermons and videos</p>
+    <h1>Transcripts in.<br>Carousels out.</h1>
+    <p class="line"><time>12:51</time><span><mark>It doesn't. It rewards posts that people finish.</mark></span></p>
+  </div>
+  <div class="slides">
+    <img class="back left" src="../public/themes/revibe/3d_flyer/4.webp" alt="">
+    <img class="back right" src="../public/themes/revibe/3d_flyer/5.webp" alt="">
+    <img class="front" src="../public/themes/revibe/3d_flyer/1.webp" alt="">
+  </div>
+</div>
+</body>
+</html>

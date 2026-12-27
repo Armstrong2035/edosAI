@@ -36,6 +36,12 @@ export interface AppConfig {
      * connector.
      */
     retryWaitSeconds: number[];
+    /**
+     * The library backend asks for the captions in this language first. A video with
+     * no captions in it gives its first captions. The first captions of a talk with
+     * many translations can be in any language: for a TED talk, they are Afrikaans.
+     */
+    captionLanguage: string;
     /** The apify backend waits this many seconds for the actor run. */
     apifyTimeoutSeconds: number;
   };
@@ -73,6 +79,24 @@ export interface AppConfig {
     slotThreshold: number;
   };
 
+  /**
+   * The try on the landing page. A visitor with no account finds the ideas of a YouTube
+   * talk. Each new video costs one call of the arc finder, so the try has daily limits.
+   * The switch ENABLE_TRY in src/behaviour/switches.ts closes it.
+   */
+  tryIt: {
+    /** The tries of one visitor in 24 hours. One visitor is one IP address. */
+    perVisitorPerDay: number;
+    /**
+     * The calls of the arc finder for all visitors in 24 hours. A video that a visitor
+     * tried before uses the ideas of that try, with no new call, so it does not count.
+     * At the limit, the landing page sends the visitor to "Create account" with the link.
+     */
+    modelCallsPerDay: number;
+    /** A try that is older than this many days is deleted, claimed or not. */
+    keepDays: number;
+  };
+
   pipeline: {
     port: number;
     /** Concurrent variant jobs. One job covers content, render, and zip. */
@@ -89,6 +113,7 @@ export const appConfig: AppConfig = {
   youtube: {
     captionsBackend: "library",
     retryWaitSeconds: [30, 60, 120],
+    captionLanguage: "en",
     apifyTimeoutSeconds: 300,
   },
   intel: {
@@ -106,6 +131,11 @@ export const appConfig: AppConfig = {
   match: {
     threshold: 0.97,
     slotThreshold: 0.95,
+  },
+  tryIt: {
+    perVisitorPerDay: 3,
+    modelCallsPerDay: 100,
+    keepDays: 7,
   },
   pipeline: {
     port: 3000,

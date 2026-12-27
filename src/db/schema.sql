@@ -382,3 +382,25 @@ CREATE TABLE IF NOT EXISTS billing_fulfillments (
   credits      INTEGER NOT NULL,
   created_at   TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- A try on the landing page: the ideas that a visitor found in a YouTube talk, with no account.
+-- A claim copies a try into the workspace of an account as a transcript. Old tries are deleted.
+CREATE TABLE IF NOT EXISTS trials (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  token       TEXT NOT NULL UNIQUE,         -- the secret that the browser of the visitor keeps for the claim
+  visitor     TEXT NOT NULL,                -- a hash of the IP address of the visitor, for the daily limit
+  video_id    TEXT NOT NULL,
+  title       TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  timed       INTEGER NOT NULL DEFAULT 1,
+  segments    TEXT NOT NULL,                -- JSON [{start, end, text}]
+  sections    TEXT NOT NULL,                -- JSON map from the arc finder [{first, last, teaching, label}]
+  arcs        TEXT NOT NULL,                -- JSON [{title, central_idea, primary, context}]
+  reused      INTEGER NOT NULL DEFAULT 0,   -- 1 when the ideas came from another try of the video, with no model call
+  claimed_by  INTEGER REFERENCES workspaces(id),
+  source_id   INTEGER REFERENCES sources(id) ON DELETE SET NULL,
+  created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_trials_visitor ON trials(visitor, created_at);
+CREATE INDEX IF NOT EXISTS idx_trials_video ON trials(video_id, created_at);
