@@ -506,6 +506,37 @@ test("Editorial Paper, Dark Editorial and Quote Cards compile accessible, text-o
   }
 });
 
+test("a second style of the same theme takes a number, so no two styles of a workspace have the same name", () => {
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "edos-names-"));
+  const tmpTemplates = path.join(tmpRoot, "templates");
+  fs.cpSync(path.resolve("templates", "_fonts"), path.join(tmpTemplates, "_fonts"), { recursive: true });
+  try {
+    const names = new Set<string>();
+    const make = (fontPairing: string) => {
+      const parsed = parseBrandDirectionInput({ direction_id: "revibe", brand_name: "Atarodo", font_pairing_id: fontPairing });
+      const [bundle] = writeDirectionTemplates(parsed, { targetRootDir: tmpTemplates, nameTaken: (n) => names.has(n) });
+      const record = templateRecordFromDir(path.join(tmpTemplates, bundle!.slug));
+      names.add(record.name);
+      return record;
+    };
+
+    const first = make("bricolage_radio");
+    const second = make("archivo_radio");
+    const third = make("bricolage_radio");
+    assert.equal(first.name, "Atarodo — Revibe 3D");
+    assert.equal(second.name, "Atarodo — Revibe 3D (2)", "the schema.json on disk has the new name");
+    assert.equal(third.name, "Atarodo — Revibe 3D (3)");
+    assert.equal(new Set([first.slug, second.slug, third.slug]).size, 3);
+
+    // Another workspace has none of these names, so its first style keeps the plain name.
+    const parsed = parseBrandDirectionInput({ direction_id: "revibe", brand_name: "Atarodo" });
+    const [other] = writeDirectionTemplates(parsed, { targetRootDir: tmpTemplates, nameTaken: () => false });
+    assert.equal(other!.schema.name, "Atarodo — Revibe 3D");
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});
+
 test("surface textures default per theme and compile offline SVG data URIs with no network URLs", () => {
   assert.equal(parseBrandDirectionInput({ direction_id: "editorial_paper", brand_name: "A" }).surfaceTexture, "paper_grain");
   assert.equal(parseBrandDirectionInput({ direction_id: "dark_editorial", brand_name: "A" }).surfaceTexture, "paper_grain");

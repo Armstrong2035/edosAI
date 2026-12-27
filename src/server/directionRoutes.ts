@@ -6,7 +6,7 @@ import { MAX_PICTURE_BYTES } from "../behaviour/limits.js";
 import { config, imagesEnabled } from "../config.js";
 import { CREDIT_RATES } from "../credits/rates.js";
 import { chargeCredits, refundCharge } from "../credits/store.js";
-import { getTemplateBySlug, setTemplateWorkspace } from "../db/repo.js";
+import { getTemplateBySlug, listTemplates, setTemplateWorkspace } from "../db/repo.js";
 import {
   listDirections,
   listUpcomingDirections,
@@ -201,8 +201,11 @@ directionApi.post("/compile", async (req, res) => {
       }
     }
 
+    // A second style of the same theme takes a number, so that the two styles have different names.
+    const namesInUse = new Set(listTemplates(ws).map((t) => t.name));
     const bundles = writeDirectionTemplates(input, {
       slugTaken: (slug) => getTemplateBySlug(slug) !== null,
+      nameTaken: (name) => namesInUse.has(name),
     });
     syncTemplates();
     // A new folder syncs with no workspace. The styles go to the workspace that compiled them.

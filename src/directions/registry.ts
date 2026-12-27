@@ -141,6 +141,20 @@ function uniqueTemplateSlug(
 }
 
 /**
+ * A theme names each style "<brand> — <theme>". The app hides the brand part,
+ * so a second style of the same theme needs a number, such as "Revibe 3D (2)".
+ * Without it, the lists show two styles with the same name.
+ */
+function uniqueStyleName(wanted: string, nameTaken: (name: string) => boolean): string {
+  if (!nameTaken(wanted)) return wanted;
+  for (let n = 2; n <= 99; n++) {
+    const candidate = `${wanted} (${n})`;
+    if (!nameTaken(candidate)) return candidate;
+  }
+  throw new DirectionInputError(`Too many styles already have the name "${wanted}".`);
+}
+
+/**
  * The id of the option that the compile uses: the sent id when the direction
  * has it, or else its first option. The brand records this id, so that its
  * next style starts from the same choice.
@@ -232,10 +246,16 @@ export function parseBrandDirectionInput(raw: unknown): BrandDirectionInput {
 /**
  * Compiles and writes 1 or more brand templates to `templates/<slug>/`,
  * validating each compiled directory with `loadTemplateDir` before finishing.
+ * `nameTaken` tells if a style of the workspace already has a name.
  */
 export function writeDirectionTemplates(
   input: BrandDirectionInput,
-  options: { overwrite?: boolean; targetRootDir?: string; slugTaken?: (slug: string) => boolean } = {},
+  options: {
+    overwrite?: boolean;
+    targetRootDir?: string;
+    slugTaken?: (slug: string) => boolean;
+    nameTaken?: (name: string) => boolean;
+  } = {},
 ): CompiledTemplateBundle[] {
   const entry = DIRECTIONS[input.directionId];
   if (!entry) throw new DirectionInputError(`Unknown theme "${input.directionId}".`);
@@ -245,6 +265,10 @@ export function writeDirectionTemplates(
   const bundles = entry.compile(input, (_edition, suffix) =>
     uniqueTemplateSlug(rootDir, prefix, suffix, Boolean(options.overwrite), options.slugTaken),
   );
+  const { nameTaken } = options;
+  for (const bundle of bundles) {
+    if (nameTaken && bundle.schema.name) bundle.schema.name = uniqueStyleName(bundle.schema.name, nameTaken);
+  }
 
   const writtenDirs: string[] = [];
   try {
