@@ -183,6 +183,9 @@ export const config = {
     // The secret that signs the session cookies. resolveAuthSecret in src/server/auth.ts says when it is required.
     secret: process.env.BETTER_AUTH_SECRET?.trim() ?? "",
     baseUrl: process.env.BETTER_AUTH_URL?.trim() ?? "",
+    // The key of the Better Auth dashboard (the dash plugin of @better-auth/infra).
+    // dashboardEnabled in src/server/auth.ts says when the plugin runs.
+    dashboardApiKey: process.env.BETTER_AUTH_API_KEY?.trim() ?? "",
     google: {
       clientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
       clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "",

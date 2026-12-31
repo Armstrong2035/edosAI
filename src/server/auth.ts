@@ -1,5 +1,6 @@
 import type Database from "better-sqlite3";
 import type express from "express";
+import { dash } from "@better-auth/infra";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
@@ -50,17 +51,31 @@ function namesPublicHost(baseUrl: string): boolean {
 }
 
 /**
- * Returns the secret that signs the session cookies.
  * The server counts as deployed when NODE_ENV is "production" or when BETTER_AUTH_URL names a public host.
  * Some hosts do not set NODE_ENV, so the check also looks at BETTER_AUTH_URL.
- * A deployed server with no BETTER_AUTH_SECRET does not start.
+ */
+export function isDeployed(baseUrl: string, nodeEnv: string | undefined): boolean {
+  return nodeEnv === "production" || namesPublicHost(baseUrl);
+}
+
+/**
+ * Returns the secret that signs the session cookies.
+ * A deployed server (isDeployed) with no BETTER_AUTH_SECRET does not start.
  */
 export function resolveAuthSecret(auth: { secret: string; baseUrl: string }, nodeEnv: string | undefined): string {
   if (auth.secret) return auth.secret;
-  if (nodeEnv === "production" || namesPublicHost(auth.baseUrl)) {
+  if (isDeployed(auth.baseUrl, nodeEnv)) {
     throw new Error("BETTER_AUTH_SECRET must be set on a deployed server. Make one with: openssl rand -base64 32");
   }
   return LOCAL_DEV_SECRET;
+}
+
+/**
+ * The Better Auth dashboard runs only on a deployed server (isDeployed) with BETTER_AUTH_API_KEY.
+ * A local run and the tests read the same .env, and their accounts must not go to the live dashboard.
+ */
+export function dashboardEnabled(auth: { dashboardApiKey: string; baseUrl: string }, nodeEnv: string | undefined): boolean {
+  return auth.dashboardApiKey !== "" && isDeployed(auth.baseUrl, nodeEnv);
 }
 
 function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
@@ -83,6 +98,9 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
       enabled: true,
     },
     advanced: { ipAddress: AUTH_IP_ADDRESS },
+    ...(dashboardEnabled(config.auth, process.env.NODE_ENV)
+      ? { plugins: [dash({ apiKey: config.auth.dashboardApiKey })] }
+      : {}),
     ...(googleAuthEnabled
       ? {
           socialProviders: {

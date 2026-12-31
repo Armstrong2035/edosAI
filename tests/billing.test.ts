@@ -16,6 +16,8 @@ const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "edos-billing-"));
 process.env.DB_PATH = path.join(tmpDir, "test.db");
 process.env.STORAGE_DIR = path.join(tmpDir, "storage");
 process.env.BETTER_AUTH_URL = "https://edos.example";
+// The public address above makes this a deployed server. Without this line, the test accounts go to the live Better Auth dashboard.
+process.env.BETTER_AUTH_API_KEY = "";
 process.env.BACHS_API_KEY = "sk_sandbox_test_key";
 process.env.BACHS_WEBHOOK_SECRET = "whsec_test_secret_123";
 process.env.BACHS_PRODUCT_SOLO = "prod_solo_test";
