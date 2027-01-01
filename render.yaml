@@ -9,7 +9,12 @@ services:
     region: frankfurt
     buildCommand: bash scripts/render/build.sh
     startCommand: bash scripts/render/start.sh
+    # Render counts the redirect of "/" to the landing page as healthy.
     healthCheckPath: /
+    # The landing page in site/ is a separate static site, so a change to it does not deploy the app.
+    buildFilter:
+      ignoredPaths:
+        - site/**
     envVars:
       - key: NODE_VERSION
         value: 22.12.0
@@ -20,7 +25,8 @@ services:
         value: "1"
       - key: RENDER_CONCURRENCY
         value: "1"
-      # Render makes a random secret. BETTER_AUTH_URL comes from RENDER_EXTERNAL_URL in scripts/render/env.sh.
+      # Render makes a random secret. With no BETTER_AUTH_URL, scripts/render/env.sh uses RENDER_EXTERNAL_URL.
+      # With a domain, set BETTER_AUTH_URL to the address of the app (README.md, "The domain").
       - key: BETTER_AUTH_SECRET
         generateValue: true
       # Render asks for each value below when you make the Blueprint.
@@ -34,6 +40,9 @@ services:
         sync: false
       - key: SUPABASE_BUCKET
         value: edos
+      # The address of the landing page (site/ on Cloudflare). "/" sends visitors there.
+      - key: SITE_URL
+        sync: false
       - key: DEEPSEEK_API_KEY
         sync: false
       - key: OPENAI_API_KEY

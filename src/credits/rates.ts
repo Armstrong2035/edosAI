@@ -38,7 +38,7 @@ export type CreditAction =
 /**
  * Plan credits roll over each month while the plan renews. When the plan ends, the unused plan credits
  * expire. They come back if the workspace starts a plan again within this number of days. Credit
- * packs never expire. The FAQ of public/landing.html states this number too.
+ * packs never expire. The FAQ of site/index.html states this number too.
  */
 export const PLAN_CREDITS_COMEBACK_DAYS = 30;
 

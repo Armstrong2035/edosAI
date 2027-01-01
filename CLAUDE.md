@@ -140,3 +140,9 @@ Run these checks after a change. Each one must pass:
 - `npm test`: the rules of sections 11 and 12.
 - `npm run verify`: the validation layers, the prompts and the mocks.
 - `npm run check`: every template follows `TEMPLATE-CONTRACT.md`.
+
+## 14. Deploys
+
+AGENTS.md has the deploy steps: the landing page goes to Cloudflare with `cf deploy`, and the app goes to Render from `main`.
+
+@AGENTS.md

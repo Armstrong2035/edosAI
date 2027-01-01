@@ -27,6 +27,8 @@ process.env.DB_PATH = dbPath;
 process.env.DEEPSEEK_API_KEY = "";
 process.env.OPENAI_API_KEY = "";
 process.env.APIFY_TOKEN = "";
+// A local run: no landing page address, so "/" opens the app.
+process.env.SITE_URL = "";
 process.env.BETTER_AUTH_SECRET = "test-better-auth-secret-with-at-least-32-chars";
 // The claim moves the creators that a workspace follows, and the test reads them through the Research API.
 process.env.ENABLE_RESEARCH = "1";
@@ -215,11 +217,11 @@ test("unauthenticated API and storage requests return 401 while /api/me reports 
   assert.equal(dbLeak.status, 401);
 });
 
-test("a visitor at / sees the public landing page, and the app is at /app", async () => {
-  const landing = await anon.request("GET", "/");
-  assert.equal(landing.status, 200);
-  assert.match(landing.headers.get("content-type") ?? "", /text\/html/);
-  assert.match(await landing.text(), /href="\/app#\/signup"/);
+test("with no SITE_URL (a local run), / opens the app, and the app is at /app", async () => {
+  // The landing page is a separate site. With no address for it, "/" sends the visitor to the app.
+  const home = await fetch(`${base}/`, { redirect: "manual" });
+  assert.equal(home.status, 302);
+  assert.equal(home.headers.get("location"), "/app");
 
   const appShell = await anon.request("GET", "/app");
   assert.equal(appShell.status, 200);

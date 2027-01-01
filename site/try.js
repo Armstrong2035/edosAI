@@ -6,9 +6,27 @@
 
    When the try is closed (ENABLE_TRY off, or the daily limit), the page
    sends the visitor to "Create account" with the link, as before the try.
+
+   The landing page and the app have different addresses. The build puts
+   the address of the app in <meta name="edos-app">, and the server of the
+   app accepts the wake request and the try from the address of the landing
+   page (src/server/siteOrigin.ts).
    ====================================================================== */
-import { appLinkFor, appLinkForTry } from "/landingHandoff.js";
-import { isYouTubeLink } from "/youtubeLink.js";
+// npm run site:build copies these two files from public/, because the app uses them too.
+import { appLinkFor, appLinkForTry } from "./landingHandoff.js";
+import { isYouTubeLink } from "./youtubeLink.js";
+
+const APP_URL = document.querySelector('meta[name="edos-app"]').content;
+
+/** The full address of a path in the app, for example "/app#/signup". */
+const inApp = (address) => new URL(address, APP_URL).href;
+
+// The free server of the app sleeps when nobody uses it, and it needs about a minute to start.
+// The page asks it to start now, so that it is ready when the visitor sends a link.
+fetch(inApp("/api/wake"), { cache: "no-store" }).catch((err) => {
+  // The try shows its own error if the server does not answer. This request only saves time.
+  console.warn(`Edos could not start the server of the app. ${err.message}`);
+});
 
 // The landing page shows this many ideas. The app shows all of them.
 const IDEAS_SHOWN = 5;
@@ -41,14 +59,14 @@ function errorFor(code, message, link) {
     case "captions_off":
       return {
         text: "This video has no captions, so Edos cannot read it. Try another video, or paste a transcript in the app.",
-        action: { href: "/app#/signup", label: "Create an account and paste a transcript" },
+        action: { href: inApp("/app#/signup"), label: "Create an account and paste a transcript" },
       };
     case "unavailable":
       return { text: "YouTube says that this video is not available. Check that the video is public." };
     case "blocked":
       return { text: "YouTube is busy right now. Try again in a few minutes." };
     case "try_limit":
-      return { text: "You used the free tries for today.", action: { href: appLinkFor(link), label: "Create an account to go on with this video" } };
+      return { text: "You used the free tries for today.", action: { href: inApp(appLinkFor(link)), label: "Create an account to go on with this video" } };
     default:
       return { text: message ? `${sentence(message)}.`.replace(/\.\.$/, ".") : "Edos could not finish. Try again in a minute." };
   }
@@ -85,9 +103,9 @@ function resultView(answer) {
 
   const next = el("div", "cta try-next");
   const go = el("a", "btn", "Make carousels from these ideas");
-  go.href = appLinkForTry(answer.token);
+  go.href = inApp(appLinkForTry(answer.token));
   const signIn = el("a", "micro", "I have an account. Sign in to keep these ideas.");
-  signIn.href = appLinkForTry(answer.token, true);
+  signIn.href = inApp(appLinkForTry(answer.token, true));
   next.append(
     go,
     el("span", "micro", "Next, you create an account to keep these ideas, and you pick a theme for your brand. Making carousels needs a plan, from $9 a month."),
@@ -144,7 +162,7 @@ function bindTry(form) {
     let answer;
     let failed;
     try {
-      const res = await fetch("/api/try", {
+      const res = await fetch(inApp("/api/try"), {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: link }),
@@ -159,7 +177,7 @@ function bindTry(form) {
     if (failed) {
       // A closed try still lets the visitor start: the app gets the transcript after "Create account".
       if (failed.code === "try_closed") {
-        location.assign(appLinkFor(link));
+        location.assign(inApp(appLinkFor(link)));
         return;
       }
       const shown = errorFor(failed.code, failed.error, link);

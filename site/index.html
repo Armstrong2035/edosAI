@@ -6,8 +6,10 @@
 <!-- The title holds the phrase that people search for. The og:title keeps the short brand line for shares. -->
 <title>Transcript to Carousel for Talks, Sermons &amp; Videos | Edos</title>
 <meta name="description" content="Paste a transcript or a YouTube link. Edos finds every idea in your talk and turns each one into a carousel for Instagram and LinkedIn, in your brand's style.">
-<!-- Before it sends this page, src/server/publicRoutes.ts fills in the site address and the structured data. -->
+<!-- npm run site:build fills in the site address, the app address and the structured data (site/build.ts). -->
 <link rel="canonical" href="{siteUrl}/">
+<!-- The address of the app. try.js reads it. -->
+<meta name="edos-app" content="{appUrl}">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Edos">
 <meta property="og:url" content="{siteUrl}/">
@@ -327,9 +329,9 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
       <a href="#themes">Themes</a>
       <a href="#pricing">Pricing</a>
     </nav>
-    <!-- The server sends this page at "/" and the app at "/app". -->
-    <a class="bar-signin" href="/app">Sign in</a>
-    <a class="btn btn-small" href="/app#/signup">Make your first carousel</a>
+    <!-- The app has its own address. The links and the try go there. -->
+    <a class="bar-signin" href="{appUrl}/app">Sign in</a>
+    <a class="btn btn-small" href="{appUrl}/app#/signup">Make your first carousel</a>
   </div>
 </header>
 
@@ -341,7 +343,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
       <div class="hero-sub">
         <p>Paste a transcript or a YouTube link. Edos finds each complete idea in it, with its timestamps. You approve the ideas you want, and Edos makes each one into a carousel in your brand's style, ready for Instagram and LinkedIn.</p>
         <!-- The script finds the ideas here, with no account (POST /api/try). Without the script, the form opens the app with the link. -->
-        <form class="cta try" action="/app#/signup" method="get" novalidate data-try="try-hero-result">
+        <form class="cta try" action="{appUrl}/app#/signup" method="get" novalidate data-try="try-hero-result">
           <label for="try-hero">Try it free with a talk on YouTube</label>
           <div class="try-row">
             <input id="try-hero" name="youtube" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link" aria-describedby="try-hero-note" required>
@@ -350,7 +352,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
           <p class="try-status" role="status" hidden></p>
           <p class="try-err" role="alert" hidden></p>
           <span class="micro" id="try-hero-note">Free, with no account. Edos shows you the ideas in your talk.</span>
-          <a class="micro" href="/app#/signup">No video? Create an account and paste a transcript.</a>
+          <a class="micro" href="{appUrl}/app#/signup">No video? Create an account and paste a transcript.</a>
         </form>
       </div>
 
@@ -710,7 +712,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
       </div>
 
       <div class="plans-cta">
-        <a class="btn" href="/app#/signup">Make your first carousel</a>
+        <a class="btn" href="{appUrl}/app#/signup">Make your first carousel</a>
         <span class="micro">Plans from $9 a month. *Fair-use monthly caps apply.</span>
       </div>
     </div>
@@ -768,7 +770,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
     <div class="wrap">
       <h2 id="closing-title">Find the ideas in your last talk.</h2>
       <p class="lede">Paste a transcript or a YouTube link. You see every idea before Edos makes a carousel.</p>
-      <form class="cta try" action="/app#/signup" method="get" novalidate data-try="try-end-result">
+      <form class="cta try" action="{appUrl}/app#/signup" method="get" novalidate data-try="try-end-result">
         <label for="try-end">Paste the YouTube link of your last talk</label>
         <div class="try-row">
           <input id="try-end" name="youtube" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Paste a YouTube link" aria-describedby="try-end-note" required>
@@ -777,7 +779,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
         <p class="try-status" role="status" hidden></p>
         <p class="try-err" role="alert" hidden></p>
         <span class="micro" id="try-end-note">Free, with no account. Edos shows you the ideas in your talk.</span>
-        <a class="micro" href="/app#/signup">No video? Create an account and paste a transcript.</a>
+        <a class="micro" href="{appUrl}/app#/signup">No video? Create an account and paste a transcript.</a>
       </form>
       <div class="try-result" id="try-end-result" hidden></div>
     </div>
@@ -787,7 +789,7 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
 <footer class="foot">
   <div class="wrap foot-in">
     <a class="wordmark" href="#main" aria-label="Edos, top of the page">edos</a>
-    <a href="/app">Sign in</a>
+    <a href="{appUrl}/app">Sign in</a>
     <span class="copyright">© 2026 Edos</span>
   </div>
 </footer>
@@ -809,6 +811,6 @@ h1, h2, h3 { margin: 0; font-family: var(--display); font-weight: 600; line-heig
   })();
 </script>
 <!-- The try on the landing page: the visitor finds the ideas of a talk with no account. -->
-<script type="module" src="/landingTry.js"></script>
+<script type="module" src="try.js"></script>
 </body>
 </html>

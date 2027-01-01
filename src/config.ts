@@ -174,15 +174,21 @@ export const config = {
   },
 
   site: {
-    // The public address of the site, with no "/" at the end. The landing page, robots.txt and sitemap.xml
-    // give it to search engines. It is the address of Better Auth, so one setting changes both.
-    url: (process.env.BETTER_AUTH_URL?.trim() ?? "").replace(/\/+$/, ""),
+    // The address of the landing page, with no "/" at the end. The landing page is a separate static site
+    // (site/, npm run site:build). The app sends "/" there, and /api/wake and the try accept calls from it.
+    // Empty on a local run: then "/" opens the app.
+    url: (process.env.SITE_URL?.trim() ?? "").replace(/\/+$/, ""),
+    // npm run site serves the landing page on this port, for a preview on this computer.
+    previewPort: num("SITE_PORT", 3001),
   },
 
   auth: {
     // The secret that signs the session cookies. resolveAuthSecret in src/server/auth.ts says when it is required.
     secret: process.env.BETTER_AUTH_SECRET?.trim() ?? "",
     baseUrl: process.env.BETTER_AUTH_URL?.trim() ?? "",
+    // The address that Render gives the service. When BETTER_AUTH_URL names the domain of the app,
+    // the app sends visitors from this address to the domain (src/server/appAddress.ts).
+    renderUrl: process.env.RENDER_EXTERNAL_URL?.trim() ?? "",
     // The key of the Better Auth dashboard (the dash plugin of @better-auth/infra).
     // dashboardEnabled in src/server/auth.ts says when the plugin runs.
     dashboardApiKey: process.env.BETTER_AUTH_API_KEY?.trim() ?? "",

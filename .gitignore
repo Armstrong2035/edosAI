@@ -19,3 +19,9 @@ dist/
 
 # The marketing and SEO notes are private. Git does not track them.
 /docs/marketing/
+
+# cf writes its Build Output and local state here.
+/site/.cloudflare/
+
+# Claude Code keeps personal settings here. The skills in .claude/skills/ are shared.
+.claude/settings.local.json

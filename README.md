@@ -34,7 +34,8 @@ npm install
 npx playwright install chromium     # once
 cp .env.example .env                # optional — runs without it
 
-npm start                           # landing page on http://localhost:3000, app on http://localhost:3000/app
+npm start                           # the app on http://localhost:3000/app
+npm run site                        # the landing page on http://localhost:3001 (optional)
 ```
 
 With no `DEEPSEEK_API_KEY` the app runs in **mock mode**: content is derived from your input
@@ -875,11 +876,76 @@ key only in Render.
    endpoint, the region and the two keys, and your DeepSeek and OpenAI keys.
 3. Deploy. The first build takes several minutes, because it downloads Chromium.
 
-Render makes `BETTER_AUTH_SECRET`. `BETTER_AUTH_URL` is the address that Render gives the service.
+Render makes `BETTER_AUTH_SECRET`. `BETTER_AUTH_URL` is the address that Render gives the service,
+until you set a domain (see "The domain" below).
+
+In **Settings > Build Filters** of the service, add `site/**` to the ignored paths. Then a change
+to the landing page does not deploy the app again. `render.yaml` has the same filter.
+
+### The landing page on Cloudflare
+
+The landing page is a separate static site in `site/`: an assets-only Cloudflare Worker with the
+name `edos-site`. It does not sleep, so it opens at once. When it opens, it asks the app server to
+start (`GET /api/wake`). `site/cloudflare.config.ts` has its settings, and the cf CLI deploys it.
+
+The cf CLI needs Node.js 22.19 or later. Install it once, and sign in once:
+
+```bash
+npm install -g cf
+cf auth login
+cd site && npm install       # cloudflare.config.ts imports cf/config
+```
+
+To deploy:
+
+1. At the root of the repo, build the page with the two addresses:
+   `SITE_URL=https://edosapp.com APP_URL=<the address of the app> npm run site:build`
+2. `cd site`
+3. `cf deploy ../dist/site`
+
+Run cf only in `site/`. In a folder with no `cloudflare.config.ts`, cf starts its automatic setup,
+which installs packages and changes files.
+
+### The domain
+
+The landing page is at the root of the domain, and the app is on the `app` subdomain:
+`edosapp.com` and `app.edosapp.com`. The domain `edosapp.com` is a zone in Cloudflare, and the
+Worker `edos-site` has the custom domains `edosapp.com` and `www.edosapp.com`.
+
+The zone has two more settings. The app allows the calls of the landing page only from `SITE_URL`
+(`https://edosapp.com`), so the landing page must have one address:
+
+- A Redirect Rule sends `www.edosapp.com` to `https://edosapp.com`, with the same path and query.
+- **Always Use HTTPS** is on, so no visitor sees the page at `http://`.
+
+1. At Namecheap, where the domain is registered, change the nameservers to the two that the
+   Cloudflare zone shows. If DNSSEC is on at Namecheap, turn it off first.
+2. Wait until Cloudflare shows the zone as active. Then `edosapp.com` shows the landing page.
+3. In the Render service, add `app.edosapp.com` as a custom domain.
+4. In the Cloudflare DNS, add a CNAME record: the name `app`, the target `edosai.onrender.com`,
+   and the proxy status **DNS only**. Render must see the requests to verify the domain and make
+   its certificate.
+5. Wait until Render shows the domain as verified.
+
+**Caution:** a sign-in belongs to one address. After the next step, people who signed in at the
+old address must sign in again.
+
+6. In the Render service, set `BETTER_AUTH_URL` to `https://app.edosapp.com` and `SITE_URL` to
+   `https://edosapp.com`. Render deploys again.
+7. Build the landing page again with `APP_URL=https://app.edosapp.com`, and deploy it with cf.
+
+8. In the Better Auth dashboard, change the address of the app to `https://app.edosapp.com/api/auth`.
+   If the Render log then shows `[Dash] API key hash mismatch`, put the new key in `BETTER_AUTH_API_KEY`.
+
+After step 6, `/` on the app sends visitors to the landing page. A page at the old `onrender.com`
+address goes to the same path on `app.edosapp.com` (`src/server/appAddress.ts`), because Better Auth
+accepts a sign-in only at `BETTER_AUTH_URL`. A POST to the old address stays there, so a webhook
+that names it keeps working.
 
 ### Limits of the free setup
 
-- After a sleep, the first visitor waits while the service starts and restores the data.
+- After a sleep, the first visitor of the app waits while the service starts and restores the
+  data. The landing page does not sleep, and it starts the service when it opens.
 - A normal stop sends every change. A crash can lose the changes of the last second and the files
   of the last minute. After a crash, the next instance waits up to 90 seconds before it starts,
   because the lease of the crashed instance must expire.
@@ -918,16 +984,23 @@ src/
   storage/                 path helpers, zip
   server/                  express API + static dashboard
     templateRoutes.ts      create / edit / preview / delete templates
-    publicRoutes.ts        the pages that search engines read: the landing page, robots.txt, sitemap.xml
+    publicRoutes.ts        the public routes of the app: / (to the landing page), robots.txt, /api/wake
+    siteOrigin.ts          lets the landing page call /api/wake and /api/try from its own address (CORS)
+    appAddress.ts          sends a page at the Render address to the domain of the app (BETTER_AUTH_URL)
     tryRoutes.ts           the try of the landing page (/api/try) and its claim
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
-public/
-  landing.html             the landing page at /. The server fills in the site address (BETTER_AUTH_URL)
+site/                      the landing page: a separate static site (a Cloudflare Worker)
+  index.html               the landing page. The build fills in SITE_URL, APP_URL and the structured data
+  try.js                   the try of the landing page: the ideas of a YouTube talk, with no account
   social-card.jpg          the picture that social sites show for a link to the landing page
+  buildSite.ts             the build: the page, robots.txt, sitemap.xml and the files from public/
+  build.ts                 npm run site:build: writes dist/site/ for the static host
+  serve.ts                 npm run site: a preview on http://localhost:3001, with the app on :3000
+  cloudflare.config.ts     the Cloudflare settings: the Worker name and the domains (cf deploy)
+public/
   index.html + app.js      dashboard: Create, My Carousels, Design and Research (hash routes)
   board.js                 the board of My Carousels: columns, talk labels and filter, "Show more"
   youtubeLink.js           the YouTube link rule, for the landing page and the app
-  landingTry.js            the try of the landing page: the ideas of a YouTube talk, with no account
   landingHandoff.js        what the landing page gives to the app: the token of a try, or a link
   app.css                  dashboard styles, from the v2 design export
   brands.js                the Styles screen of Design, and the main brand and the short style names
@@ -946,7 +1019,7 @@ scripts/
   eval.ts                  npm run eval
   eval-review.ts           npm run eval:review
   render-theme-previews.ts npm run theme-previews: the sample carousels of the theme form
-  render-social-card.ts    npm run social-card: renders social-card.html to public/social-card.jpg
+  render-social-card.ts    npm run social-card: renders social-card.html to site/social-card.jpg
   fixtures/typed-test-v1/  the typed test template that verify uses
   fixtures/theme-previews/ the sample copy, brand and art of each theme
 tests/                     npm test: the guards of src/behaviour/ and of the tools, the parser, the score
@@ -958,11 +1031,12 @@ evals/                     the reference arcs and the score; evals/README.md has
 | Route | Purpose |
 |---|---|
 | `GET /api/health` | Which content source and vision setting are live |
+| `GET /api/wake` | No account. 204. The landing page calls it when it opens, so that the server starts while the visitor reads. The landing page's address may call it (CORS) |
 | `GET /api/templates` | Templates with slot schemas and thumbnails. `group` is the brand name |
 | `GET /api/runs` | Past runs. Filters: `q`, `status`, `template`, `archetype` (a key or `auto`), `limit` |
 | `GET /api/transcripts` | The transcripts, with their `kind` (`arc` or `idea`) and the count of draft, approved and rejected arcs or ideas |
 | `POST /api/transcripts` | `{ input_text, template_ids?, variants? }`: find the arcs of a transcript as drafts → `{ id }` |
-| `POST /api/try` | No account. `{ url }`: find the arcs of a YouTube talk → `{ token, title, ideas }`. 429 `try_limit` at the limit of one visitor. 503 `try_closed` when `ENABLE_TRY` is off or at the daily limit of model calls |
+| `POST /api/try` | No account. The landing page's address (`SITE_URL`) may call it (CORS). `{ url }`: find the arcs of a YouTube talk → `{ token, title, ideas }`. 429 `try_limit` at the limit of one visitor. 503 `try_closed` when `ENABLE_TRY` is off or at the daily limit of model calls |
 | `POST /api/try/:token/claim` | Copy a try into the workspace as a transcript with its arcs → `{ id }`. A second claim by the same workspace returns the same id. 409 when another workspace has it |
 | `GET /api/transcripts/:id` | The transcript, its segments, its `kind`, its `sections` (the map, for arcs) and its arcs or ideas, with times and runs. An arc also has `context`, `context_text` and `context_time_text`. The `template_ids` of an arc are its own styles, or `null` for the styles of the transcript |
 | `PUT /api/transcripts/:id` | Change `title`, `template_ids` or `variants`. The reply has the arcs, because a new style list can clear the archetype of an arc |

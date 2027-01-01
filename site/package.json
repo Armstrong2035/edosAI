@@ -1,0 +1,9 @@
+{
+  "name": "edos-site",
+  "private": true,
+  "description": "The landing page of Edos, an assets-only Cloudflare Worker. cloudflare.config.ts has the settings and the deploy steps.",
+  "type": "module",
+  "devDependencies": {
+    "cf": "^1.4.0"
+  }
+}
