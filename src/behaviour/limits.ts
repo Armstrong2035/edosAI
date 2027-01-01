@@ -131,3 +131,12 @@ export const MAX_PICTURE_BYTES = 1024 * 1024;
 export const PICTURE_COLOR_COUNT = 5;
 // The longest note of the picture reader. The style form shows it.
 export const PICTURE_NOTE_CHARS = 200;
+
+// The answers of the MCP server (src/mcp/). An outside assistant reads them, so a long
+// list or many images would fill its context.
+// list_talks gives at most this many talks, and each column of get_board at most this many items.
+export const MCP_LIST_ITEMS = 20;
+// show_slides gives at most this many images, and at most this many bytes of images in total.
+// A slide over the rest of the budget is left out, and the answer says so.
+export const MCP_SLIDE_IMAGES = 12;
+export const MCP_IMAGE_BYTES = 6 * 1024 * 1024;

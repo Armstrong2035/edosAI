@@ -12,7 +12,15 @@ import {
   updateArchetype,
 } from "../archetypes/store.js";
 import { renderCodeArtDataUri, slidePaletteIndex, slotsForSlide, softLimitFor } from "../templates/inject.js";
-import { isCodeArtMode, isPhotoArtMode, type Archetype, type CoverOptionRecord, type SlotSchema, type TemplateRecord } from "../types.js";
+import {
+  isCodeArtMode,
+  isPhotoArtMode,
+  type Archetype,
+  type CoverOptionRecord,
+  type GenerationRun,
+  type SlotSchema,
+  type TemplateRecord,
+} from "../types.js";
 import fs from "node:fs";
 import { config, imagesEnabled, slideWriter, usingMockLLM, visionEnabled } from "../config.js";
 import { fitsEveryStyle, readStyleIds, sameStyles, stylesOf } from "../templates/styleList.js";
@@ -97,55 +105,60 @@ api.get("/credits", (req, res) => {
   res.json(getCreditSummary(workspaceOf(res), limit));
 });
 
-api.get("/templates", (_req, res) => {
-  res.json(
-    listTemplates(workspaceOf(res)).map((t) => ({
-      id: t.id,
-      slug: t.slug,
-      name: t.name,
-      group: t.slot_schema.group ?? null,
-      direction: t.slot_schema.direction ?? null,
-      visuals: t.slot_schema.visuals ?? null,
-      credit_cost: carouselCreditCost(t).credits,
-      is_premium: isPremiumImageTemplate(t),
-      // The slide editor shows the price of one new picture, and its hint for a photo or a cutout.
-      slide_image_cost: slideImageCreditCost(t.slot_schema.visuals?.mode).credits,
-      art_is_photo: isPhotoArtMode(t.slot_schema.visuals?.mode),
-      // Code draws the shapes and the charts, so a new one is free.
-      art_is_code: isCodeArtMode(t.slot_schema.visuals?.mode),
-      description: t.slot_schema.description ?? "",
-      kind: t.slot_schema.kind ?? "html",
-      width: t.width,
-      height: t.height,
-      min_slides: t.slot_schema.min_slides,
-      max_slides: t.slot_schema.max_slides,
-      slots: Object.entries(t.slot_schema.slots).map(([name, def]) => ({
-        name,
-        type: def.type,
-        soft_char_limit: def.soft_char_limit ?? null,
-        applies_to: def.applies_to,
-      })),
-      slide_types: t.slot_schema.slide_types
-        ? Object.entries(t.slot_schema.slide_types).map(([name, def]) => ({
-            name,
-            slots: def.slots,
-          }))
-        : null,
-      thumbnail_url: t.thumbnail_path ? versioned(`/storage/${t.thumbnail_path}`, toAbsolute(t.thumbnail_path)) : null,
-      // One image per slide type, or per role in an older style.
-      previews: previewKeys(t).map((k) => {
-        const file = previewFile(t.slug, k.key);
-        return {
-          key: k.key,
-          label: k.label,
-          slots: k.slots,
-          image_url: fs.existsSync(file)
-            ? versioned(`/storage/thumbnails/${t.slug}/${encodeURIComponent(path.basename(file))}`, file)
-            : null,
-        };
-      }),
+/** A style as the dashboard and the MCP server read it. */
+function styleOut(t: TemplateRecord) {
+  return {
+    id: t.id,
+    slug: t.slug,
+    name: t.name,
+    group: t.slot_schema.group ?? null,
+    direction: t.slot_schema.direction ?? null,
+    visuals: t.slot_schema.visuals ?? null,
+    credit_cost: carouselCreditCost(t).credits,
+    is_premium: isPremiumImageTemplate(t),
+    // The slide editor shows the price of one new picture, and its hint for a photo or a cutout.
+    slide_image_cost: slideImageCreditCost(t.slot_schema.visuals?.mode).credits,
+    art_is_photo: isPhotoArtMode(t.slot_schema.visuals?.mode),
+    // Code draws the shapes and the charts, so a new one is free.
+    art_is_code: isCodeArtMode(t.slot_schema.visuals?.mode),
+    description: t.slot_schema.description ?? "",
+    kind: t.slot_schema.kind ?? "html",
+    width: t.width,
+    height: t.height,
+    min_slides: t.slot_schema.min_slides,
+    max_slides: t.slot_schema.max_slides,
+    slots: Object.entries(t.slot_schema.slots).map(([name, def]) => ({
+      name,
+      type: def.type,
+      soft_char_limit: def.soft_char_limit ?? null,
+      applies_to: def.applies_to,
     })),
-  );
+    slide_types: t.slot_schema.slide_types
+      ? Object.entries(t.slot_schema.slide_types).map(([name, def]) => ({
+          name,
+          slots: def.slots,
+        }))
+      : null,
+    thumbnail_url: t.thumbnail_path ? versioned(`/storage/${t.thumbnail_path}`, toAbsolute(t.thumbnail_path)) : null,
+    // One image per slide type, or per role in an older style.
+    previews: previewKeys(t).map((k) => {
+      const file = previewFile(t.slug, k.key);
+      return {
+        key: k.key,
+        label: k.label,
+        slots: k.slots,
+        image_url: fs.existsSync(file)
+          ? versioned(`/storage/thumbnails/${t.slug}/${encodeURIComponent(path.basename(file))}`, file)
+          : null,
+      };
+    }),
+  };
+}
+
+export type StyleResponse = ReturnType<typeof styleOut>;
+
+api.get("/templates", (_req, res) => {
+  res.json(listTemplates(workspaceOf(res)).map(styleOut));
 });
 
 /* ------------------------------------------------------------ archetypes */
@@ -162,6 +175,8 @@ function archetypeOut(a: Archetype, templates: TemplateRecord[]) {
     }),
   };
 }
+
+export type FormatResponse = ReturnType<typeof archetypeOut>;
 
 api.get("/archetypes", (_req, res) => {
   const ws = workspaceOf(res);
@@ -358,6 +373,9 @@ function transcriptOut(t: Transcript, withIdeas: boolean) {
     ...(withIdeas ? { segments: t.segments, sections: t.sections, ideas: ideas.map((i) => ideaOut(t, i)) } : {}),
   };
 }
+
+export type IdeaResponse = ReturnType<typeof ideaOut>;
+export type TranscriptResponse = ReturnType<typeof transcriptOut>;
 
 /** The archetypes of the workspace that each style of a list can use. The model suggests only these. */
 function usableArchetypes(workspaceId: number, templateIds: number[]): Archetype[] {
@@ -828,8 +846,11 @@ api.post("/runs", (req, res) => {
 api.get("/runs/:id", (req, res) => {
   const run = ownedRun(res, Number(req.params.id));
   if (!run) return;
-  const ws = workspaceOf(res);
+  res.json(runOut(run, workspaceOf(res)));
+});
 
+/** A run with its versions, grouped by style, as the dashboard and the MCP server read it. */
+function runOut(run: GenerationRun, ws: number) {
   // Grouped by template — the results grid compares variants side by side.
   const byTemplate = new Map<number, ReturnType<typeof buildVariant>[]>();
 
@@ -845,7 +866,7 @@ api.get("/runs/:id", (req, res) => {
   }
 
   const talk = run.source_id ? getTranscript(run.source_id) : null;
-  res.json({
+  return {
     id: run.id,
     status: run.status,
     created_at: run.created_at,
@@ -878,8 +899,10 @@ api.get("/runs/:id", (req, res) => {
         variants,
       };
     }),
-  });
-});
+  };
+}
+
+export type RunResponse = ReturnType<typeof runOut>;
 
 /** The archetype a run used, in the shape the dashboard shows. Null when the model chose. */
 function archetypeInfo(workspaceId: number, key: string | null) {

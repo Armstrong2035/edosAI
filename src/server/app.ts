@@ -8,6 +8,7 @@ import { boardApi } from "./boardRoutes.js";
 import { brandApi } from "./brandRoutes.js";
 import { directionApi } from "./directionRoutes.js";
 import { intelApi } from "./intelRoutes.js";
+import { createMcpRouter } from "./mcpRoutes.js";
 import { publicPages } from "./publicRoutes.js";
 import { api } from "./routes.js";
 import { allowSiteOrigin } from "./siteOrigin.js";
@@ -20,7 +21,8 @@ import { createTryApi } from "./tryRoutes.js";
  * Builds the Express application with the move from the Render address to the domain of the app,
  * Better Auth, workspace-scoped API routes,
  * workspace-checked `/storage` serving, the try of the landing page (`/api/try`), the public
- * routes (`/`, robots.txt and `/api/wake`), the app at `/app`, and static dashboard files.
+ * routes (`/`, robots.txt and `/api/wake`), the MCP server at `/mcp` with its OAuth discovery
+ * documents and its connect pages, the app at `/app`, and static dashboard files.
  * The landing page itself is a separate static site (site/).
  */
 export function createApp(): express.Express {
@@ -43,6 +45,9 @@ export function createApp(): express.Express {
 
   // The Bachs signature covers the exact bytes of the body, so the webhook reads the body before express.json().
   app.post("/api/billing/webhook", ...billingWebhook);
+
+  // The MCP server and its sign-in pages. The MCP handler reads its own body, so it comes before express.json().
+  app.use(createMcpRouter());
 
   // Design exports arrive as base64 JSON, so the limit has to clear a large PNG.
   app.use(express.json({ limit: "30mb" }));

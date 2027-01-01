@@ -22,8 +22,9 @@ import { ROOT, SRC, importsOf, longTexts, relative, topLevelNames, tsFiles } fro
 
 const MANIFEST = path.join(SRC, "behaviour");
 
-// The code that calls a model. A prompt text there belongs in the manifest.
-const COVERED = [path.join(SRC, "llm"), path.join(SRC, "tools")];
+// The code that calls a model, and the MCP server, which an outside model reads.
+// A prompt text there belongs in the manifest.
+const COVERED = [path.join(SRC, "llm"), path.join(SRC, "tools"), path.join(SRC, "mcp")];
 
 // A text this long is a prompt.
 const LONG_TEXT = 200;

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect to Edos</title>
+<meta name="robots" content="noindex">
+<script>
+  // Set the theme before the first paint, as the app does (public/index.html), so that the page does not flash.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('edos2:theme'); } catch (e) {}
+    if (!t || t === 'system') t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', t);
+  })();
+</script>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-spin" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5"/></symbol>
+</defs></svg>
+<main id="main" class="auth-wrap">
+  <section class="card card-pad auth-card" aria-live="polite"><p class="muted">Loading…</p></section>
+</main>
+<script src="/connect.js"></script>
+</body>
+</html>

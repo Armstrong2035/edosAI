@@ -773,6 +773,88 @@ asks first.
 Without a DeepSeek key, the mock makes one section and cuts the segments into ideas of 8
 segments. Its rewrite follows the words "shorter" and "longer".
 
+## Use Edos from an assistant (MCP)
+
+Edos has an MCP server at `/mcp`. An assistant such as Claude uses Edos through it, so you do
+not have to open the app. The assistant can add a talk, review and approve the ideas, show the
+slides, change a slide and mark a carousel as posted.
+
+The address of the server is the address of the app with `/mcp`:
+
+- Now: `https://edosai.onrender.com/mcp`.
+- After the move to the domain: `https://app.edosapp.com/mcp`.
+- A local run: `http://localhost:3000/mcp`. Use `localhost`, not `127.0.0.1`, because each
+  token names one address.
+
+### Connect Claude
+
+In claude.ai, the Claude desktop app or the Claude phone app:
+
+1. Open Settings, then Connectors.
+2. Click "Add custom connector".
+3. Type the name `Edos` and the address of the server. Click "Add".
+4. Click "Connect". The sign-in page of Edos opens.
+5. Sign in with the email and the password of your Edos account.
+6. Click "Allow".
+
+In Claude Code:
+
+1. Run `claude mcp add --transport http edos https://edosai.onrender.com/mcp`.
+2. In Claude Code, type `/mcp`, choose `edos`, and sign in on the page that opens.
+
+The assistant stays connected for 30 days after its last use. Then it asks you to sign in again.
+
+### The tools
+
+| Tool | What it does | Credits |
+|---|---|---|
+| `get_account` | Shows the plan, the credits and the price of each action | No |
+| `list_styles` | Lists the styles of the workspace, with their ids | No |
+| `list_formats` | Lists the formats | No |
+| `add_talk` | Adds a talk from a YouTube link or a text, and finds its ideas | Yes |
+| `list_talks` | Lists the latest talks | No |
+| `get_talk` | Shows a talk and its ideas | No |
+| `edit_idea` | Changes the title, the main point, the text, the format or the styles of an idea | No |
+| `rewrite_idea` | Rewrites an idea as a note says | Yes |
+| `skip_idea` | Skips an idea, or brings it back | No |
+| `approve_idea` | Approves an idea. Edos then makes its carousel | Yes |
+| `make_carousel` | Makes a carousel from a short text, with no talk | Yes |
+| `get_board` | Shows the board: to review, making, ready to post and posted | No |
+| `get_carousel` | Shows a carousel, its versions and the text of each slide | No |
+| `show_slides` | Shows the images of the slides of one version | No |
+| `edit_slide` | Changes the text of one slide | No |
+| `redo_version` | Writes new words for one version | Yes |
+| `mark_posted` | Marks a carousel as posted, or not posted | No |
+
+"Yes" means that the action uses credits at the rates of the plan (`src/credits/rates.ts`). Most
+rates are 0 now. The rules of the app apply: the plan, the credits and the workspace of the
+account. The server tells the assistant to ask you before an action that uses credits, when you
+did not ask for that action.
+
+Each answer has a link to the page of the talk or the carousel in the app. To download a zip,
+open that link.
+
+### How the MCP server works
+
+- Better Auth is the OAuth server (the `mcp` plugin in `src/server/auth.ts`). An assistant
+  registers itself, and you allow it on the connect pages (`/connect/sign-in`,
+  `/connect/allow`).
+- An access token works for one hour, and only at `/mcp`. A refresh token works for 30 days.
+- Each tool calls the `/api` routes of the same server for the user of the token
+  (`src/server/internalAccess.ts`). Thus each rule of the app applies to the tools too.
+- `src/behaviour/prompts/mcp.ts` has the instructions of the server and the text of each tool.
+- `tests/mcp.test.ts` tests the registration, the sign-in, the tools and the borders.
+
+### Limits of the MCP server
+
+- When the free app sleeps, Render answers the first request with a 503. Send the request again
+  after about one minute.
+- The connect page has only the sign-in with email and password.
+- The app has no list of the connected assistants yet. To disconnect an assistant, remove its
+  connector in the assistant.
+- A token names the address of the app. After a change of `BETTER_AUTH_URL`, connect each
+  assistant again.
+
 ## Validation layers
 
 | Layer | Catches | Cost |
@@ -944,7 +1026,8 @@ The zone has two more settings. The app allows the calls of the landing page onl
 5. Wait until Render shows the domain as verified.
 
 **Caution:** a sign-in belongs to one address. After the next step, people who signed in at the
-old address must sign in again.
+old address must sign in again. Each assistant that uses the MCP server must connect again, with
+the new address (see "Use Edos from an assistant (MCP)").
 
 6. In the Render service, set `BETTER_AUTH_URL` to `https://app.edosapp.com` and `SITE_URL` to
    `https://edosapp.com`. Render deploys again.
@@ -1028,6 +1111,10 @@ src/
     siteOrigin.ts          lets the landing page call /api/wake and /api/try from its own address (CORS)
     appAddress.ts          sends a page at the Render address to the domain of the app (BETTER_AUTH_URL)
     tryRoutes.ts           the try of the landing page (/api/try) and its claim
+    mcpRoutes.ts           the MCP route (/mcp), its OAuth discovery documents and the connect pages
+    internalAccess.ts      the calls of the MCP tools to the /api routes of the same server
+  mcp/                     the MCP server for assistants such as Claude: the tools, their answers
+                           and the client of the /api routes
   templates/scaffold.ts    starter schema from an image (CLI and editor share it)
 site/                      the landing page: a separate static site (a Cloudflare Worker)
   index.html               the landing page. The build fills in SITE_URL, APP_URL and the structured data
@@ -1052,6 +1139,7 @@ public/
   newStyle.js              the New style screen: a direction, images of slides, or a clean background
   fonts/                   Inter, Space Grotesk and JetBrains Mono for the dashboard UI, with their OFL licences
   themes/<theme>/<style>/  the sample slides of the theme form (npm run theme-previews)
+  connect.html + connect.js the connect pages of the MCP server: sign in, and allow an assistant
   editor.html + editor.js  box editor: drag the text boxes of an image style, save (?slug= opens one)
   styles.css + editor.css  box editor styles (the old look, until stage 2+)
 scripts/
@@ -1096,6 +1184,7 @@ evals/                     the reference arcs and the score; evals/README.md has
 | `POST /api/variants/:id/rerun` | Run one finished variant again with new wording |
 | `POST /api/variants/:id/slides/:n/text` | `{ slots: { name: text } }`: new text for slots of slide `n` of a finished variant. The slide renders again. A slot that overflows → 422 with `code: "overflow"`, and nothing changes |
 | `POST /api/variants/:id/slides/:n/visual` | `{ slot, visual_brief?, image_base64? }`: a new 3D visual for an image slot of slide `n`, from the model or from an upload |
+| `POST /mcp` | The MCP server (streamable HTTP, with no session). It needs an OAuth access token for `/mcp`. With no token → 401 with the address of `/.well-known/oauth-protected-resource/mcp` |
 
 Archetypes:
 

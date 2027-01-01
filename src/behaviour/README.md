@@ -31,6 +31,9 @@ This folder holds everything that shapes how the AI behaves. There is one file f
     Strip style reaches each of its drawings. A Riso Zine photo gets the light that its two-ink
     halftone needs, a Scrapbook photo gets the light of its paper, and an Archive photo gets the
     print of its archive look.
+  - `mcp.ts`: an outside assistant, such as Claude, that uses Edos through the MCP server
+    (`src/mcp/`). It reads the instructions of the server and the description of each tool and
+    each input. Edos does not choose this model.
 
 To change how the AI behaves, change it here. Import each name from its own file, for example
 `import { MAX_IDEAS } from "../behaviour/limits.js"`. Never copy a value or a text into a module.

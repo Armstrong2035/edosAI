@@ -1,14 +1,18 @@
 import type Database from "better-sqlite3";
 import type express from "express";
 import { dash } from "@better-auth/infra";
+import { mcp } from "@better-auth/mcp";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { getMigrations } from "better-auth/db/migration";
 import { fromNodeHeaders, toNodeHandler } from "better-auth/node";
+import { jwt } from "better-auth/plugins";
 import { getWorkspace, workspaceForUser } from "../accounts/workspaces.js";
 import { getWorkspaceCredits } from "../credits/store.js";
 import { config, googleAuthEnabled } from "../config.js";
 import { immediateSqliteDialect } from "../db/immediateDialect.js";
 import { db } from "../db/index.js";
+import { CONNECT_ALLOW_PATH, CONNECT_SIGN_IN_PATH, appOrigin, mcpIssuer, mcpResource } from "../mcp/address.js";
+import { internalCallUser } from "./internalAccess.js";
 
 /**
  * Accounts and sessions (Better Auth on the shared SQLite database).
@@ -18,6 +22,9 @@ import { db } from "../db/index.js";
  *   methods are available, and which workspace owns the session.
  * - `requireWorkspace` guards every other `/api/*` and `/storage/*` route,
  *   attaching `res.locals.workspaceId` so `workspaceOf(res)` succeeds.
+ * - Better Auth is also the OAuth server of the MCP server (the mcp plugin). An MCP client such
+ *   as Claude registers itself, the person signs in and allows it on the connect pages, and the
+ *   client gets a token for the MCP route only (src/server/mcpRoutes.ts).
  */
 
 // The repo is public, so this secret is public too. A deployed server must never use it.
@@ -78,6 +85,27 @@ export function dashboardEnabled(auth: { dashboardApiKey: string; baseUrl: strin
   return auth.dashboardApiKey !== "" && isDeployed(auth.baseUrl, nodeEnv);
 }
 
+/**
+ * The OAuth server for MCP clients. The jwt plugin signs the access tokens, and each token names
+ * the MCP route as its resource, so the token works there and nowhere else.
+ */
+function mcpAuthPlugins(): NonNullable<BetterAuthOptions["plugins"]> {
+  return [
+    // A session gets no JWT header: only an MCP access token is a JWT.
+    jwt({ disableSettingJwtHeader: true, jwt: { issuer: mcpIssuer() } }),
+    mcp({
+      loginPage: CONNECT_SIGN_IN_PATH,
+      consentPage: CONNECT_ALLOW_PATH,
+      resource: mcpResource(),
+      // An MCP client registers itself. The person still signs in and allows each client.
+      allowDynamicClientRegistration: true,
+      allowUnauthenticatedClientRegistration: true,
+      // A client that runs on the computer of the person, such as Claude Code, uses a localhost callback.
+      clientRegistrationDefaultApplicationType: "infer",
+    }),
+  ];
+}
+
 function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
   const explicitBaseUrl = config.auth.baseUrl;
   return {
@@ -86,9 +114,11 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
     secret: resolveAuthSecret(config.auth, process.env.NODE_ENV),
     baseURL: explicitBaseUrl || {
       allowedHosts: ["localhost:*", "localhost", "127.0.0.1:*", "127.0.0.1"],
-      fallback: `http://localhost:${config.port}`,
+      fallback: appOrigin(),
       protocol: "http",
     },
+    // The jwt plugin would sign a JWT for any session at /token. Only the MCP access tokens are JWTs.
+    disabledPaths: ["/token"],
     ...(explicitBaseUrl
       ? {}
       : {
@@ -98,9 +128,10 @@ function buildAuthOptions(handle: Database.Database): BetterAuthOptions {
       enabled: true,
     },
     advanced: { ipAddress: AUTH_IP_ADDRESS },
-    ...(dashboardEnabled(config.auth, process.env.NODE_ENV)
-      ? { plugins: [dash({ apiKey: config.auth.dashboardApiKey })] }
-      : {}),
+    plugins: [
+      ...mcpAuthPlugins(),
+      ...(dashboardEnabled(config.auth, process.env.NODE_ENV) ? [dash({ apiKey: config.auth.dashboardApiKey })] : []),
+    ],
     ...(googleAuthEnabled
       ? {
           socialProviders: {
@@ -203,22 +234,28 @@ export const sessionRoute: express.RequestHandler = async (req, res, next) => {
   }
 };
 
+/**
+ * The user of a request: the user of an internal call from the MCP route (src/server/internalAccess.ts),
+ * or the user of the session cookie. Null when the request has neither.
+ */
+async function requestUser(auth: AuthInstance, req: express.Request) {
+  const internalUser = internalCallUser(req);
+  if (internalUser) return (await auth.$context).internalAdapter.findUserById(internalUser);
+  const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+  return session?.user ?? null;
+}
+
 /** Rejects unauthenticated requests with 401 and attaches `res.locals.workspaceId`. */
 export const requireWorkspace: express.RequestHandler = async (req, res, next) => {
   try {
-    const auth = await ensureAuth();
-    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
-    if (!session) {
+    const user = await requestUser(await ensureAuth(), req);
+    if (!user) {
       res.status(401).json({ error: "sign in to continue" });
       return;
     }
 
-    res.locals.user = session.user;
-    res.locals.workspaceId = workspaceForUser({
-      id: session.user.id,
-      name: session.user.name,
-      email: session.user.email,
-    });
+    res.locals.user = user;
+    res.locals.workspaceId = workspaceForUser({ id: user.id, name: user.name, email: user.email });
     next();
   } catch (err) {
     next(err);

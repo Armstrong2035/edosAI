@@ -965,6 +965,10 @@ dialog[open] { animation: dlg var(--dur-open) var(--ease-out); }
 .auth-div { display: flex; align-items: center; gap: var(--s3); font: 600 var(--fs-xs)/1 var(--font-body); letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .auth-div::before, .auth-div::after { content: ""; flex: 1; height: 1px; background: var(--border); }
 .auth-form { display: grid; gap: var(--s3); }
+/* The connect pages (public/connect.html): what an assistant can do with the account. */
+.connect-can { display: grid; gap: var(--s2); margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm); }
+.connect-can li { display: flex; gap: var(--s2); align-items: flex-start; }
+.connect-can .ic { color: var(--accent); margin-top: 1px; }
 .auth-form .btn-primary { width: 100%; margin-top: var(--s1); }
 .auth-note { padding: 10px 12px; border-radius: var(--r-ctl); background: var(--warn-bg); border: 1px solid var(--warn-line); color: var(--warn); font-size: var(--fs-sm); }
 
