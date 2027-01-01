@@ -1,0 +1,10 @@
+{
+  "name": "edos-wake",
+  "private": true,
+  "description": "The Worker in front of the app. It shows the page of Edos while Render wakes the free app. cloudflare.config.ts has the settings.",
+  "type": "module",
+  "devDependencies": {
+    "cf": "^1.4.0",
+    "wrangler": "^4.177.0"
+  }
+}

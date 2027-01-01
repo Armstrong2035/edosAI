@@ -18,11 +18,20 @@ The landing page (`site/`) is an assets-only Worker with the name `edos-site`, o
 2. Go to `site/`: `cd site`
 3. Deploy: `cf deploy ../dist/site`
 
-Run cf only in `site/`. cf reads `cloudflare.config.ts` from the folder where it runs. In a folder
+Run cf only in `site/` or `wake/`. cf reads `cloudflare.config.ts` from the folder where it runs. In a folder
 with no `cloudflare.config.ts`, cf starts its automatic setup, which installs packages and changes files.
 
-The address of the app is `https://edosai.onrender.com` until the switch to `app.edosapp.com`
-(README.md, "The domain"). After the switch, use `https://app.edosapp.com`.
+### The page while the app wakes up: Cloudflare, with the cf CLI
+
+The Worker `edos-wake` (`wake/`) is in front of the app on the route `app.edosapp.com/*`. While
+Render wakes the free app, it shows the page of Edos instead of the page of Render.
+
+1. Go to `wake/`: `cd wake`
+2. Deploy: `cf deploy`
+
+cf builds this Worker with the Wrangler package in `wake/`. Do not run Wrangler yourself.
+
+The address of the app is `https://app.edosapp.com` (README.md, "The domain").
 
 ### The app: Render, from `main`
 

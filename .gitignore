@@ -22,6 +22,7 @@ dist/
 
 # cf writes its Build Output and local state here.
 /site/.cloudflare/
+/wake/.cloudflare/
 
 # Claude Code keeps personal settings here. The skills in .claude/skills/ are shared.
 .claude/settings.local.json

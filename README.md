@@ -921,6 +921,10 @@ The zone has two more settings. The app allows the calls of the landing page onl
 1. At Namecheap, where the domain is registered, change the nameservers to the two that the
    Cloudflare zone shows. If DNSSEC is on at Namecheap, turn it off first.
 2. Wait until Cloudflare shows the zone as active. Then `edosapp.com` shows the landing page.
+
+**Caution:** add only `app.edosapp.com` to Render. If Render also has `edosapp.com` or
+`www.edosapp.com`, Render shows the app at those addresses instead of the landing page.
+
 3. In the Render service, add `app.edosapp.com` as a custom domain.
 4. In the Cloudflare DNS, add a CNAME record: the name `app`, the target `edosai.onrender.com`,
    and the proxy status **DNS only**. Render must see the requests to verify the domain and make
@@ -933,14 +937,37 @@ old address must sign in again.
 6. In the Render service, set `BETTER_AUTH_URL` to `https://app.edosapp.com` and `SITE_URL` to
    `https://edosapp.com`. Render deploys again.
 7. Build the landing page again with `APP_URL=https://app.edosapp.com`, and deploy it with cf.
-
-8. In the Better Auth dashboard, change the address of the app to `https://app.edosapp.com/api/auth`.
+8. In the Cloudflare DNS, set the proxy status of the `app` record to **Proxied**. Render allows this
+   after it shows the certificate as issued. The SSL/TLS mode of the zone must be **Full**.
+9. Deploy the Worker in front of the app (see "The page while the app wakes up" below).
+10. In the Better Auth dashboard, change the address of the app to `https://app.edosapp.com/api/auth`.
    If the Render log then shows `[Dash] API key hash mismatch`, put the new key in `BETTER_AUTH_API_KEY`.
 
 After step 6, `/` on the app sends visitors to the landing page. A page at the old `onrender.com`
 address goes to the same path on `app.edosapp.com` (`src/server/appAddress.ts`), because Better Auth
 accepts a sign-in only at `BETTER_AUTH_URL`. A POST to the old address stays there, so a webhook
 that names it keeps working.
+
+### The page while the app wakes up
+
+Render puts the free app to sleep after 15 minutes without visitors, and the app needs about a
+minute to start again. While it starts, Render answers a page request with its own loading page.
+The Worker `edos-wake` (`wake/`) shows the page of Edos instead. The page says why the visitor
+waits, shows the time, and opens the app when the app answers.
+
+The Worker has the route `app.edosapp.com/*`. It passes each request to Render unchanged. It
+changes only one answer: a 503 with the header `x-render-routing: hibernate-...` to a page request.
+`wake/handle.ts` has the rules, and `wake/wakePage.ts` has the page. The page looks like the
+landing page. The app is asleep, so the Worker gets the two fonts from the landing page
+(`/_wake/fonts/`, `wake/fonts.ts`).
+
+The route works only when the `app` DNS record has the proxy on (step 8 of "The domain").
+
+1. `cd wake && npm install` (once). cf uses Wrangler from this folder to build the Worker.
+2. `cf deploy`
+3. In the Cloudflare dashboard, set the route of `edos-wake` to **Fail open**. On the free plan, a
+   Worker has 100,000 requests a day. With **Fail open**, requests go to Render without the Worker
+   after that limit, so the app stays open.
 
 ### Limits of the free setup
 
@@ -997,6 +1024,11 @@ site/                      the landing page: a separate static site (a Cloudflar
   build.ts                 npm run site:build: writes dist/site/ for the static host
   serve.ts                 npm run site: a preview on http://localhost:3001, with the app on :3000
   cloudflare.config.ts     the Cloudflare settings: the Worker name and the domains (cf deploy)
+wake/                      the Worker in front of the app: the page of Edos while Render wakes the app
+  handle.ts                passes each request to Render, and changes only the loading page of Render
+  wakePage.ts              the page: why the visitor waits, the time, and the check that opens the app
+  fonts.ts                 the two fonts of the page, which the Worker gets from the landing page
+  cloudflare.config.ts     the Worker name and the route app.edosapp.com/* (cf deploy)
 public/
   index.html + app.js      dashboard: Create, My Carousels, Design and Research (hash routes)
   board.js                 the board of My Carousels: columns, talk labels and filter, "Show more"
