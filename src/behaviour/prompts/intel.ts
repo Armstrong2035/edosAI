@@ -6,6 +6,8 @@
  *   progression, visual design and CTA.
  * - `write_carousel_study` (DeepSeek) synthesizes a cohort of ranked posts and
  *   deconstructed outliers into a study and proposes Edos narrative archetypes.
+ * - `match_post` (OpenAI vision, or DeepSeek on the caption only) decides if one
+ *   post is what a research request looks for, such as "sermon recaps".
  */
 
 export const ANALYZE_CAROUSEL_VISION_PROMPT = `You analyze one high-performing social media post and its slide images in order.
@@ -199,3 +201,64 @@ Return JSON in this exact shape:
     { "kind": "hook", "rule": "Open with ...", "posts": [1, 4, 6] }
   ]
 }`;
+
+/**
+ * match_post: the research finder asks it of each post of an account. The
+ * request is the plain words of the researcher, such as "sermon recaps".
+ *
+ * A post that only names the topic must not count. Without this rule the
+ * model counts the announcement of a service as a recap of that service.
+ */
+const MATCH_POST_RULES = `- "match" is true only when the post itself is what the researcher looks for. A post that only names the topic is not a match. For example, an announcement of an event is not a recap of that event, and one quote from a talk is not a summary of that talk.
+- "confidence" is "high" when the post says it clearly, "medium" when the signs are strong but indirect, and "low" when you are not sure.
+- "reason" is one short sentence that names what you saw or read.`;
+
+export const MATCH_POST_VISION_PROMPT = `You decide if one social media post is what a researcher looks for.
+
+The researcher looks for: {request}
+
+The post:
+- Account: {author}
+- Slides in the post: {total_slides}. You see the first {shown_slides}, in order.
+- Caption: {caption}
+
+Read the words on the slides and the caption. Then decide.
+
+Rules:
+${MATCH_POST_RULES}
+- Base the answer on what you see and read, not on the name of the account.
+- "cover_text" is the words on slide 1, as you read them. Use "" when slide 1 has no words.
+
+Return JSON in this exact shape:
+{ "match": true, "confidence": "high", "reason": "One short sentence.", "cover_text": "The words on slide 1." }`;
+
+export const MATCH_POST_SCHEMA_NAME = "post_match";
+
+export const MATCH_POST_SCHEMA = {
+  type: "object",
+  properties: {
+    match: { type: "boolean" },
+    confidence: { type: "string", enum: ["high", "medium", "low"] },
+    reason: { type: "string" },
+    cover_text: { type: "string" },
+  },
+  required: ["match", "confidence", "reason", "cover_text"],
+  additionalProperties: false,
+} as const;
+
+export const MATCH_POST_TEXT_SYSTEM_PROMPT = `You decide if one social media post is what a researcher looks for. You read only the caption, because the slide images are not available. Return valid JSON only. No text outside the JSON object.`;
+
+export const MATCH_POST_TEXT_PROMPT = `The researcher looks for: {request}
+
+The post:
+- Account: {author}
+- Slides in the post: {total_slides} (you cannot see them)
+- Caption:
+{caption}
+
+Rules:
+${MATCH_POST_RULES}
+- When the caption does not say what the slides show, the confidence is "low".
+
+Return JSON in this exact shape:
+{ "match": true, "confidence": "high", "reason": "One short sentence." }`;

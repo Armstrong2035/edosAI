@@ -61,6 +61,7 @@ npm test                            # check the rules of src/behaviour/ and of t
 npm run eval -- --drafts            # score the arc finder against the reference arcs (calls DeepSeek)
 npm run eval:review                 # check the reference arcs in evals/ and write their review pages
 npm run study -- --queries "faith"  # scan TikTok, Instagram & YouTube carousels and write a study
+npm run research -- --handles "instagram:@cci_global" --find "sermon recaps"  # find the carousels of an account that match a request
 npm run import-html -- <folder> <slug>   # import designed HTML slides as a typed template
 npm run match -- <slug>             # compare an imported template with its original design
 npm run thumbs                      # re-render template thumbnails and style previews
@@ -565,6 +566,17 @@ The dashboard has three sections in the top bar, and a "New carousel" button:
   section Intelligence (`src/intel/`). Research is locked by default, because each scan uses
   Apify credits. Set `ENABLE_RESEARCH=1` on the server to open it.
 
+The research bot is a terminal command for the team: `npm run research`. It reads the posts of
+some accounts in a time range (12 months by default) and finds the carousels that match a
+request in plain words, for example "sermon recaps". For each carousel, `match_post` reads the
+first three slides and the caption. `MATCH_POST_VISION` picks the model that reads the slides:
+`deepseek` (the default, `DEEPSEEK_VISION_MODEL`) or `openai` (`VISION_MODEL`). With no key for
+that model, it reads only the caption. The
+report lists the sure matches with a link to each post, and a "Check by hand" list for the
+posts that the model was not sure of. It needs `APIFY_TOKEN`, and Apify charges for each post
+that it reads, so `--max` sets the most posts for each account. The report and `results.json`
+go to `storage/intel/finds/<time>/`. `npm run research -- --help` shows all the options.
+
 The owner workspace sees the status chips in the top bar. They show the live services:
 writing, 3D images and the design check. When Research is open, a chip also shows the
 research service. For the owner, the gear button at the right of the top bar shows the same
@@ -1001,7 +1013,8 @@ src/
   render/                  browser pool, auto-fit source, slide renderer, font guard,
                            previews (one image per slide type for the style cards)
   import/                  npm run import-html: strip, measure, wrap, write
-  intel/                   carousel intelligence: outlier ranking, slide cache, study runner
+  intel/                   carousel intelligence: outlier ranking, slide cache, study runner,
+                           research finder (npm run research) and its report
   match/                   npm run match: SSIM, heat map, side-by-side
   pipeline/                queue, per-variant job, run orchestration
   brands/                  brands: the field rules, the store and the operations that write

@@ -208,6 +208,21 @@ await record("write_slides: typed, brand writing style", "{}", () =>
 await record("rewrite_slot: roles, brand writing style", "Shorter text", () =>
   TOOLS.rewrite_slot({ inputText: input, schema: role.slot_schema, archetype: null, slideIndex: 2, slotName: "body", currentText: "A long body text here", targetChars: 12, writingStyle }),
 );
+const matchInput = {
+  request: "sermon recaps",
+  authorHandle: "cci_global",
+  caption: "Here are the key points from Sunday's message.",
+  totalSlides: 8,
+};
+// MATCH_POST_VISION is "deepseek", so DeepSeek reads the slides.
+await record(
+  "match_post: slides",
+  JSON.stringify({ match: true, confidence: "high", reason: "Slide 1 says Sermon Recap.", cover_text: "Sermon Recap" }),
+  () => TOOLS.match_post({ ...matchInput, imagePaths: [slideImage, slideImage] }),
+);
+await record("match_post: caption only", JSON.stringify({ match: true, confidence: "medium", reason: "The caption sums up a message." }), () =>
+  TOOLS.match_post({ ...matchInput, imagePaths: [] }),
+);
 
 const json =JSON.stringify(recorded, null, 2);
 fs.writeFileSync(outFile, json);

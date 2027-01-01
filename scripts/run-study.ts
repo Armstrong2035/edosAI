@@ -6,7 +6,7 @@
  */
 import fs from "node:fs";
 import { ownerWorkspaceId } from "../src/accounts/workspaces.js";
-import { INTEL_POSTS_PER_TARGET_DEFAULT, INTEL_TOP_OUTLIERS_DEFAULT } from "../src/behaviour/limits.js";
+import { INTEL_POSTS_PER_TARGET_DEFAULT, INTEL_POSTS_PER_TARGET_MAX, INTEL_TOP_OUTLIERS_DEFAULT } from "../src/behaviour/limits.js";
 import { closeDb } from "../src/db/index.js";
 import { installModelCallRecorder } from "../src/db/repo.js";
 import { executeStudy } from "../src/intel/runner.js";
@@ -82,7 +82,8 @@ async function main(): Promise<void> {
     useWatchlist,
     targets: fallbackTargets,
     queries,
-    maxPerTarget: Number(arg("max") || INTEL_POSTS_PER_TARGET_DEFAULT),
+    // The scan allows more posts for the research finder. A study keeps its own cap.
+    maxPerTarget: Math.min(INTEL_POSTS_PER_TARGET_MAX, Number(arg("max") || INTEL_POSTS_PER_TARGET_DEFAULT)),
     topOutliers: Number(arg("top") || INTEL_TOP_OUTLIERS_DEFAULT),
   });
 

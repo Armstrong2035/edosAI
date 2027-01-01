@@ -513,6 +513,21 @@ export interface ScrapedSocialPost {
   metrics: SocialMetrics;
 }
 
+/** How sure match_post is of its answer. */
+export type MatchConfidence = "high" | "medium" | "low";
+
+/** The answer of match_post: is one post what a research request looks for? */
+export interface PostMatch {
+  match: boolean;
+  confidence: MatchConfidence;
+  /** One short sentence: what the model saw or read. */
+  reason: string;
+  /** The words on slide 1, as the model read them. Empty when the model read only the caption. */
+  coverText: string;
+  /** True when the model read the slide images. False when it read only the caption. */
+  slidesRead: boolean;
+}
+
 export interface RankedSocialPost extends ScrapedSocialPost {
   engagementValue: number;
   /** Performance ratio against the creator's median (or platform cohort median). */

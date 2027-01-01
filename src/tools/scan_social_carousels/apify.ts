@@ -11,27 +11,88 @@ import {
 
 /**
  * Calls the configured Apify actors for TikTok Photo Mode, Instagram Sidecar
- * carousels, YouTube Community posts and YouTube videos/Shorts.
+ * carousels, YouTube Community posts and YouTube videos/Shorts. A failed actor
+ * or a run that stops early becomes a warning, and the other actors go on.
  */
 
+const APIFY_API = "https://api.apify.com/v2";
+// The longest wait that Apify allows in one status request.
+const APIFY_WAIT_SECONDS = 60;
+const RUNNING_STATUSES = new Set(["READY", "RUNNING", "TIMING-OUT", "ABORTING"]);
+
+export interface ActorRun {
+  items: Record<string, unknown>[];
+  /** Set when the run stopped before its end, so the items are only a part. */
+  partial: string | null;
+}
+
+async function apifyRequest(url: string, token: string, init: { method?: string; body?: string } = {}): Promise<unknown> {
+  const res = await fetch(url, {
+    method: init.method ?? "GET",
+    headers: { authorization: `Bearer ${token}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+    body: init.body,
+    signal: AbortSignal.timeout((APIFY_WAIT_SECONDS + 30) * 1000),
+  });
+  const raw = await res.text();
+  if (!res.ok) throw new Error(`Apify HTTP ${res.status} at ${new URL(url).pathname}: ${raw.slice(0, 200)}`);
+  return JSON.parse(raw) as unknown;
+}
+
+interface RunState {
+  id: string;
+  status: string;
+  defaultDatasetId: string;
+}
+
+function readRunState(body: unknown): RunState {
+  const data = (body as { data?: Record<string, unknown> } | null)?.data;
+  const id = typeof data?.id === "string" ? data.id : "";
+  const status = typeof data?.status === "string" ? data.status : "";
+  const defaultDatasetId = typeof data?.defaultDatasetId === "string" ? data.defaultDatasetId : "";
+  if (!id || !status || !defaultDatasetId) throw new Error("Apify returned a run with no id, status or dataset");
+  return { id, status, defaultDatasetId };
+}
+
+/**
+ * Starts one actor run, waits for its end, and reads its items. The sync
+ * endpoint of Apify stops after 300 seconds, and a scan of a year of posts
+ * takes longer, so this starts the run and asks for its status.
+ *
+ * At the config.intel.apifyTimeoutSeconds limit, it stops the run so that no
+ * more credits go to it, and it keeps the items that the run read.
+ */
 export async function runApifyActor(
   actorId: string,
   payload: Record<string, unknown>,
   token: string,
-): Promise<Record<string, unknown>[]> {
-  const url = `https://api.apify.com/v2/acts/${encodeURIComponent(actorId)}/run-sync-get-dataset-items?token=${encodeURIComponent(token)}`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(config.intel.apifyTimeoutSeconds * 1000),
-  });
-  const raw = await res.text();
-  if (!res.ok) {
-    throw new Error(`Apify ${actorId} HTTP ${res.status}: ${raw.slice(0, 200)}`);
+): Promise<ActorRun> {
+  const deadline = Date.now() + config.intel.apifyTimeoutSeconds * 1000;
+  let run = readRunState(
+    await apifyRequest(`${APIFY_API}/acts/${encodeURIComponent(actorId)}/runs`, token, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  );
+
+  let partial: string | null = null;
+  while (RUNNING_STATUSES.has(run.status)) {
+    const left = Math.ceil((deadline - Date.now()) / 1000);
+    if (left <= 0) {
+      await apifyRequest(`${APIFY_API}/actor-runs/${run.id}/abort`, token, { method: "POST" });
+      partial = `${actorId} did not finish in ${config.intel.apifyTimeoutSeconds} s, so the scan stopped it and kept the posts that it read`;
+      break;
+    }
+    const wait = Math.min(APIFY_WAIT_SECONDS, left);
+    run = readRunState(await apifyRequest(`${APIFY_API}/actor-runs/${run.id}?waitForFinish=${wait}`, token));
   }
-  const parsed: unknown = JSON.parse(raw);
-  return Array.isArray(parsed) ? (parsed as Record<string, unknown>[]) : [];
+  if (!partial && run.status !== "SUCCEEDED") {
+    partial = `${actorId} run ${run.id} ended with ${run.status}`;
+  }
+
+  const items = await apifyRequest(`${APIFY_API}/datasets/${run.defaultDatasetId}/items?clean=true&format=json`, token);
+  const list = Array.isArray(items) ? (items as Record<string, unknown>[]) : [];
+  if (partial && list.length === 0) throw new Error(partial);
+  return { items: list, partial };
 }
 
 function youtubeChannelUrl(handle: string): string {
@@ -47,13 +108,15 @@ export interface LiveScanParams {
   targets: IntelTargetAccount[];
   queries: string[];
   maxPerTarget: number;
+  /** YYYY-MM-DD. Only the Instagram actor stops at this date. The tool drops older posts of the other actors. */
+  newerThan: string | null;
   token: string;
 }
 
 export async function scanViaApify(
   params: LiveScanParams,
 ): Promise<{ posts: ScrapedSocialPost[]; warnings: string[]; attempted: number }> {
-  const tasks: Array<{ label: string; job: () => Promise<ScrapedSocialPost[]> }> = [];
+  const tasks: Array<{ label: string; job: () => Promise<{ posts: ScrapedSocialPost[]; partial: string | null }> }> = [];
   const handlesFor = (p: SocialPlatform) =>
     params.targets
       .filter((t) => t.platform === p)
@@ -70,7 +133,7 @@ export async function scanViaApify(
       tasks.push({
         label: "tiktok",
         job: async () => {
-          const items = await runApifyActor(
+          const run = await runApifyActor(
             config.intel.tiktokActor,
             {
               ...(profiles.length ? { profiles } : {}),
@@ -82,7 +145,7 @@ export async function scanViaApify(
             },
             params.token,
           );
-          return items.map(normalizeTikTokItem).filter((p): p is ScrapedSocialPost => p !== null);
+          return { posts: run.items.map(normalizeTikTokItem).filter((p): p is ScrapedSocialPost => p !== null), partial: run.partial };
         },
       });
     }
@@ -99,16 +162,17 @@ export async function scanViaApify(
       tasks.push({
         label: "instagram",
         job: async () => {
-          const items = await runApifyActor(
+          const run = await runApifyActor(
             config.intel.instagramActor,
             {
               directUrls,
               resultsType: "posts",
               resultsLimit: params.maxPerTarget,
+              ...(params.newerThan ? { onlyPostsNewerThan: params.newerThan } : {}),
             },
             params.token,
           );
-          return items.map(normalizeInstagramItem).filter((p): p is ScrapedSocialPost => p !== null);
+          return { posts: run.items.map(normalizeInstagramItem).filter((p): p is ScrapedSocialPost => p !== null), partial: run.partial };
         },
       });
     }
@@ -120,7 +184,7 @@ export async function scanViaApify(
       tasks.push({
         label: "youtube_community",
         job: async () => {
-          const items = await runApifyActor(
+          const run = await runApifyActor(
             config.intel.youtubeCommunityActor,
             {
               urls: channelUrls,
@@ -129,7 +193,7 @@ export async function scanViaApify(
             },
             params.token,
           );
-          return items.map(normalizeYoutubeCommunityItem).filter((p): p is ScrapedSocialPost => p !== null);
+          return { posts: run.items.map(normalizeYoutubeCommunityItem).filter((p): p is ScrapedSocialPost => p !== null), partial: run.partial };
         },
       });
     }
@@ -139,7 +203,7 @@ export async function scanViaApify(
       tasks.push({
         label: "youtube_videos",
         job: async () => {
-          const items = await runApifyActor(
+          const run = await runApifyActor(
             config.intel.youtubeActor,
             {
               ...(channelUrls.length ? { startUrls: channelUrls.map((url) => ({ url })) } : {}),
@@ -150,7 +214,7 @@ export async function scanViaApify(
             },
             params.token,
           );
-          return items.map(normalizeYoutubeVideoItem).filter((p): p is ScrapedSocialPost => p !== null);
+          return { posts: run.items.map(normalizeYoutubeVideoItem).filter((p): p is ScrapedSocialPost => p !== null), partial: run.partial };
         },
       });
     }
@@ -162,8 +226,10 @@ export async function scanViaApify(
 
   settled.forEach((res, idx) => {
     const label = tasks[idx]!.label;
-    if (res.status === "fulfilled") posts.push(...res.value);
-    else warnings.push(`${label}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`);
+    if (res.status === "fulfilled") {
+      posts.push(...res.value.posts);
+      if (res.value.partial) warnings.push(`${label}: ${res.value.partial}`);
+    } else warnings.push(`${label}: ${res.reason instanceof Error ? res.reason.message : String(res.reason)}`);
   });
 
   return { posts: dedupePosts(posts), warnings, attempted: tasks.length };

@@ -5,6 +5,7 @@ import * as findArcs from "./find_arcs/tool.js";
 import * as findIdeas from "./find_ideas/tool.js";
 import * as findWritingStyle from "./find_writing_style/tool.js";
 import * as generateSlideArt from "./generate_slide_art/tool.js";
+import * as matchPost from "./match_post/tool.js";
 import * as readPictureStyle from "./read_picture_style/tool.js";
 import * as refineIdea from "./refine_idea/tool.js";
 import * as rewriteSlot from "./rewrite_slot/tool.js";
@@ -44,6 +45,8 @@ export const TOOLS = {
   analyze_carousel: analyzeCarousel.run,
   find_writing_style: findWritingStyle.run,
   write_carousel_study: writeCarouselStudy.run,
+  // The research finder (npm run research): is one post what the research looks for?
+  match_post: matchPost.run,
 } as const;
 
 export type ToolName = keyof typeof TOOLS;

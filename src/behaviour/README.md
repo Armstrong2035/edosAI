@@ -20,6 +20,8 @@ This folder holds everything that shapes how the AI behaves. There is one file f
     chooses the fonts, the texture and the corners of a style. The code reads the colours.
   - `intel.ts`: the carousel intelligence module (OpenAI vision + DeepSeek). It deconstructs outlier carousels and writes cross-platform studies.
     It also finds the writing style of the top posts, as rules that the slide writer can follow.
+    It also decides if one post is what a research request looks for (`match_post`, for `npm run research`).
+    `models.ts` picks the model that reads the slides (`MATCH_POST_VISION`).
   - `visuals.ts`: the slide-art generator (3D objects, a 3D mascot, flat 2D illustrations, the
     comic ink drawings of Comic Strip, the marker sketches of Whiteboard, the photographs of
     Revibe Photo, Riso Zine and Scrapbook, the film stills of Cinematic, or the old photos of

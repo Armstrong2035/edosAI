@@ -12,6 +12,7 @@
     "build": "tsc -p tsconfig.json && node -e \"require('node:fs').cpSync('src/db/schema.sql', 'dist/db/schema.sql')\"",
     "generate": "tsx src/cli.ts",
     "study": "tsx scripts/run-study.ts",
+    "research": "tsx scripts/research.ts",
     "verify": "tsx scripts/verify-validation.ts",
     "prompts": "tsx scripts/record-prompts.ts",
     "eval": "tsx scripts/eval.ts",

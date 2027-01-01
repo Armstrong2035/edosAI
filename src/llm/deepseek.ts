@@ -3,6 +3,7 @@ import { LONG_MODEL_CALL_SECONDS, MODEL_ATTEMPTS, MODEL_CALL_SECONDS } from "../
 import { messageOf } from "../tools/contract.js";
 import { promptFingerprint, reportModelCall, type ModelToolName, type TokenUsage } from "./gateway.js";
 import { SchemaViolation, parseJsonLoose } from "./json.js";
+import { imageMimeOf } from "./imageType.js";
 
 /**
  * The DeepSeek gateway client. Tools call DeepSeek through this file only, so
@@ -20,6 +21,25 @@ export interface ChatOptions {
   temperature: number;
   maxTokens?: number;
 }
+
+/** The options of a call that shows the model images. */
+export interface VisionChatOptions extends ChatOptions {
+  /** A DeepSeek model that takes images, such as config.deepseek.visionModel. */
+  model: string;
+  /** False turns the reasoning of the model off. */
+  thinking: boolean;
+}
+
+/** A part of a message with images: a text, or one image as a data URL. */
+type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
+/** A message as it goes to DeepSeek. Only a vision call sends parts. */
+type WireMessage = ChatMessage | { role: "user"; content: ContentPart[] };
+
+/** The options of one call, after the defaults. */
+type CallOptions = ChatOptions & { model?: string; thinking?: boolean };
+
+const modelOf = (options: CallOptions): string => options.model ?? config.deepseek.model;
 
 interface DeepSeekUsage {
   prompt_tokens?: number;
@@ -68,9 +88,9 @@ class EmptyReplyError extends Error {
 }
 
 async function sendChat(
-  messages: ChatMessage[],
+  messages: WireMessage[],
   jsonMode: boolean,
-  options: ChatOptions,
+  options: CallOptions,
 ): Promise<RawReply> {
   const seconds = options.maxTokens ? LONG_MODEL_CALL_SECONDS : MODEL_CALL_SECONDS;
   const started = performance.now();
@@ -81,11 +101,12 @@ async function sendChat(
       authorization: `Bearer ${config.deepseek.apiKey}`,
     },
     body: JSON.stringify({
-      model: config.deepseek.model,
+      model: modelOf(options),
       messages,
       temperature: options.temperature,
       ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       ...(options.maxTokens ? { max_tokens: options.maxTokens } : {}),
+      ...(options.thinking === false ? { thinking: { type: "disabled" } } : {}),
     }),
     signal: AbortSignal.timeout(seconds * 1000),
   });
@@ -116,7 +137,7 @@ async function sendChat(
 }
 
 function recordFailure(
-  options: ChatOptions,
+  options: CallOptions,
   fingerprint: string,
   attempt: number,
   started: number,
@@ -126,7 +147,7 @@ function recordFailure(
     reportModelCall({
       tool: options.tool,
       provider: "deepseek",
-      requestedModel: config.deepseek.model,
+      requestedModel: modelOf(options),
       responseModel: err.meta.responseModel,
       systemFingerprint: err.meta.systemFingerprint,
       temperature: options.temperature,
@@ -142,7 +163,7 @@ function recordFailure(
   reportModelCall({
     tool: options.tool,
     provider: "deepseek",
-    requestedModel: config.deepseek.model,
+    requestedModel: modelOf(options),
     responseModel: null,
     systemFingerprint: null,
     temperature: options.temperature,
@@ -169,7 +190,7 @@ export async function chat(messages: ChatMessage[], options: ChatOptions): Promi
   reportModelCall({
     tool: options.tool,
     provider: "deepseek",
-    requestedModel: config.deepseek.model,
+    requestedModel: modelOf(options),
     responseModel: reply.responseModel,
     systemFingerprint: reply.systemFingerprint,
     temperature: options.temperature,
@@ -191,10 +212,38 @@ export async function chat(messages: ChatMessage[], options: ChatOptions): Promi
  * `lastAttempt` tells `parse` that no call comes after this one. So a step
  * can ask again for a reply that is usable but weak, and keep it at the end.
  */
-export async function chatJson<T>(
+export function chatJson<T>(
   messages: ChatMessage[],
   parse: (raw: unknown, lastAttempt: boolean) => T,
   options: ChatOptions,
+): Promise<T> {
+  return jsonCall(messages, parse, options);
+}
+
+/**
+ * One JSON call that shows the model images, in slide order, before the
+ * prompt. It reads the reply, calls again and reports like chatJson.
+ */
+export function visionChatJson<T>(
+  imagesBase64: string[],
+  prompt: string,
+  parse: (raw: unknown, lastAttempt: boolean) => T,
+  options: VisionChatOptions,
+): Promise<T> {
+  const content: ContentPart[] = [
+    ...imagesBase64.map((image) => ({
+      type: "image_url" as const,
+      image_url: { url: `data:${imageMimeOf(Buffer.from(image, "base64"))};base64,${image}` },
+    })),
+    { type: "text", text: prompt },
+  ];
+  return jsonCall([{ role: "user", content }], parse, options);
+}
+
+async function jsonCall<T>(
+  messages: WireMessage[],
+  parse: (raw: unknown, lastAttempt: boolean) => T,
+  options: CallOptions,
 ): Promise<T> {
   const fingerprint = promptFingerprint(messages);
   for (let attempt = 1; ; attempt++) {
@@ -212,7 +261,7 @@ export async function chatJson<T>(
       reportModelCall({
         tool: options.tool,
         provider: "deepseek",
-        requestedModel: config.deepseek.model,
+        requestedModel: modelOf(options),
         responseModel: reply.responseModel,
         systemFingerprint: reply.systemFingerprint,
         temperature: options.temperature,
@@ -229,7 +278,7 @@ export async function chatJson<T>(
       reportModelCall({
         tool: options.tool,
         provider: "deepseek",
-        requestedModel: config.deepseek.model,
+        requestedModel: modelOf(options),
         responseModel: reply.responseModel,
         systemFingerprint: reply.systemFingerprint,
         temperature: options.temperature,

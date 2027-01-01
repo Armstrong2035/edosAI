@@ -121,7 +121,9 @@ export const appConfig: AppConfig = {
     instagramActor: "apify~instagram-scraper",
     youtubeCommunityActor: "parsebird~youtube-community-posts-scraper",
     youtubeActor: "streamers~youtube-scraper",
-    apifyTimeoutSeconds: 300,
+    // The longest wait for one actor run. A run that is not done by then stops, and the scan keeps
+    // the posts that it read. The research finder reads up to a year of posts from an account.
+    apifyTimeoutSeconds: 1200,
     imageTimeoutSeconds: 20,
     maxImageBytes: 12 * 1024 * 1024,
   },

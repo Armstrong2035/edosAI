@@ -25,6 +25,7 @@ export type ModelToolName =
   | "analyze_carousel"
   | "write_carousel_study"
   | "find_writing_style"
+  | "match_post"
   | "generate_slide_art";
 
 export type ModelProvider = "deepseek" | "openai";

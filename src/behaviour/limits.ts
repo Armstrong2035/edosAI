@@ -74,6 +74,24 @@ export const INTEL_POSTS_PER_TARGET_DEFAULT = 15;
 export const INTEL_POSTS_PER_TARGET_MAX = 50;
 export const ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS = 1600;
 export const STUDY_MAX_OUTPUT_TOKENS = 5000;
+// The ceiling of one scan for one account or keyword. A study asks for at most
+// INTEL_POSTS_PER_TARGET_MAX, but the research finder reads every post in a time
+// range, and a busy account posts several times a day. Apify charges for each post.
+export const SCAN_POSTS_PER_TARGET_MAX = 2000;
+
+// The research finder (npm run research): it reads the posts of some accounts in
+// a time range, and match_post decides which posts are what the researcher looks for.
+export const FIND_MONTHS_DEFAULT = 12;
+export const FIND_POSTS_PER_ACCOUNT_DEFAULT = 1000;
+// match_post reads the first slides only. Slide 1 is often a title in a display face that
+// the model misreads (a test on 2026-12-31 read "SERMON EXCERPT" as "S14? NO?"), so slides
+// 2 and 3 show if the message is written on the slides.
+export const MATCH_SLIDES_PER_POST = 3;
+export const MATCH_CAPTION_CHARS = 1500;
+// The vision model is a reasoning model, so this cap includes its reasoning.
+export const MATCH_POST_MAX_OUTPUT_TOKENS = 1200;
+// The match_post calls that run at the same time.
+export const MATCH_POST_CONCURRENCY = 4;
 
 // The marks of slide text that goes beyond the input text
 // (src/llm/additions.ts). A note of the writer is cut to this

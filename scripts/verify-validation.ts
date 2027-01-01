@@ -26,6 +26,8 @@ import { injectSlide, slotsForSlide, withFixedText } from "../src/templates/inje
 import { checkAgainstInput } from "../src/llm/additions.js";
 import { buildWritingStylePrompt, run as findWritingStyle, type StudiedPost } from "../src/tools/find_writing_style/tool.js";
 import { generateMockContent } from "../src/tools/write_slides/mock.js";
+import { parseMatch } from "../src/tools/match_post/tool.js";
+import { matchPostMock } from "../src/tools/match_post/mock.js";
 import { buildSlidesPrompt } from "../src/llm/slidePrompt.js";
 import { effectiveRange, fitProblem, followsSteps, planTypes } from "../src/templates/archetype.js";
 import { parseArchetypeInput, seedArchetypes } from "../src/archetypes/store.js";
@@ -185,6 +187,7 @@ async function main(): Promise<void> {
   await verifyBrandText();
   verifyAdditions();
   await verifyWritingStyle();
+  verifyMatchPost();
   await verifyRecreate();
 
   console.log(
@@ -846,6 +849,27 @@ async function verifyWritingStyle(): Promise<void> {
   const lone = await findWritingStyle({ posts: [post(1, "ben"), post(2, "ben"), post(3, "ben")], mock: true });
   check("one creator gives no writing style", !lone.ok && lone.error.code === "too_few_posts");
   check("the prompt hides the creators", !buildWritingStylePrompt(posts).includes("anna"));
+}
+
+/** The research finder: the rules for a match_post reply, and its mock. */
+function verifyMatchPost(): void {
+  console.log("\nResearch match");
+  const reply = { match: true, confidence: "high", reason: "Slide 1 says Sermon Recap.", cover_text: "Sermon Recap" };
+  const fails = (raw: unknown) => {
+    try {
+      parseMatch(raw, true);
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  check("a good reply passes", parseMatch(reply, true).coverText === "Sermon Recap");
+  check("a reply with no true or false match fails", fails({ ...reply, match: "yes" }));
+  check("a reply with an unknown confidence fails", fails({ ...reply, confidence: "certain" }));
+  check("a reply with no reason fails", fails({ ...reply, reason: " " }));
+  check("a caption-only reply has no cover text", parseMatch(reply, false).coverText === "");
+  check("the mock matches a word of the request", matchPostMock({ request: "sermon recaps", caption: "Sermon notes" }).match);
+  check("the mock skips a caption with no word of the request", !matchPostMock({ request: "sermon recaps", caption: "Join us Sunday" }).match);
 }
 
 /**

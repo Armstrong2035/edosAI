@@ -11,11 +11,16 @@ import {
   ANALYZE_CAROUSEL_TEXT_TEMPERATURE,
   CHECK_SLIDE_TEMPERATURE,
   DEEPSEEK_MODEL,
+  DEEPSEEK_VISION_MODEL,
   FIND_ARCS_TEMPERATURE,
   FIND_IDEAS_TEMPERATURE,
   FIND_WRITING_STYLE_TEMPERATURE,
   IMAGE_MODEL,
   IMAGE_QUALITY,
+  MATCH_POST_DEEPSEEK_TEMPERATURE,
+  MATCH_POST_TEMPERATURE,
+  MATCH_POST_THINKING,
+  MATCH_POST_VISION,
   PHOTO_IMAGE_QUALITY,
   READ_PICTURE_STYLE_TEMPERATURE,
   REFINE_IDEA_TEMPERATURE,
@@ -112,6 +117,7 @@ export const config = {
     apiKey: process.env.DEEPSEEK_API_KEY?.trim() ?? "",
     baseUrl: str("DEEPSEEK_BASE_URL", appConfig.content.baseUrl).replace(/\/+$/, ""),
     model: str("DEEPSEEK_MODEL", DEEPSEEK_MODEL),
+    visionModel: str("DEEPSEEK_VISION_MODEL", DEEPSEEK_VISION_MODEL),
   },
 
   writer: {
@@ -132,6 +138,8 @@ export const config = {
     analyze_carousel_text: num("ANALYZE_CAROUSEL_TEXT_TEMPERATURE", ANALYZE_CAROUSEL_TEXT_TEMPERATURE),
     write_carousel_study: num("WRITE_STUDY_TEMPERATURE", WRITE_STUDY_TEMPERATURE),
     find_writing_style: num("FIND_WRITING_STYLE_TEMPERATURE", FIND_WRITING_STYLE_TEMPERATURE),
+    match_post: optionalNum("MATCH_POST_TEMPERATURE", MATCH_POST_TEMPERATURE),
+    match_post_deepseek: num("MATCH_POST_DEEPSEEK_TEMPERATURE", MATCH_POST_DEEPSEEK_TEMPERATURE),
   },
 
   youtube: {
@@ -154,6 +162,9 @@ export const config = {
     maxImageBytes: appConfig.intel.maxImageBytes,
     analyzeMaxOutputTokens: ANALYZE_CAROUSEL_MAX_OUTPUT_TOKENS,
     studyMaxOutputTokens: STUDY_MAX_OUTPUT_TOKENS,
+    /** The provider that reads the slides of a post for match_post. */
+    matchVision: str("MATCH_POST_VISION", MATCH_POST_VISION) as "openai" | "deepseek",
+    matchThinking: bool("MATCH_POST_THINKING", MATCH_POST_THINKING),
   },
 
   vision: {

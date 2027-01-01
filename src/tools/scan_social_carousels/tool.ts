@@ -1,9 +1,10 @@
 import { config, usingMockLLM } from "../../config.js";
-import { INTEL_POSTS_PER_TARGET_MAX } from "../../behaviour/limits.js";
+import { SCAN_POSTS_PER_TARGET_MAX } from "../../behaviour/limits.js";
 import { failure, messageOf, type Failure } from "../contract.js";
 import type { IntelTargetAccount, ScrapedSocialPost, SocialPlatform } from "../../types.js";
 import { scanViaApify } from "./apify.js";
 import { scanMockPosts } from "./mock.js";
+import { isCalendarDate, keepNewerThan } from "./normalize.js";
 
 /**
  * scan_social_carousels: harvests carousels (TikTok Photo Mode, Instagram
@@ -16,6 +17,8 @@ export interface Input {
   targets: IntelTargetAccount[];
   queries: string[];
   maxPerTarget: number;
+  /** YYYY-MM-DD. When set, the scan keeps only the posts from this date on. */
+  newerThan?: string;
   /** Forces offline sample data in tests and verification. */
   mock?: boolean;
 }
@@ -33,10 +36,15 @@ export async function run(input: Input): Promise<Output> {
   if (input.targets.length === 0 && input.queries.length === 0) {
     return failure("bad_input", "give at least one watchlist account, handle, or search keyword/hashtag");
   }
-  const maxPerTarget = Math.min(INTEL_POSTS_PER_TARGET_MAX, Math.max(1, Math.round(input.maxPerTarget)));
+  const newerThan = input.newerThan ?? null;
+  if (newerThan !== null && !isCalendarDate(newerThan)) {
+    return failure("bad_input", `the start date must be a date in the form YYYY-MM-DD, not "${newerThan}"`);
+  }
+  const maxPerTarget = Math.min(SCAN_POSTS_PER_TARGET_MAX, Math.max(1, Math.round(input.maxPerTarget)));
+  const inRange = (posts: ScrapedSocialPost[]) => (newerThan ? keepNewerThan(posts, newerThan) : posts);
 
   if (input.mock || (usingMockLLM && !config.intel.apifyToken)) {
-    const posts = scanMockPosts(input.platforms, input.targets, input.queries);
+    const posts = inRange(scanMockPosts(input.platforms, input.targets, input.queries));
     return posts.length
       ? { ok: true, posts, warnings: [], mocked: true }
       : failure("no_posts", "no posts matched the selected platforms");
@@ -52,16 +60,18 @@ export async function run(input: Input): Promise<Output> {
       targets: input.targets,
       queries: input.queries,
       maxPerTarget,
+      newerThan,
       token: config.intel.apifyToken,
     });
     if (attempted === 0) {
       return failure("bad_input", "none of the targets or keywords apply to the selected platforms");
     }
-    if (posts.length === 0) {
+    const kept = inRange(posts);
+    if (kept.length === 0) {
       const detail = warnings.length ? ` (${warnings.join("; ")})` : "";
       return failure("no_posts", `the scan returned no carousels or videos${detail}`);
     }
-    return { ok: true, posts, warnings, mocked: false };
+    return { ok: true, posts: kept, warnings, mocked: false };
   } catch (err) {
     return failure("failed", messageOf(err));
   }

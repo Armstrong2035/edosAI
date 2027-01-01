@@ -6,10 +6,11 @@ import { INTEL_SLIDES_PER_POST } from "../behaviour/limits.js";
 import { toStorageRelative } from "../storage/paths.js";
 
 /**
- * Downloads and caches the slide images of top outlier posts under
- * `storage/intel/studies/<studyId>/<postId>/` so expiring social CDN links
- * remain readable for OpenAI vision, later dashboard review, and same-origin
- * canvas import into the Template Editor.
+ * Downloads and caches the slide images of social posts: the top outlier posts
+ * of a study under `storage/intel/studies/<studyId>/<postId>/`, and the posts
+ * of a research find under its own folder. Social CDN links expire, so the
+ * copies stay readable for OpenAI vision, later dashboard review, and
+ * same-origin canvas import into the Template Editor.
  */
 
 function extensionForBuffer(buf: Buffer): string | null {
@@ -52,15 +53,21 @@ export function studyStorageDir(studyId: number): string {
   return path.join(config.storageDir, "intel", "studies", String(studyId));
 }
 
-export async function cachePostSlides(
-  studyId: number,
-  postId: number,
-  slideUrls: string[],
-): Promise<{ absolutePaths: string[]; storagePaths: string[] }> {
-  const urls = slideUrls.slice(0, INTEL_SLIDES_PER_POST);
+export interface CachedSlides {
+  absolutePaths: string[];
+  storagePaths: string[];
+}
+
+/** Caches the slides of one study post under the folder of its study. */
+export function cachePostSlides(studyId: number, postId: number, slideUrls: string[]): Promise<CachedSlides> {
+  return cacheSlides(path.join(studyStorageDir(studyId), String(postId)), slideUrls, INTEL_SLIDES_PER_POST);
+}
+
+/** Downloads the first `limit` slides into `dir`, in slide order. */
+export async function cacheSlides(dir: string, slideUrls: string[], limit: number): Promise<CachedSlides> {
+  const urls = slideUrls.slice(0, limit);
   if (urls.length === 0) return { absolutePaths: [], storagePaths: [] };
 
-  const dir = path.join(studyStorageDir(studyId), String(postId));
   fs.mkdirSync(dir, { recursive: true });
 
   const absolutePaths: string[] = [];
@@ -94,7 +101,7 @@ export async function cachePostSlides(
       absolutePaths.push(target);
       storagePaths.push(toStorageRelative(target));
     } catch {
-      // Skip individual broken or expired CDN URLs without failing the study.
+      // Skip individual broken or expired CDN URLs without failing the study or the find.
     }
   }
 

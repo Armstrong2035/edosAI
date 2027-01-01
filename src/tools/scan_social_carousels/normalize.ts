@@ -232,3 +232,23 @@ export function dedupePosts(posts: ScrapedSocialPost[]): ScrapedSocialPost[] {
   }
   return out;
 }
+
+/** True for a real calendar date in the form YYYY-MM-DD. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(value);
+}
+
+/**
+ * Drops the posts from before `newerThan` (YYYY-MM-DD, UTC). An actor can
+ * return a pinned post that is older than the date, and some actors cannot
+ * stop at a date at all. A post with no date stays, because nothing shows that it is old.
+ */
+export function keepNewerThan(posts: ScrapedSocialPost[], newerThan: string): ScrapedSocialPost[] {
+  const limit = Date.parse(`${newerThan}T00:00:00Z`);
+  return posts.filter((post) => {
+    const published = post.publishedAt ? Date.parse(post.publishedAt) : Number.NaN;
+    return Number.isNaN(published) || published >= limit;
+  });
+}
