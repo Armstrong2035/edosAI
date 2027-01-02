@@ -7,5 +7,6 @@ export const YOUTUBE_STATUS: Record<YoutubeErrorCode, number> = {
   captions_off: 422,
   unavailable: 422,
   no_captions: 422,
+  timeout: 504,
   failed: 502,
 };

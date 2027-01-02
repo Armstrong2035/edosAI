@@ -32,8 +32,8 @@ export interface AppConfig {
     captionsBackend: "library" | "apify";
     /**
      * When YouTube answers 429, the library backend waits this many seconds
-     * and tries again, once for each wait. These are the waits of the poysis
-     * connector.
+     * and tries again, once for each wait. It skips a wait that ends after
+     * fetchLimitSeconds, and it gives the 429 at once.
      */
     retryWaitSeconds: number[];
     /**
@@ -42,8 +42,13 @@ export interface AppConfig {
      * many translations can be in any language: for a TED talk, they are Afrikaans.
      */
     captionLanguage: string;
-    /** The apify backend waits this many seconds for the actor run. */
-    apifyTimeoutSeconds: number;
+    /**
+     * One transcript fetch stops after this many seconds, with all its retries, on
+     * both backends. Cloudflare ends a request to the app after 100 seconds (error
+     * 524), and then the person sees no reason for the failure. The try on the
+     * landing page calls a model in the same request, so the limit keeps time free.
+     */
+    fetchLimitSeconds: number;
   };
 
   /** Cross-platform carousel intelligence scanner (Apify actors + image cache). */
@@ -112,9 +117,9 @@ export const appConfig: AppConfig = {
   },
   youtube: {
     captionsBackend: "library",
-    retryWaitSeconds: [30, 60, 120],
+    retryWaitSeconds: [10, 20],
     captionLanguage: "en",
-    apifyTimeoutSeconds: 300,
+    fetchLimitSeconds: 60,
   },
   intel: {
     tiktokActor: "clockworks~tiktok-scraper",

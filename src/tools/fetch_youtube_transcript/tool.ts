@@ -34,7 +34,14 @@ export interface YoutubeTranscript {
   segments: Segment[];
 }
 
-export type YoutubeErrorCode = "bad_link" | "blocked" | "captions_off" | "unavailable" | "no_captions" | "failed";
+export type YoutubeErrorCode =
+  | "bad_link"
+  | "blocked"
+  | "captions_off"
+  | "unavailable"
+  | "no_captions"
+  | "timeout"
+  | "failed";
 
 export type Output = { ok: true; transcript: YoutubeTranscript } | Failure<YoutubeErrorCode>;
 
@@ -73,6 +80,13 @@ function failureOf(err: unknown): Failure<YoutubeErrorCode> {
   if (err instanceof YoutubeTranscriptNotAvailableError || err instanceof YoutubeTranscriptNotAvailableLanguageError) {
     return failure("no_captions", "the video has no captions");
   }
+  // The signals of backends.ts stop a request at the deadline with this error.
+  if (err instanceof Error && err.name === "TimeoutError") {
+    return failure(
+      "timeout",
+      `the captions did not arrive in ${config.youtube.fetchLimitSeconds} seconds. Try again in a minute`,
+    );
+  }
   return failure("failed", messageOf(err));
 }
 
@@ -82,10 +96,12 @@ export async function run(input: Input): Promise<Output> {
 
   const backend = input.backend ?? config.youtube.captionsBackend;
   const videoUrl = `https://www.youtube.com/watch?v=${videoId}`;
+  const deadline = Date.now() + config.youtube.fetchLimitSeconds * 1000;
   try {
-    const segments = backend === "apify" ? await viaApify(videoUrl, videoId) : await viaLibrary(videoId);
+    const segments =
+      backend === "apify" ? await viaApify(videoUrl, videoId, deadline) : await viaLibrary(videoId, deadline);
     const text = segments.map((s) => `[${formatTime(s.start)}] ${s.text}`).join("\n");
-    return { ok: true, transcript: { videoId, title: await videoTitle(videoId), text, segments } };
+    return { ok: true, transcript: { videoId, title: await videoTitle(videoId, deadline), text, segments } };
   } catch (err) {
     return failureOf(err);
   }

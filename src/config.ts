@@ -147,7 +147,7 @@ export const config = {
     captionsBackend: str("YT_CAPTIONS_BACKEND", appConfig.youtube.captionsBackend) as "library" | "apify",
     retryWaitSeconds: appConfig.youtube.retryWaitSeconds,
     captionLanguage: str("YT_CAPTION_LANGUAGE", appConfig.youtube.captionLanguage),
-    apifyTimeoutSeconds: appConfig.youtube.apifyTimeoutSeconds,
+    fetchLimitSeconds: num("YT_FETCH_LIMIT_SECONDS", appConfig.youtube.fetchLimitSeconds),
   },
 
   intel: {
