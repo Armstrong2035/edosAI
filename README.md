@@ -781,8 +781,7 @@ slides, change a slide and mark a carousel as posted.
 
 The address of the server is the address of the app with `/mcp`:
 
-- Now: `https://edosai.onrender.com/mcp`.
-- After the move to the domain: `https://app.edosapp.com/mcp`.
+- The live app: `https://app.edosapp.com/mcp`.
 - A local run: `http://localhost:3000/mcp`. Use `localhost`, not `127.0.0.1`, because each
   token names one address.
 
@@ -799,7 +798,7 @@ In claude.ai, the Claude desktop app or the Claude phone app:
 
 In Claude Code:
 
-1. Run `claude mcp add --transport http edos https://edosai.onrender.com/mcp`.
+1. Run `claude mcp add --transport http edos https://app.edosapp.com/mcp`.
 2. In Claude Code, type `/mcp`, choose `edos`, and sign in on the page that opens.
 
 The assistant stays connected for 30 days after its last use. Then it asks you to sign in again.
